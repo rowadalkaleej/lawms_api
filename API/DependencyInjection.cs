@@ -1,3 +1,5 @@
+using API.Security;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
 
 namespace API;
@@ -22,6 +24,15 @@ public static class DependencyInjection
             .AllowAnyHeader()
             .AllowAnyMethod()
             .AllowCredentials()));
+
+        services.AddOptions<SecurityOptions>().BindConfiguration(SecurityOptions.SectionName);
+        services.AddSingleton<IAuthorizationMiddlewareResultHandler, ProblemAuthorizationResultHandler>();
+        services.AddAuthRateLimits(configuration);
+        services.AddHsts(o =>
+        {
+            o.MaxAge = TimeSpan.FromDays(365);
+            o.IncludeSubDomains = true;
+        });
 
         return services;
     }

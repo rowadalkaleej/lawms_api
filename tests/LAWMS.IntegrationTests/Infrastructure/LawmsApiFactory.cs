@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using Testcontainers.PostgreSql;
 
@@ -19,6 +20,7 @@ public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLife
     private PostgreSqlContainer? _container;
     public string ConnectionString { get; private set; } = string.Empty;
     public LogCollector Logs { get; } = new();
+    public CapturingEmailSender Emails { get; } = new();
 
     public async ValueTask InitializeAsync()
     {
@@ -56,14 +58,34 @@ public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLife
             builder.UseSetting(key, value);
 
         builder.ConfigureServices(services =>
-            services.AddSingleton<Serilog.Core.ILogEventSink>(Logs));
+        {
+            services.AddSingleton<Serilog.Core.ILogEventSink>(Logs);
+            services.RemoveAll<Application.Abstractions.Email.IEmailSender>();
+            services.AddSingleton<Application.Abstractions.Email.IEmailSender>(Emails);
+        });
     }
 
     public static IEnumerable<(string Key, string Value)> TestSettings(string connectionString) =>
     [
         ("ConnectionStrings:DefaultConnection", connectionString),
         ("Cors:AllowedOrigins:0", FrontendOrigin),
+        ("JwtSettings:Key", JwtKey),
+        ("RefreshTokens:HashKey", "test-refresh-pepper-0123456789-abcdefghijklmnop"),
+        ("Security:RequireHttps", "false"),
+        ("Email:Provider", "LogOnly"),
+        ("Frontend:ResetPasswordUrl", FrontendOrigin + "/reset-password"),
+        ("RateLimits:LoginPerIpPerMinute", "10000"),
+        ("RateLimits:RefreshPerIpPerMinute", "10000"),
     ];
+
+    /// <summary>Test-only signing key (≥ 256 bit). Real keys come from secrets.</summary>
+    public const string JwtKey = "test-jwt-signing-key-0123456789-abcdefghijklmnop";
+
+    /// <summary>A client that does not store cookies: tests send the refresh cookie explicitly.</summary>
+    public HttpClient CreateApiClient() =>
+        CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false, AllowAutoRedirect = false });
+
+    public TestDataBuilder Data => new(Services);
 
     public async Task ResetDatabaseAsync()
     {

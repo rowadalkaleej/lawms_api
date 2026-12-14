@@ -8,6 +8,10 @@ public static class AuthErrors
     public static readonly Error UserInactive =
         Error.Forbidden("Auth.UserInactive", "This account is deactivated.");
 
+    /// <summary>Same code as <see cref="UserInactive"/>, as 401 on refresh: the session is over (03-design §3.4).</summary>
+    public static readonly Error UserInactiveSession =
+        Error.Unauthorized("Auth.UserInactive", "This account is deactivated or locked. Please sign in again.");
+
     public static Error LockedOut(DateTimeOffset? lockoutEnd) =>
         Error.Locked("Auth.LockedOut", "Too many failed attempts. The account is temporarily locked.") with
         {

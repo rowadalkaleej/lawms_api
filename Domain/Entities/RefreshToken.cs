@@ -37,13 +37,19 @@ public sealed class RefreshToken
 
     public bool IsExpired(DateTime nowUtc) => nowUtc >= ExpiresAtUtc;
 
-    public void Rotate(Guid replacedById, DateTime nowUtc)
+    /// <summary>
+    /// Marks the token as used and revoked (<see cref="SessionRevokeReason.Rotated"/>). The successor is
+    /// linked with <see cref="LinkReplacement"/> once it is stored, so the "one active token per session"
+    /// index is never violated inside the refresh transaction.
+    /// </summary>
+    public void Rotate(DateTime nowUtc)
     {
         UsedAtUtc = nowUtc;
         RevokedAtUtc = nowUtc;
         RevokeReason = SessionRevokeReason.Rotated;
-        ReplacedById = replacedById;
     }
+
+    public void LinkReplacement(Guid replacedById) => ReplacedById = replacedById;
 
     public void Revoke(SessionRevokeReason reason, DateTime nowUtc)
     {

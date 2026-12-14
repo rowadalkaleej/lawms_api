@@ -1,4 +1,5 @@
 using API;
+using API.Security;
 using Application;
 using Infrastructure;
 using Infrastructure.Persistence;
@@ -9,7 +10,8 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((context, services, logger) => logger
     .ReadFrom.Configuration(context.Configuration)
-    .ReadFrom.Services(services));
+    .ReadFrom.Services(services)
+    .Enrich.With<SensitiveDataMaskingEnricher>());
 
 builder.Services
     .AddApi(builder.Configuration)
@@ -28,10 +30,17 @@ if (app.Environment.IsDevelopment())
 
 app.UseForwardedHeaders();
 app.UseExceptionHandler();
-app.UseCors(Policies.FrontendCors);
+if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
+    app.UseHsts();
+app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseSerilogRequestLogging();
+app.UseCors(Policies.FrontendCors);
+app.UseAuthentication();
+app.UseRateLimiter();
+app.UseAuthorization();
 app.MapEndpoints();
 app.ValidateNoDuplicateRoutes();
+app.ValidateEndpointPermissions();
 
 await app.RunAsync();
 

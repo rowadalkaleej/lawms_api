@@ -1,6 +1,17 @@
+using Application.Abstractions.Authentication;
 using Application.Abstractions.Data;
+using Application.Abstractions.Email;
+using Application.Interfaces;
+using Infrastructure.Authentication;
+using Infrastructure.Authorization;
+using Infrastructure.Email;
 using Infrastructure.Persistence;
+using Infrastructure.Services;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.IdentityModel.Tokens;
 
 namespace Infrastructure;
 
@@ -10,6 +21,9 @@ public static class DependencyInjection
     {
         services.AddPersistence(configuration);
         services.AddIdentityStores(configuration);
+        services.AddTokenAuthentication();
+        services.AddPermissionAuthorization();
+        services.AddServices(configuration);
         return services;
     }
 
@@ -54,6 +68,110 @@ public static class DependencyInjection
         services.AddDataProtection();
         services.Configure<DataProtectionTokenProviderOptions>(o =>
             o.TokenLifespan = TimeSpan.FromMinutes(settings.ResetTokenMinutes));
+
+        return services;
+    }
+
+    private static IServiceCollection AddServices(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddHttpContextAccessor();
+        services.AddMemoryCache();
+        services.TryAddSingleton(TimeProvider.System);
+
+        services.AddScoped<ICurrentUser, CurrentUser>();
+        services.AddScoped<IClientContext, ClientContext>();
+        services.AddScoped<IAuditService, AuditService>();
+        services.AddScoped<IEffectivePermissionService, EffectivePermissionService>();
+        services.AddScoped<IUserSecurityService, UserSecurityService>();
+        services.AddScoped<IUserProfileService, UserProfileService>();
+        services.AddScoped<IAuthService, AuthService>();
+        services.AddSingleton<IAttemptThrottle, AttemptThrottle>();
+
+        services.AddOptions<FrontendOptions>().BindConfiguration(FrontendOptions.SectionName)
+            .ValidateDataAnnotations().ValidateOnStart();
+        services.AddOptions<EmailOptions>().BindConfiguration(EmailOptions.SectionName)
+            .ValidateDataAnnotations().ValidateOnStart();
+        var provider = configuration[$"{EmailOptions.SectionName}:Provider"] ?? EmailOptions.ProviderSmtp;
+        if (provider == EmailOptions.ProviderLogOnly)
+            services.AddSingleton<IEmailSender, LogOnlyEmailSender>();
+        else
+            services.AddSingleton<IEmailSender, SmtpEmailSender>();
+
+        services.AddHostedService<SessionCleanupService>();
+        return services;
+    }
+
+    private static IServiceCollection AddTokenAuthentication(this IServiceCollection services)
+    {
+        services.AddOptions<JwtOptions>().BindConfiguration(JwtOptions.SectionName)
+            .ValidateDataAnnotations().ValidateOnStart();
+        services.AddOptions<RefreshTokenOptions>().BindConfiguration(RefreshTokenOptions.SectionName)
+            .ValidateDataAnnotations()
+            .Validate<IOptions<JwtOptions>>((r, jwt) => r.HashKey != jwt.Value.Key && r.HashKey != jwt.Value.PreviousKey,
+                $"{RefreshTokenOptions.SectionName}:HashKey must be a different secret from the JWT keys (R9).")
+            .ValidateOnStart();
+
+        services.AddSingleton<IJwtProvider, JwtProvider>();
+        services.AddSingleton<IRefreshTokenHasher, RefreshTokenHasher>();
+        services.AddSingleton<IPermissionStampCache, PermissionStampCache>();
+
+        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
+        services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+            .Configure<IOptions<JwtOptions>>((o, jwtOptions) =>
+            {
+                var jwt = jwtOptions.Value;
+                o.MapInboundClaims = false;
+                o.SaveToken = false;
+                o.IncludeErrorDetails = false;
+                o.TokenValidationParameters = new TokenValidationParameters
+                {
+                    ValidIssuer = jwt.Issuer,
+                    ValidAudience = jwt.Audience,
+                    IssuerSigningKeys = [.. JwtProvider.ValidationKeys(jwt)],
+                    ValidAlgorithms = [SecurityAlgorithms.HmacSha256],     // R2: pinned, no "none"
+                    ValidateIssuer = true,
+                    ValidateAudience = true,
+                    ValidateLifetime = true,
+                    ValidateIssuerSigningKey = true,
+                    RequireSignedTokens = true,
+                    RequireExpirationTime = true,
+                    ClockSkew = TimeSpan.Zero,
+                    NameClaimType = "name",
+                    RoleClaimType = CustomClaimTypes.Roles,
+                };
+                o.Events = new JwtBearerEvents
+                {
+                    OnTokenValidated = PermissionStampValidator.ValidateAsync,
+                    OnChallenge = context =>
+                    {
+                        if (context.AuthenticateFailure?.Message == PermissionStampValidator.FailureMessage)
+                        {
+                            context.Error = "invalid_token";
+                            context.ErrorDescription = PermissionStampValidator.FailureMessage;
+                        }
+                        return Task.CompletedTask;
+                    },
+                };
+            });
+
+        return services;
+    }
+
+    private static IServiceCollection AddPermissionAuthorization(this IServiceCollection services)
+    {
+        services.AddSingleton<IAuthorizationHandler, PermissionAuthorizationHandler>();
+        services.AddSingleton<IAuthorizationHandler, AnyPermissionAuthorizationHandler>();
+        services.AddSingleton<IAuthorizationHandler, PasswordChangeRequiredHandler>();
+
+        services.AddAuthorizationBuilder()
+            // Every RequireAuthorization() also blocks a pending password change.
+            .SetDefaultPolicy(new AuthorizationPolicyBuilder(JwtBearerDefaults.AuthenticationScheme)
+                .RequireAuthenticatedUser()
+                .AddRequirements(new PasswordChangeRequiredRequirement())
+                .Build())
+            .AddPolicy(AuthorizationPolicies.AllowPendingPasswordChange, p => p
+                .AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme)
+                .RequireAuthenticatedUser());
 
         return services;
     }
