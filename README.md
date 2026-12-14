@@ -76,7 +76,20 @@ migrations, the API creates any of them that is missing, as system roles. It nev
 that already exists, so permissions you add or remove in the matrix are kept. Set
 `Database:SeedDefaultRoles` to `false` to turn this off (the integration tests do).
 
-**Users are never seeded**, in any environment. Create the first administrator yourself:
+**Development admin.** In the Development environment only, the API also creates one administrator
+on startup from `AdminSeed:Email` (in `appsettings.Development.json`) and `AdminSeed:Password`, which
+you set once with user-secrets so it never reaches git:
+
+```bash
+dotnet user-secrets set "AdminSeed:Password" "<at least 10 chars, upper, lower, digit, symbol>" --project API
+```
+
+It is create-only: if a user with that email exists, nothing changes. The password is hashed by
+Identity and must meet the password policy; the user is active, has the `admin` role and is not asked
+to change the password. Leave the password empty to skip it. It never runs outside Development.
+
+**No other users are seeded**, and nothing is seeded in other environments. Create the first
+production administrator yourself:
 
 1. Create the first administrator with a password hashed by Identity, never plain SQL text. One way
    is a throw-away console app that references `Microsoft.Extensions.Identity.Core`:
