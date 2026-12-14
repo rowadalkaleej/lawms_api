@@ -86,6 +86,10 @@ public static class DependencyInjection
         services.AddScoped<IUserProfileService, UserProfileService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddSingleton<IAttemptThrottle, AttemptThrottle>();
+        services.AddScoped<AdminSupport>();
+        services.AddScoped<IUserAdminService, UserAdminService>();
+        services.AddScoped<IRoleAdminService, RoleAdminService>();
+        services.AddScoped<IPermissionAdminService, PermissionAdminService>();
 
         services.AddOptions<FrontendOptions>().BindConfiguration(FrontendOptions.SectionName)
             .ValidateDataAnnotations().ValidateOnStart();
