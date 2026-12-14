@@ -76,6 +76,8 @@ public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLife
         ("Frontend:ResetPasswordUrl", FrontendOrigin + "/reset-password"),
         ("RateLimits:LoginPerIpPerMinute", "10000"),
         ("RateLimits:RefreshPerIpPerMinute", "10000"),
+        // Tests build their own roles; DefaultRoleSeederTests cover the startup seed.
+        ("Database:SeedDefaultRoles", "false"),
     ];
 
     /// <summary>Test-only signing key (≥ 256 bit). Real keys come from secrets.</summary>

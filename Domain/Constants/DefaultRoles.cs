@@ -1,0 +1,78 @@
+using P = Domain.Constants.Permissions;
+
+namespace Domain.Constants;
+
+/// <summary>
+/// The 7 default roles and their default permissions (03-design §2 and §5). Created at application
+/// startup when missing; after that, administrators change permissions from the matrix and those
+/// changes are kept. Users are never seeded.
+/// </summary>
+public static class DefaultRoles
+{
+    public const string Admin = "admin";
+    public const string Manager = "manager";
+    public const string Leader = "leader";
+    public const string Employee = "employee";
+    public const string Reviewer = "reviewer";
+    public const string Approver = "approver";
+    public const string Viewer = "viewer";
+
+    public sealed record Definition(
+        string Name, string NameEn, string NameAr, string DescriptionEn, string DescriptionAr, int SortOrder,
+        IReadOnlyList<string> Permissions);
+
+    /// <summary>Every role can open the business modules (Q3) and see its own activity.</summary>
+    private static readonly string[] Common =
+    [
+        P.Audit.ViewOwn,
+        P.WorkItems.Read, P.Tasks.Read, P.Inbox.Read, P.Reports.Read, P.Correspondence.Read, P.Documents.Read,
+    ];
+
+    public static IReadOnlyList<Definition> All { get; } =
+    [
+        new(Admin, "System Administrator", "مدير النظام",
+            "Users, roles, configuration, templates and audit. No legal-work permissions.",
+            "المستخدمون والأدوار والإعدادات والقوالب وسجل التدقيق، دون صلاحيات العمل القانوني.", 10,
+            [
+                .. Common,
+                P.Users.Read, P.Users.Create, P.Users.Update, P.Users.SetActive, P.Users.Unlock, P.Users.ResetPassword,
+                P.Roles.Read, P.Roles.Create, P.Roles.Update, P.Roles.Delete, P.Roles.AssignToUser, P.Roles.RemoveFromUser,
+                P.PermissionsAdmin.Read, P.PermissionsAdmin.AssignToRole, P.PermissionsAdmin.RemoveFromRole,
+                P.PermissionsAdmin.Grant, P.PermissionsAdmin.Deny, P.PermissionsAdmin.Revoke,
+                P.Audit.Read,
+                P.Dashboard.View, P.ManagementReports.View, P.ReportTemplates.Manage, P.Configuration.Manage,
+            ]),
+        new(Manager, "Department Manager", "مدير الإدارة",
+            "Runs the department; final approver; sees everything not restricted.",
+            "يدير الإدارة، وهو المعتمِد النهائي، ويطّلع على كل ما ليس مقيّدًا.", 20,
+            [
+                .. Common,
+                P.Users.Read, P.Roles.Read, P.PermissionsAdmin.Read, P.Audit.Read,
+                P.WorkItems.Create, P.WorkItems.Transfer, P.WorkItems.CloseWithoutApproval,
+                P.Tasks.Create, P.Tasks.Assign, P.Tasks.ExtendDeadline, P.Tasks.Evaluate, P.Tasks.ReadAll,
+                P.Reviews.Perform, P.Approvals.Perform, P.Reports.Issue, P.Documents.LegalHold, P.Records.ViewConfidential,
+                P.Dashboard.View, P.ManagementReports.View, P.Workload.View, P.Performance.ViewTeam, P.ReportTemplates.Manage,
+            ]),
+        new(Leader, "Team Leader", "قائد فريق",
+            "Runs a team: assigns, reviews, extends and evaluates.",
+            "يدير فريقًا: يسند ويراجع ويمدّد ويقيّم.", 30,
+            [
+                .. Common,
+                P.WorkItems.Create, P.WorkItems.Transfer,
+                P.Tasks.Create, P.Tasks.Assign, P.Tasks.ExtendDeadline, P.Tasks.Evaluate,
+                P.Reviews.Perform, P.Records.ViewConfidential,
+                P.Dashboard.View, P.ManagementReports.View, P.Workload.View, P.Performance.ViewTeam, P.ReportTemplates.Manage,
+            ]),
+        new(Employee, "Employee", "موظف", "Does the legal work.", "ينفّذ العمل القانوني.", 40,
+            [.. Common, P.WorkItems.Create, P.Tasks.Create]),
+        new(Reviewer, "Authorized Reviewer", "مراجع معتمد",
+            "Stage-1 reviewer of submitted work.", "مراجع المرحلة الأولى للأعمال المقدّمة.", 50,
+            [.. Common, P.Tasks.Evaluate, P.Reviews.Perform]),
+        new(Approver, "Authorized Approver", "معتمِد مفوض",
+            "Final approval authority.", "صاحب صلاحية الاعتماد النهائي.", 60,
+            [.. Common, P.Approvals.Perform]),
+        new(Viewer, "Authorized Viewer", "مطّلع مفوض",
+            "Read-only dashboards for executives.", "لوحات للاطلاع فقط للقيادات.", 70,
+            [.. Common, P.Dashboard.View, P.ManagementReports.View]),
+    ];
+}

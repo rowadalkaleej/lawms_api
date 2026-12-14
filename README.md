@@ -23,7 +23,7 @@ cd API
 dotnet user-secrets set "JwtSettings:Key"        "$(openssl rand -base64 48)"
 dotnet user-secrets set "RefreshTokens:HashKey"  "$(openssl rand -base64 48)"
 
-# 3. Run (migrations are applied on start; in Development the default roles are seeded, never users)
+# 3. Run (migrations and the default roles are applied on start; users are never seeded)
 dotnet run
 ```
 
@@ -70,20 +70,15 @@ Changing `RefreshTokens:HashKey` signs everybody out (all stored hashes stop mat
 
 ## Default roles and the first administrator
 
-**Development:** on start, the API creates the 7 default roles (admin, manager, leader, employee,
-reviewer, approver, viewer) with the default permission matrix from the `DevelopmentSeed` section of
-`appsettings.Development.json`. It only creates roles that are missing: existing roles, and any
-matrix changes made in the app, are never touched. Set `DevelopmentSeed:Enabled` to `false` to turn
-it off. An unknown permission key in that section stops startup with the reason.
-
-**Every other environment (Production included):** nothing is seeded, even if the section is
-copied into another settings file. A safer way to load roles in production is still to be decided.
+**Default roles** are defined in code (`Domain/Constants/DefaultRoles.cs`): admin, manager, leader,
+employee, reviewer, approver and viewer, with their default permissions. On every start, after the
+migrations, the API creates any of them that is missing, as system roles. It never changes a role
+that already exists, so permissions you add or remove in the matrix are kept. Set
+`Database:SeedDefaultRoles` to `false` to turn this off (the integration tests do).
 
 **Users are never seeded**, in any environment. Create the first administrator yourself:
 
-1. Outside Development, insert roles into `lawms.roles` and their permissions into `lawms.role_claims`
-   (`claim_type = 'permissions'`, `claim_value = '<permission key>'`, plus `"group"` and `display_name`).
-2. Create the first administrator with a password hashed by Identity, never plain SQL text. One way
+1. Create the first administrator with a password hashed by Identity, never plain SQL text. One way
    is a throw-away console app that references `Microsoft.Extensions.Identity.Core`:
 
    ```csharp
@@ -95,7 +90,7 @@ copied into another settings file. A safer way to load roles in production is st
    `normalized_user_name` in upper case, a random `security_stamp` and `concurrency_stamp`,
    `is_active = true`, `lockout_enabled = true`, `must_change_password = true`, and link the admin role
    in `lawms.user_roles`.
-3. Sign in, change the password, and create everyone else through `POST /api/users`.
+2. Sign in, change the password, and create everyone else through `POST /api/users`.
 
 ## Tests
 

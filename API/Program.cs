@@ -22,7 +22,7 @@ builder.Services
 var app = builder.Build();
 
 await app.ApplyMigrationsAsync();
-await app.SeedDevelopmentDataAsync();   // Development only: default roles, never users (03-design §5)
+await app.SeedDefaultRolesAsync();   // default roles from code, create-only; never users (03-design §5)
 
 if (app.Environment.IsDevelopment())
 {
