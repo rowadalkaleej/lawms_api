@@ -14,8 +14,16 @@ public static class DependencyInjection
         services.AddOpenApi(options => options.AddDocumentTransformer<BearerSecuritySchemeTransformer>());
         services.AddEndpoints(typeof(Program).Assembly);
 
+        // Only the reverse proxies listed in ForwardedHeaders:KnownProxies (plus loopback) are trusted
+        // for the client IP and scheme, which rate limits, audit rows and the HTTPS check rely on.
+        var knownProxies = configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [];
         services.Configure<ForwardedHeadersOptions>(options =>
-            options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto);
+        {
+            options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+            options.ForwardLimit = 1;
+            foreach (var proxy in knownProxies)
+                options.KnownProxies.Add(System.Net.IPAddress.Parse(proxy));
+        });
 
         var cors = configuration.GetSection(FrontendCorsOptions.SectionName).Get<FrontendCorsOptions>() ?? new();
         services.AddOptions<FrontendCorsOptions>().BindConfiguration(FrontendCorsOptions.SectionName);
