@@ -57,7 +57,7 @@ public sealed record AuditQueryParameters(
     string? Outcome = null, string? EntityName = null, string? EntityId = null, string? Search = null,
     int Page = 1, int PageSize = 50, Guid? EmployeeId = null);
 
-public sealed record AuditActor(Guid Id, string? Name, string? Email);
+public sealed record AuditActor(Guid Id, string? NameEn, string? NameAr, string? Email);
 
 public sealed record AuditLogItem(
     Guid Id, DateTime Timestamp, AuditActor? User, string? Module, string Action, string ActionLabelEn, string ActionLabelAr,

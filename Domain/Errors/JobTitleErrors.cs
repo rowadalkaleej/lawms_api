@@ -18,6 +18,8 @@ public static class AvailabilityErrors
 {
     public static readonly Error UserNotFound = Error.NotFound("Availability.UserNotFound", "The user was not found.");
     public static readonly Error UserInactive = Error.Conflict("Availability.UserInactive", "The user is deactivated.");
+    public static readonly Error DateInvalid = Error.BadRequest("Availability.DateInvalid",
+        "The return date must be after today and at most one year ahead.");
 }
 
 public static class LookupErrors

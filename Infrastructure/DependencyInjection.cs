@@ -92,6 +92,15 @@ public static class DependencyInjection
         services.AddScoped<AdminSupport>();
         services.AddScoped<UserRoleStore>();
         services.AddScoped<IJobTitleService, JobTitleService>();
+        services.AddScoped<AvailabilityService>();
+        services.AddScoped<IAvailabilityService>(sp => sp.GetRequiredService<AvailabilityService>());
+        services.AddScoped<IAvailabilityReader>(sp => sp.GetRequiredService<AvailabilityService>());
+        services.AddScoped<ILookupService, LookupService>();
+        services.AddSingleton<AuditSettingsCache>();
+        services.AddSingleton<AuditAlertQueue>();
+        services.AddScoped<IAuditQueryService, AuditQueryService>();
+        services.AddScoped<IAuditSettingsService, AuditSettingsService>();
+        services.AddScoped<AuditPurger>();
         services.AddScoped<IUserAdminService, UserAdminService>();
         services.AddScoped<IRoleAdminService, RoleAdminService>();
         services.AddScoped<IPermissionAdminService, PermissionAdminService>();
@@ -107,6 +116,9 @@ public static class DependencyInjection
             services.AddSingleton<IEmailSender, SmtpEmailSender>();
 
         services.AddHostedService<SessionCleanupService>();
+        services.AddHostedService<DailyMaintenanceService>();
+        if (configuration.GetValue("Audit:AlertsEnabled", true))
+            services.AddHostedService<AuditAlertSender>();
         return services;
     }
 

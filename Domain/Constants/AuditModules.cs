@@ -9,4 +9,24 @@ public static class AuditModules
     public const string Audit = "Audit";
 
     public static IReadOnlyList<string> All { get; } = [Identity, JobTitles, Availability, Configuration, Audit];
+
+    public static string LabelEn(string module) => module switch
+    {
+        Identity => "Users and security",
+        JobTitles => "Job titles",
+        Availability => "Availability",
+        Configuration => "Configuration lists",
+        Audit => "Audit",
+        _ => module,
+    };
+
+    public static string LabelAr(string module) => module switch
+    {
+        Identity => "المستخدمون والأمان",
+        JobTitles => "المسميات الوظيفية",
+        Availability => "التوفر",
+        Configuration => "قوائم الإعدادات",
+        Audit => "التدقيق",
+        _ => module,
+    };
 }
