@@ -35,6 +35,14 @@ public sealed class HasAnyPermissionAttribute(params string[] permissions)
 [AttributeUsage(AttributeTargets.Method | AttributeTargets.Class)]
 public sealed class SelfScopedAttribute : Attribute;
 
+/// <summary>
+/// Marks a signed-in endpoint that any active user may call without a permission because it serves
+/// shared, non-sensitive data (e.g. a colleague's profile picture, feature 02 Q6). Like
+/// <see cref="SelfScopedAttribute"/>, it tells the startup check that the missing permission is on purpose.
+/// </summary>
+[AttributeUsage(AttributeTargets.Method | AttributeTargets.Class)]
+public sealed class AnyAuthenticatedUserAttribute : Attribute;
+
 /// <summary>Part of the default policy: blocks a token with <c>pwd_change=true</c> (03-design §3.5).</summary>
 public sealed class PasswordChangeRequiredRequirement : IAuthorizationRequirement;
 

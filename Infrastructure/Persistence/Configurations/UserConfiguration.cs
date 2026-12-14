@@ -8,6 +8,7 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<ApplicationUs
         {
             t.HasCheckConstraint("ck_users_preferred_language", "preferred_language IN ('ar','en')");
             t.HasCheckConstraint("ck_users_access_failed_non_negative", "access_failed_count >= 0");
+            t.HasCheckConstraint("ck_users_gender", "gender IN (1, 2)");
         });
 
         b.HasKey(x => x.Id).HasName("pk_users");
@@ -34,6 +35,7 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<ApplicationUs
         b.Property(x => x.JobTitleEn).HasColumnName("job_title_en").HasMaxLength(150);
         b.Property(x => x.JobTitleAr).HasColumnName("job_title_ar").HasMaxLength(150);
         b.Property(x => x.PreferredLanguage).HasColumnName("preferred_language").HasMaxLength(2).IsRequired().HasDefaultValue("ar");
+        b.Property(x => x.Gender).HasColumnName("gender").HasConversion<short?>();
         b.Property(x => x.MustChangePassword).HasColumnName("must_change_password").HasDefaultValue(true);
         b.Property(x => x.LastLoginAtUtc).HasColumnName("last_login_at_utc");
         b.Property(x => x.PasswordChangedAtUtc).HasColumnName("password_changed_at_utc");

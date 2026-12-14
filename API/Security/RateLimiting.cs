@@ -10,12 +10,14 @@ public sealed class RateLimitOptions
     public const string SectionName = "RateLimits";
     public int LoginPerIpPerMinute { get; init; } = 20;      // R19
     public int RefreshPerIpPerMinute { get; init; } = 30;    // R19
+    public int PhotoUploadsPerUserPerHour { get; init; } = 10; // feature 02, P7
 }
 
 public static class RateLimitPolicies
 {
     public const string Login = "auth-login";
     public const string Refresh = "auth-refresh";
+    public const string PhotoUpload = "photo-upload";
 
     /// <summary>Per-IP limits (R19). Per-account limits live in the auth service, which knows the account.</summary>
     public static IServiceCollection AddAuthRateLimits(this IServiceCollection services, IConfiguration configuration)
@@ -36,6 +38,14 @@ public static class RateLimitPolicies
 
             options.AddPolicy(Login, http => PerIp(http, limits.LoginPerIpPerMinute));
             options.AddPolicy(Refresh, http => PerIp(http, limits.RefreshPerIpPerMinute));
+            options.AddPolicy(PhotoUpload, http => RateLimitPartition.GetFixedWindowLimiter(
+                "photo:" + (http.User.FindFirst("sub")?.Value ?? http.Connection.RemoteIpAddress?.ToString() ?? "unknown"),
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = limits.PhotoUploadsPerUserPerHour,
+                    Window = TimeSpan.FromHours(1),
+                    QueueLimit = 0,
+                }));
         });
         return services;
     }

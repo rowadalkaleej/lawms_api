@@ -46,10 +46,13 @@ internal sealed class UserProfileService(
             .ToListAsync(ct);
 
         var effective = await permissions.ResolveAsync(userId, ct);
+        var photoVersion = await db.UserPhotos.AsNoTracking().Where(p => p.UserId == userId)
+            .Select(p => p.Version).FirstOrDefaultAsync(ct);
 
         return new MeResponse(
             user.Id, user.Email!, user.FirstNameEn, user.LastNameEn, user.FirstNameAr, user.LastNameAr,
             user.JobTitleEn, user.JobTitleAr, user.PhoneNumber, user.PreferredLanguage, roles,
-            [.. effective.Order(StringComparer.Ordinal)], user.MustChangePassword, user.LastLoginAtUtc);
+            [.. effective.Order(StringComparer.Ordinal)], user.MustChangePassword, user.LastLoginAtUtc,
+            Genders.ToApi(user.Gender), photoVersion);
     }
 }

@@ -57,11 +57,14 @@ internal sealed class UserAdminService(
 
         var total = await users.CountAsync(ct);
         var page = await users.Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToListAsync(ct);
-        var roles = await RolesOfAsync([.. page.Select(u => u.Id)], ct);
+        var ids = page.Select(u => u.Id).ToList();
+        var roles = await RolesOfAsync(ids, ct);
+        var photos = await PhotoVersionsOfAsync(ids, ct);
 
         var items = page.Select(u => new UserListItem(
             u.Id, u.Email!, u.FullNameEn, u.FullNameAr, u.JobTitleEn, u.JobTitleAr,
-            roles.GetValueOrDefault(u.Id, []), u.IsActive, u.LockoutEnd > now, u.LastLoginAtUtc)).ToList();
+            roles.GetValueOrDefault(u.Id, []), u.IsActive, u.LockoutEnd > now, u.LastLoginAtUtc,
+            Genders.ToApi(u.Gender), photos.GetValueOrDefault(u.Id))).ToList();
         return new PagedResult<UserListItem>(items, query.Page, query.PageSize, total);
     }
 
@@ -71,11 +74,13 @@ internal sealed class UserAdminService(
         if (u is null)
             return UserErrors.NotFound;
         var roles = (await RolesOfAsync([userId], ct)).GetValueOrDefault(userId, []);
+        var photo = (await PhotoVersionsOfAsync([userId], ct)).GetValueOrDefault(userId);
         var now = time.GetUtcNow();
         return new UserDetail(
             u.Id, u.Email!, u.FullNameEn, u.FullNameAr, u.JobTitleEn, u.JobTitleAr, roles, u.IsActive, u.LockoutEnd > now,
             u.LastLoginAtUtc, u.FirstNameEn, u.LastNameEn, u.FirstNameAr, u.LastNameAr, u.PhoneNumber, u.PreferredLanguage,
-            u.MustChangePassword, u.CreatedAtUtc, u.LockoutEnd > now ? u.LockoutEnd : null);
+            u.MustChangePassword, u.CreatedAtUtc, u.LockoutEnd > now ? u.LockoutEnd : null,
+            Genders.ToApi(u.Gender), photo);
     }
 
     public async Task<Result<CreateUserResponse>> CreateUserAsync(CreateUserRequest request, CancellationToken ct = default)
@@ -91,7 +96,7 @@ internal sealed class UserAdminService(
         var generated = string.IsNullOrEmpty(request.Password) ? AdminSupport.GeneratePassword() : null;
         var user = ApplicationUser.Create(request.Email, request.FirstNameEn, request.LastNameEn, request.FirstNameAr,
             request.LastNameAr, request.JobTitleEn, request.JobTitleAr, request.PreferredLanguage, request.PhoneNumber,
-            currentUser.IsAuthenticated ? currentUser.UserId : null);
+            currentUser.IsAuthenticated ? currentUser.UserId : null, Genders.Parse(request.Gender));
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var created = await userManager.CreateAsync(user, generated ?? request.Password!);
@@ -123,7 +128,7 @@ internal sealed class UserAdminService(
 
         var old = Snapshot(user);
         user.UpdateProfile(request.FirstNameEn, request.LastNameEn, request.FirstNameAr, request.LastNameAr,
-            request.JobTitleEn, request.JobTitleAr, request.PreferredLanguage, request.PhoneNumber);
+            request.JobTitleEn, request.JobTitleAr, request.PreferredLanguage, request.PhoneNumber, Genders.Parse(request.Gender));
         await userManager.UpdateAsync(user);
 
         await audit.LogAsync(AuditAction.UserUpdated, AuditOutcome.Success, UserEntity, userId.ToString(),
@@ -252,7 +257,7 @@ internal sealed class UserAdminService(
 
     private static object Snapshot(ApplicationUser u) => new
     {
-        u.FirstNameEn, u.LastNameEn, u.FirstNameAr, u.LastNameAr, u.JobTitleEn, u.JobTitleAr, u.PreferredLanguage, u.PhoneNumber,
+        u.FirstNameEn, u.LastNameEn, u.FirstNameAr, u.LastNameAr, u.JobTitleEn, u.JobTitleAr, u.PreferredLanguage, u.PhoneNumber, u.Gender,
     };
 
     /// <summary>Welcome mail with a link to choose a password (no password is ever emailed).</summary>
@@ -273,4 +278,8 @@ internal sealed class UserAdminService(
             logger.LogError(ex, "Sending the welcome email failed for user {UserId}", user.Id);
         }
     }
+
+    private async Task<Dictionary<Guid, string>> PhotoVersionsOfAsync(IReadOnlyCollection<Guid> userIds, CancellationToken ct) =>
+        await db.UserPhotos.AsNoTracking().Where(p => userIds.Contains(p.UserId))
+            .ToDictionaryAsync(p => p.UserId, p => p.Version, ct);
 }

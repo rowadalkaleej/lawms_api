@@ -34,8 +34,9 @@ internal static class EndpointPermissionValidator
                 .Concat(meta.GetOrderedMetadata<HasAnyPermissionAttribute>().SelectMany(a => a.Permissions))
                 .ToList();
 
-            if (permissions.Count == 0 && meta.GetMetadata<SelfScopedAttribute>() is null)
-                problems.Add($"{name}: no permission metadata and not marked SelfScoped.");
+            if (permissions.Count == 0 && meta.GetMetadata<SelfScopedAttribute>() is null
+                && meta.GetMetadata<AnyAuthenticatedUserAttribute>() is null)
+                problems.Add($"{name}: no permission metadata and not marked SelfScoped or AnyAuthenticatedUser.");
 
             problems.AddRange(permissions.Where(p => !Permissions.Exists(p)).Select(p => $"{name}: unknown permission '{p}'."));
         }

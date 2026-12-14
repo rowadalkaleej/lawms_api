@@ -2,7 +2,9 @@ using Application.Abstractions.Pagination;
 using Application.DTOs.Admin;
 using Application.DTOs.Auths;
 using Application.Features.Permissions;
+using Application.Features.Photos;
 using Application.Features.Users;
+using Microsoft.Net.Http.Headers;
 using Domain.Constants;
 using Infrastructure.Authorization;
 
@@ -19,6 +21,9 @@ internal sealed class UserEndpoints : IEndpoint
             .WithSummary("Paged user list.").Produces<PagedResult<UserListItem>>().ProducesProblem(400);
         group.MapGet("/{id:guid}", GetUserAsync).WithMetadata(new HasPermissionAttribute(Permissions.Users.Read))
             .WithSummary("One user.").Produces<UserDetail>().ProducesProblem(404);
+        group.MapGet("/{id:guid}/photo", GetPhotoAsync).WithMetadata(new AnyAuthenticatedUserAttribute())
+            .WithSummary("A user's profile picture (WebP). Any signed-in user; 404 when none or inactive.")
+            .Produces(200, contentType: "image/webp").Produces(304).ProducesProblem(404);
         group.MapPost("/", CreateUserAsync).WithMetadata(new HasPermissionAttribute(Permissions.Users.Create))
             .WithSummary("Create a user; a generated temporary password is returned once.")
             .Produces<CreateUserResponse>(201).ProducesProblem(400).ProducesProblem(409);
@@ -140,5 +145,19 @@ internal sealed class UserEndpoints : IEndpoint
     {
         var result = await handler.HandleAsync(new RevokeOverrideCommand(id, overrideId), ct);
         return result.IsSuccess ? Results.NoContent() : result.ToProblem();
+    }
+
+    private static async Task<IResult> GetPhotoAsync(
+        Guid id, HttpContext http, [FromServices] IQueryHandler<GetUserPhotoQuery, UserPhotoContent> handler, CancellationToken ct)
+    {
+        var result = await handler.HandleAsync(new GetUserPhotoQuery(id), ct);
+        if (result.IsFailure)
+            return result.ToProblem();
+
+        var photo = result.Value;
+        // Clients ask with ?v=<version>, so a new picture is a new URL and this answer never goes stale.
+        http.Response.Headers.CacheControl = "private, max-age=31536000, immutable";
+        http.Response.Headers.ContentDisposition = "inline";
+        return Results.File(photo.Content, photo.ContentType, entityTag: new EntityTagHeaderValue($"\"{photo.Version}\""));
     }
 }

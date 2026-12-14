@@ -20,6 +20,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<UserPermissionOverride> UserPermissionOverrides => Set<UserPermissionOverride>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<UserPhoto> UserPhotos => Set<UserPhoto>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

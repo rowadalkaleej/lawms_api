@@ -73,6 +73,8 @@ internal sealed class CreateUserCommandValidator : AbstractValidator<CreateUserC
         RuleFor(x => x.Request.PreferredLanguage).Must(Languages.IsSupported).WithMessage("Preferred language must be 'ar' or 'en'.");
         RuleFor(x => x.Request.RoleIds).NotNull();
         RuleFor(x => x.Request.Password).MaximumLength(128);
+        RuleFor(x => x.Request.Gender).Cascade(CascadeMode.Stop).NotEmpty().WithErrorCode("User.GenderRequired").WithMessage("Gender is required.")
+            .Must(Genders.IsSupported).WithMessage("Gender must be 'male' or 'female'.");
     }
 }
 
@@ -93,6 +95,8 @@ internal sealed class UpdateUserCommandValidator : AbstractValidator<UpdateUserC
         RuleFor(x => x.Request.JobTitleAr).MaximumLength(150);
         RuleFor(x => x.Request.PhoneNumber).MaximumLength(30);
         RuleFor(x => x.Request.PreferredLanguage).Must(Languages.IsSupported).WithMessage("Preferred language must be 'ar' or 'en'.");
+        RuleFor(x => x.Request.Gender).Cascade(CascadeMode.Stop).NotEmpty().WithErrorCode("User.GenderRequired").WithMessage("Gender is required.")
+            .Must(Genders.IsSupported).WithMessage("Gender must be 'male' or 'female'.");
     }
 }
 

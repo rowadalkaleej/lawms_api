@@ -4,6 +4,8 @@ using Application.Abstractions.Authentication;
 using Application.DTOs.Auths;
 using Application.Features.Auths.Commands;
 using Application.Features.Auths.Queries;
+using Application.Features.Photos;
+using Microsoft.AspNetCore.Http.Features;
 using Domain.Errors;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Infrastructure.Authorization;
@@ -75,6 +77,19 @@ internal sealed class AuthEndpoints : IEndpoint
             .RequireAuthorization().WithMetadata(new SelfScopedAttribute())
             .WithSummary("Update your own names, language and phone.")
             .Produces(204).ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
+
+        group.MapPut("/me/photo", SetMyPhotoAsync)
+            .RequireAuthorization().WithMetadata(new SelfScopedAttribute())
+            .RequireRateLimiting(RateLimitPolicies.PhotoUpload)
+            .WithMetadata(new RequestSizeLimitAttribute(PhotoUpload.MaxRequestBytes))
+            .Accepts<IFormFile>("multipart/form-data")
+            .WithSummary("Upload or replace your profile picture (field 'file'; JPEG, PNG or WebP up to 2 MB).")
+            .Produces<PhotoVersionResponse>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(429);
+
+        group.MapDelete("/me/photo", RemoveMyPhotoAsync)
+            .RequireAuthorization().WithMetadata(new SelfScopedAttribute())
+            .WithSummary("Remove your profile picture. Always 204.")
+            .Produces(204).ProducesProblem(401).ProducesProblem(403);
 
         group.MapGet("/me/permissions", GetMyPermissionsAsync)
             .RequireAuthorization().WithMetadata(new SelfScopedAttribute())
@@ -177,6 +192,47 @@ internal sealed class AuthEndpoints : IEndpoint
         return result.IsSuccess ? Results.NoContent() : result.ToProblem();
     }
 
+    /// <summary>
+    /// Reads the multipart body by hand (not <c>IFormFile</c> binding) so an oversize body becomes
+    /// <c>Photo.TooLarge</c> instead of a binding failure (P2).
+    /// </summary>
+    private static async Task<IResult> SetMyPhotoAsync(
+        HttpRequest request, [FromServices] ICommandHandler<SetMyPhotoCommand, PhotoVersionResponse> handler, CancellationToken ct)
+    {
+        if (request.ContentLength > PhotoUpload.MaxRequestBytes)
+            return Result.Failure(PhotoErrors.TooLarge).ToProblem();
+        if (!request.HasFormContentType)
+            return Result.Failure(PhotoErrors.Empty).ToProblem();
+
+        IFormCollection form;
+        try
+        {
+            form = await request.ReadFormAsync(new FormOptions
+            {
+                MultipartBodyLengthLimit = PhotoUpload.MaxRequestBytes,
+                ValueCountLimit = 4,
+            }, ct);
+        }
+        catch (Exception e) when (e is InvalidDataException or BadHttpRequestException)
+        {
+            return Result.Failure(PhotoErrors.TooLarge).ToProblem();
+        }
+
+        var file = form.Files.GetFile("file");
+        if (file is null || file.Length == 0)
+            return Result.Failure(PhotoErrors.Empty).ToProblem();
+
+        await using var stream = file.OpenReadStream();
+        var result = await handler.HandleAsync(new SetMyPhotoCommand(stream, file.Length), ct);
+        return result.IsSuccess ? Results.Ok(result.Value) : result.ToProblem();
+    }
+
+    private static async Task<IResult> RemoveMyPhotoAsync([FromServices] ICommandHandler<RemoveMyPhotoCommand> handler, CancellationToken ct)
+    {
+        var result = await handler.HandleAsync(new RemoveMyPhotoCommand(), ct);
+        return result.IsSuccess ? Results.NoContent() : result.ToProblem();
+    }
+
     private static async Task<IResult> GetMyPermissionsAsync(
         [FromServices] IQueryHandler<GetMyPermissionsQuery, IReadOnlyList<string>> handler, CancellationToken ct)
     {
@@ -200,4 +256,13 @@ internal sealed class AuthEndpoints : IEndpoint
             context.HttpContext.Response.Headers.RetryAfter = s.ToString(CultureInfo.InvariantCulture);
         return result;
     }
+}
+
+/// <summary>Upload limits for <c>PUT /api/auth/me/photo</c> (feature 02, Q7 / P2).</summary>
+internal static class PhotoUpload
+{
+    public const long MaxFileBytes = 2 * 1024 * 1024;
+
+    /// <summary>The file plus room for multipart headers and boundaries.</summary>
+    public const long MaxRequestBytes = MaxFileBytes + 64 * 1024;
 }

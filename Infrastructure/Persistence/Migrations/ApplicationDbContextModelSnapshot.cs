@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261214111325_InitialIdentity";
+    public override string LastMigrationId => "20261214195038_AddGenderAndUserPhotos";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -219,6 +219,10 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(100)")
                     .HasColumnName("first_name_en");
 
+                b.Property<short?>("Gender")
+                    .HasColumnType("smallint")
+                    .HasColumnName("gender");
+
                 b.Property<bool>("IsActive")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("boolean")
@@ -348,6 +352,8 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("users", "lawms", t =>
                     {
                         t.HasCheckConstraint("ck_users_access_failed_non_negative", "access_failed_count >= 0");
+
+                        t.HasCheckConstraint("ck_users_gender", "gender IN (1, 2)");
 
                         t.HasCheckConstraint("ck_users_preferred_language", "preferred_language IN ('ar','en')");
                     });
@@ -627,6 +633,67 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Domain.Entities.UserPhoto", b =>
+            {
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
+                b.Property<byte[]>("Content")
+                    .IsRequired()
+                    .HasColumnType("bytea")
+                    .HasColumnName("content");
+
+                b.Property<string>("ContentType")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)")
+                    .HasDefaultValue("image/webp")
+                    .HasColumnName("content_type");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<short>("Height")
+                    .HasColumnType("smallint")
+                    .HasColumnName("height");
+
+                b.Property<string>("Sha256")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character(64)")
+                    .HasColumnName("sha256")
+                    .IsFixedLength();
+
+                b.Property<int>("SizeBytes")
+                    .HasColumnType("integer")
+                    .HasColumnName("size_bytes");
+
+                b.Property<DateTime>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<string>("Version")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)")
+                    .HasColumnName("version");
+
+                b.Property<short>("Width")
+                    .HasColumnType("smallint")
+                    .HasColumnName("width");
+
+                b.HasKey("UserId")
+                    .HasName("pk_user_photos");
+
+                b.ToTable("user_photos", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_user_photos_size", "size_bytes > 0 AND size_bytes <= 2097152");
+                    });
+            });
+
         modelBuilder.Entity("Domain.Entities.UserSession", b =>
             {
                 b.Property<Guid>("Id")
@@ -848,6 +915,16 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired()
                     .HasConstraintName("fk_user_permission_overrides_users");
+            });
+
+        modelBuilder.Entity("Domain.Entities.UserPhoto", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithOne()
+                    .HasForeignKey("Domain.Entities.UserPhoto", "UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_user_photos_users");
             });
 
         modelBuilder.Entity("Domain.Entities.UserSession", b =>

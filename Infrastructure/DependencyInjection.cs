@@ -5,6 +5,7 @@ using Application.Interfaces;
 using Infrastructure.Authentication;
 using Infrastructure.Authorization;
 using Infrastructure.Email;
+using Infrastructure.Images;
 using Infrastructure.Persistence;
 using Infrastructure.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -84,6 +85,8 @@ public static class DependencyInjection
         services.AddScoped<IEffectivePermissionService, EffectivePermissionService>();
         services.AddScoped<IUserSecurityService, UserSecurityService>();
         services.AddScoped<IUserProfileService, UserProfileService>();
+        services.AddSingleton<IImageProcessor, SkiaImageProcessor>();
+        services.AddScoped<IUserPhotoService, UserPhotoService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddSingleton<IAttemptThrottle, AttemptThrottle>();
         services.AddScoped<AdminSupport>();
