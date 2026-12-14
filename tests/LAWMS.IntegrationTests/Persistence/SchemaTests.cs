@@ -1,0 +1,38 @@
+using AwesomeAssertions;
+using LAWMS.IntegrationTests.Infrastructure;
+using Npgsql;
+
+namespace LAWMS.IntegrationTests.Persistence;
+
+[Collection(ApiCollection.Name)]
+public sealed class SchemaTests(LawmsApiFactory factory)
+{
+    private static readonly string[] ExpectedTables =
+    [
+        "audit_logs", "refresh_tokens", "role_claims", "roles", "user_claims", "user_logins",
+        "user_permission_overrides", "user_roles", "user_sessions", "user_tokens", "users",
+    ];
+
+    [Fact]
+    public async Task Migration_creates_all_tables_and_seeds_nothing()
+    {
+        await using var conn = new NpgsqlConnection(factory.ConnectionString);
+        await conn.OpenAsync(TestContext.Current.CancellationToken);
+
+        var tables = new List<string>();
+        await using (var cmd = new NpgsqlCommand(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = 'lawms' AND table_name <> '__ef_migrations_history'", conn))
+        await using (var reader = await cmd.ExecuteReaderAsync(TestContext.Current.CancellationToken))
+            while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+                tables.Add(reader.GetString(0));
+
+        tables.Should().BeEquivalentTo(ExpectedTables);
+
+        await factory.ResetDatabaseAsync();
+        foreach (var table in new[] { "users", "roles", "role_claims", "user_roles" })
+        {
+            await using var count = new NpgsqlCommand($"SELECT count(*) FROM lawms.{table}", conn);
+            ((long)(await count.ExecuteScalarAsync(TestContext.Current.CancellationToken))!).Should().Be(0, $"{table} must not be seeded");
+        }
+    }
+}

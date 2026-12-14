@@ -1,0 +1,91 @@
+using Infrastructure.Persistence;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using Testcontainers.PostgreSql;
+
+namespace LAWMS.IntegrationTests.Infrastructure;
+
+/// <summary>
+/// Hosts the API against a real PostgreSQL. Uses LAWMS_TEST_CONNECTION when set (e.g. a local
+/// server), otherwise starts a Testcontainers PostgreSQL. A fresh database is created per run.
+/// </summary>
+public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
+{
+    public const string FrontendOrigin = "https://lawms.test";
+
+    private PostgreSqlContainer? _container;
+    public string ConnectionString { get; private set; } = string.Empty;
+    public LogCollector Logs { get; } = new();
+
+    public async ValueTask InitializeAsync()
+    {
+        var external = Environment.GetEnvironmentVariable("LAWMS_TEST_CONNECTION");
+        string serverConnection;
+        if (!string.IsNullOrWhiteSpace(external))
+        {
+            serverConnection = external;
+        }
+        else
+        {
+            _container = new PostgreSqlBuilder("postgres:17-alpine").Build();
+            await _container.StartAsync();
+            serverConnection = _container.GetConnectionString();
+        }
+
+        var dbName = "lawms_test_" + Guid.NewGuid().ToString("N")[..12];
+        await using (var conn = new NpgsqlConnection(serverConnection))
+        {
+            await conn.OpenAsync();
+            await using var cmd = new NpgsqlCommand($"CREATE DATABASE {dbName}", conn);
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        ConnectionString = new NpgsqlConnectionStringBuilder(serverConnection) { Database = dbName }.ConnectionString;
+
+        // Building the host applies migrations (no seeding).
+        _ = Services;
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Testing");
+        foreach (var (key, value) in TestSettings(ConnectionString))
+            builder.UseSetting(key, value);
+
+        builder.ConfigureServices(services =>
+            services.AddSingleton<Serilog.Core.ILogEventSink>(Logs));
+    }
+
+    public static IEnumerable<(string Key, string Value)> TestSettings(string connectionString) =>
+    [
+        ("ConnectionStrings:DefaultConnection", connectionString),
+        ("Cors:AllowedOrigins:0", FrontendOrigin),
+    ];
+
+    public async Task ResetDatabaseAsync()
+    {
+        await using var scope = Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        await db.Database.ExecuteSqlRawAsync("""
+            TRUNCATE lawms.refresh_tokens, lawms.user_sessions, lawms.user_permission_overrides,
+                     lawms.user_roles, lawms.role_claims, lawms.user_claims, lawms.user_logins,
+                     lawms.user_tokens, lawms.audit_logs, lawms.users, lawms.roles CASCADE
+            """);
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        if (_container is not null)
+            await _container.DisposeAsync();
+    }
+}
+
+[CollectionDefinition(Name)]
+public sealed class ApiCollection : ICollectionFixture<LawmsApiFactory>
+{
+    public const string Name = "api";
+}

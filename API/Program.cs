@@ -1,6 +1,7 @@
 using API;
 using Application;
 using Infrastructure;
+using Infrastructure.Persistence;
 using Scalar.AspNetCore;
 using Serilog;
 
@@ -17,6 +18,8 @@ builder.Services
 
 var app = builder.Build();
 
+await app.ApplyMigrationsAsync();
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
@@ -30,6 +33,6 @@ app.UseSerilogRequestLogging();
 app.MapEndpoints();
 app.ValidateNoDuplicateRoutes();
 
-app.Run();
+await app.RunAsync();
 
 public partial class Program;
