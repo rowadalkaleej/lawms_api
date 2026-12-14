@@ -4,7 +4,7 @@ namespace Infrastructure.Persistence;
 
 public static class MigrationExtensions
 {
-    /// <summary>Applies pending migrations (schema only: no data is seeded, see docs 03-design §5).</summary>
+    /// <summary>Applies pending migrations (schema only; the Development-only role seed is separate, see docs 03-design §5).</summary>
     public static async Task ApplyMigrationsAsync(this WebApplication app)
     {
         if (!app.Configuration.GetValue("Database:ApplyMigrationsOnStartup", true))

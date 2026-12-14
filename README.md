@@ -23,7 +23,7 @@ cd API
 dotnet user-secrets set "JwtSettings:Key"        "$(openssl rand -base64 48)"
 dotnet user-secrets set "RefreshTokens:HashKey"  "$(openssl rand -base64 48)"
 
-# 3. Run (migrations are applied on start; nothing is seeded)
+# 3. Run (migrations are applied on start; in Development the default roles are seeded, never users)
 dotnet run
 ```
 
@@ -68,12 +68,20 @@ In production pass secrets as environment variables, e.g. `JwtSettings__Key`, `R
 
 Changing `RefreshTokens:HashKey` signs everybody out (all stored hashes stop matching).
 
-## First administrator (the application seeds nothing)
+## Default roles and the first administrator
 
-Roles, the role × permission matrix and users are **data you seed** (decision Q9). The suggested
-roles and default matrix are in `03-design.md §2` and `04-schema.md §4`. Steps:
+**Development:** on start, the API creates the 7 default roles (admin, manager, leader, employee,
+reviewer, approver, viewer) with the default permission matrix from the `DevelopmentSeed` section of
+`appsettings.Development.json`. It only creates roles that are missing: existing roles, and any
+matrix changes made in the app, are never touched. Set `DevelopmentSeed:Enabled` to `false` to turn
+it off. An unknown permission key in that section stops startup with the reason.
 
-1. Insert roles into `lawms.roles` and their permissions into `lawms.role_claims`
+**Every other environment (Production included):** nothing is seeded, even if the section is
+copied into another settings file. A safer way to load roles in production is still to be decided.
+
+**Users are never seeded**, in any environment. Create the first administrator yourself:
+
+1. Outside Development, insert roles into `lawms.roles` and their permissions into `lawms.role_claims`
    (`claim_type = 'permissions'`, `claim_value = '<permission key>'`, plus `"group"` and `display_name`).
 2. Create the first administrator with a password hashed by Identity, never plain SQL text. One way
    is a throw-away console app that references `Microsoft.Extensions.Identity.Core`:

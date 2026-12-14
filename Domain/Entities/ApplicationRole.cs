@@ -18,7 +18,7 @@ public sealed class ApplicationRole : IdentityRole<Guid>, IAuditable
     private ApplicationRole() { }
 
     public static ApplicationRole Create(
-        string name, string nameEn, string nameAr, string? descriptionEn, string? descriptionAr, int sortOrder = 0) =>
+        string name, string nameEn, string nameAr, string? descriptionEn, string? descriptionAr, int sortOrder = 0, bool isSystem = false) =>
         new()
         {
             Id = Guid.CreateVersion7(),
@@ -29,7 +29,7 @@ public sealed class ApplicationRole : IdentityRole<Guid>, IAuditable
             DescriptionEn = descriptionEn?.Trim(),
             DescriptionAr = descriptionAr?.Trim(),
             SortOrder = sortOrder,
-            IsSystem = false,
+            IsSystem = isSystem,
             IsActive = true,
             CreatedAtUtc = DateTime.UtcNow,
             ConcurrencyStamp = Guid.NewGuid().ToString("N"),
