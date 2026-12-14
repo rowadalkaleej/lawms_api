@@ -210,7 +210,7 @@ public sealed class AuthenticationTests(LawmsApiFactory factory)
     }
 
     [Fact]
-    public async Task Update_my_profile_changes_names_and_language()
+    public async Task Update_my_profile_changes_names_language_and_phone()
     {
         var user = await _data.CreateUserAsync();
         var signIn = await _client.LoginAsync(user.Email!);
@@ -223,6 +223,7 @@ public sealed class AuthenticationTests(LawmsApiFactory factory)
             .Content.ReadFromJsonAsync<MeResponse>(AuthApi.Json);
         me!.FirstNameEn.Should().Be("Mona");
         me.PreferredLanguage.Should().Be("ar");
+        me.PhoneNumber.Should().Be("+966500000000"); // returned, so the client can send it back unchanged on the next PUT
         (await _data.QueryAsync(db => db.AuditLogs.AnyAsync(a => a.UserId == user.Id && a.Action == AuditAction.UserUpdated)))
             .Should().BeTrue();
     }

@@ -49,7 +49,7 @@ internal sealed class UserProfileService(
 
         return new MeResponse(
             user.Id, user.Email!, user.FirstNameEn, user.LastNameEn, user.FirstNameAr, user.LastNameAr,
-            user.JobTitleEn, user.JobTitleAr, user.PreferredLanguage, roles,
+            user.JobTitleEn, user.JobTitleAr, user.PhoneNumber, user.PreferredLanguage, roles,
             [.. effective.Order(StringComparer.Ordinal)], user.MustChangePassword, user.LastLoginAtUtc);
     }
 }
