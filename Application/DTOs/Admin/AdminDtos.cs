@@ -1,0 +1,74 @@
+using Application.DTOs.Auths;
+
+namespace Application.DTOs.Admin;
+
+// Users (05-api §2)
+public sealed record UserListItem(
+    Guid Id, string Email, string FullNameEn, string FullNameAr, string? JobTitleEn, string? JobTitleAr,
+    IReadOnlyList<RoleSummary> Roles, bool IsActive, bool IsLockedOut, DateTime? LastLoginAt);
+
+public sealed record UserDetail(
+    Guid Id, string Email, string FullNameEn, string FullNameAr, string? JobTitleEn, string? JobTitleAr,
+    IReadOnlyList<RoleSummary> Roles, bool IsActive, bool IsLockedOut, DateTime? LastLoginAt,
+    string FirstNameEn, string LastNameEn, string FirstNameAr, string LastNameAr, string? PhoneNumber,
+    string PreferredLanguage, bool MustChangePassword, DateTime CreatedAt, DateTimeOffset? LockoutEnd);
+
+public sealed record UserListQueryParameters(
+    int Page = 1, int PageSize = 20, string? Search = null, Guid? RoleId = null, bool? IsActive = null, string? Sort = null);
+
+public sealed record CreateUserRequest(
+    string Email, string FirstNameEn, string LastNameEn, string FirstNameAr, string LastNameAr,
+    string? JobTitleEn, string? JobTitleAr, string? PhoneNumber, string PreferredLanguage,
+    IReadOnlyList<Guid> RoleIds, string? Password, bool SendWelcomeEmail);
+
+/// <summary><see cref="TemporaryPassword"/> is returned once, only when the API generated it.</summary>
+public sealed record CreateUserResponse(Guid Id, string? TemporaryPassword);
+
+public sealed record UpdateUserRequest(
+    string FirstNameEn, string LastNameEn, string FirstNameAr, string LastNameAr,
+    string? JobTitleEn, string? JobTitleAr, string? PhoneNumber, string PreferredLanguage);
+
+public sealed record AdminResetPasswordRequest(string? NewPassword);
+
+public sealed record AdminResetPasswordResponse(string? TemporaryPassword);
+
+public sealed record SetUserRolesRequest(IReadOnlyList<Guid> RoleIds);
+
+// Roles (05-api §3)
+public sealed record RoleListItem(
+    Guid Id, string Name, string NameEn, string NameAr, string? DescriptionEn, string? DescriptionAr,
+    bool IsSystem, bool IsActive, int MemberCount, int PermissionCount);
+
+public sealed record RoleDetail(
+    Guid Id, string Name, string NameEn, string NameAr, string? DescriptionEn, string? DescriptionAr,
+    bool IsSystem, bool IsActive, int MemberCount, int PermissionCount, IReadOnlyList<string> Permissions);
+
+public sealed record CreateRoleRequest(
+    string Name, string NameEn, string NameAr, string? DescriptionEn, string? DescriptionAr, IReadOnlyList<string> Permissions);
+
+public sealed record CreatedResponse(Guid Id);
+
+public sealed record UpdateRoleRequest(string NameEn, string NameAr, string? DescriptionEn, string? DescriptionAr, bool IsActive);
+
+public sealed record SetRolePermissionsRequest(IReadOnlyList<string> Permissions);
+
+// Permissions (05-api §4)
+public sealed record PermissionItem(string Key, string NameEn, string NameAr, string? DescriptionEn, string? DescriptionAr);
+
+public sealed record PermissionGroup(string Group, string NameEn, string NameAr, IReadOnlyList<PermissionItem> Permissions);
+
+public sealed record PermissionMatrix(
+    IReadOnlyList<RoleSummary> Roles, IReadOnlyList<PermissionGroup> Groups, IReadOnlyDictionary<Guid, IReadOnlyList<string>> Grants);
+
+public sealed record MatrixCellRequest(Guid RoleId, string Permission, bool Granted);
+
+public sealed record PermissionSourceItem(string Permission, IReadOnlyList<string> Via);
+
+public sealed record EffectivePermissions(IReadOnlyList<string> Permissions, IReadOnlyList<PermissionSourceItem> Sources);
+
+public sealed record UserReference(Guid Id, string FullNameEn, string FullNameAr);
+
+public sealed record PermissionOverrideItem(
+    Guid Id, string Permission, bool IsGranted, string? Reason, UserReference GrantedBy, DateTime? ExpiresAt, DateTime CreatedAt);
+
+public sealed record OverrideRequest(string Permission, bool IsGranted, string Reason, DateTime? ExpiresAt);

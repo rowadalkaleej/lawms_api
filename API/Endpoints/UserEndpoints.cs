@@ -1,0 +1,144 @@
+using Application.Abstractions.Pagination;
+using Application.DTOs.Admin;
+using Application.DTOs.Auths;
+using Application.Features.Permissions;
+using Application.Features.Users;
+using Domain.Constants;
+using Infrastructure.Authorization;
+
+namespace API.Endpoints;
+
+/// <summary>/api/users (05-api §2).</summary>
+internal sealed class UserEndpoints : IEndpoint
+{
+    public void MapEndpoint(IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/api/users").WithTags("Users").RequireAuthorization();
+
+        group.MapGet("/", GetUsersAsync).WithMetadata(new HasPermissionAttribute(Permissions.Users.Read))
+            .WithSummary("Paged user list.").Produces<PagedResult<UserListItem>>().ProducesProblem(400);
+        group.MapGet("/{id:guid}", GetUserAsync).WithMetadata(new HasPermissionAttribute(Permissions.Users.Read))
+            .WithSummary("One user.").Produces<UserDetail>().ProducesProblem(404);
+        group.MapPost("/", CreateUserAsync).WithMetadata(new HasPermissionAttribute(Permissions.Users.Create))
+            .WithSummary("Create a user; a generated temporary password is returned once.")
+            .Produces<CreateUserResponse>(201).ProducesProblem(400).ProducesProblem(409);
+        group.MapPut("/{id:guid}", UpdateUserAsync).WithMetadata(new HasPermissionAttribute(Permissions.Users.Update))
+            .WithSummary("Update profile fields.").Produces(204).ProducesProblem(400).ProducesProblem(404);
+        group.MapPost("/{id:guid}/activate", (Guid id, ICommandHandler<SetUserActiveCommand> h, CancellationToken ct) => SetActiveAsync(id, true, h, ct))
+            .WithMetadata(new HasPermissionAttribute(Permissions.Users.SetActive))
+            .WithSummary("Activate a user.").Produces(204).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);
+        group.MapPost("/{id:guid}/deactivate", (Guid id, ICommandHandler<SetUserActiveCommand> h, CancellationToken ct) => SetActiveAsync(id, false, h, ct))
+            .WithMetadata(new HasPermissionAttribute(Permissions.Users.SetActive))
+            .WithSummary("Deactivate a user and end their sessions.").Produces(204).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);
+        group.MapPost("/{id:guid}/unlock", UnlockAsync).WithMetadata(new HasPermissionAttribute(Permissions.Users.Unlock))
+            .WithSummary("Clear a lockout.").Produces(204).ProducesProblem(404);
+        group.MapPost("/{id:guid}/reset-password", ResetPasswordAsync).WithMetadata(new HasPermissionAttribute(Permissions.Users.ResetPassword))
+            .WithSummary("Set a temporary password; the user must change it at next sign-in.")
+            .Produces<AdminResetPasswordResponse>().ProducesProblem(400).ProducesProblem(404);
+        group.MapGet("/{id:guid}/roles", GetRolesAsync).WithMetadata(new HasPermissionAttribute(Permissions.Roles.Read))
+            .WithSummary("Roles of a user.").Produces<IReadOnlyList<RoleSummary>>().ProducesProblem(404);
+        group.MapPut("/{id:guid}/roles", SetRolesAsync)
+            .WithMetadata(new HasPermissionAttribute(Permissions.Roles.AssignToUser), new HasPermissionAttribute(Permissions.Roles.RemoveFromUser))
+            .WithSummary("Replace the roles of a user.").Produces(204).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);
+        group.MapGet("/{id:guid}/permissions/effective", GetEffectiveAsync)
+            .WithMetadata(new HasPermissionAttribute(Permissions.PermissionsAdmin.Read))
+            .WithSummary("Effective permissions with where each comes from.").Produces<EffectivePermissions>().ProducesProblem(404);
+        group.MapGet("/{id:guid}/permissions/overrides", GetOverridesAsync)
+            .WithMetadata(new HasPermissionAttribute(Permissions.PermissionsAdmin.Read))
+            .WithSummary("Active per-user overrides.").Produces<IReadOnlyList<PermissionOverrideItem>>().ProducesProblem(404);
+        group.MapPost("/{id:guid}/permissions/overrides", CreateOverrideAsync)
+            .WithMetadata(new HasAnyPermissionAttribute(Permissions.PermissionsAdmin.Grant, Permissions.PermissionsAdmin.Deny))
+            .WithSummary("Grant or deny one permission to a user (grant / deny permission checked per request).")
+            .Produces<CreatedResponse>(201).ProducesProblem(400).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);
+        group.MapDelete("/{id:guid}/permissions/overrides/{overrideId:guid}", RevokeOverrideAsync)
+            .WithMetadata(new HasPermissionAttribute(Permissions.PermissionsAdmin.Revoke))
+            .WithSummary("Revoke an override.").Produces(204).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);
+    }
+
+    private static async Task<IResult> GetUsersAsync(
+        [AsParameters] UserListQueryParameters query, IQueryHandler<GetUsersQuery, PagedResult<UserListItem>> handler, CancellationToken ct)
+    {
+        var result = await handler.HandleAsync(new GetUsersQuery(query), ct);
+        return result.IsSuccess ? Results.Ok(result.Value) : result.ToProblem();
+    }
+
+    private static async Task<IResult> GetUserAsync(Guid id, IQueryHandler<GetUserByIdQuery, UserDetail> handler, CancellationToken ct)
+    {
+        var result = await handler.HandleAsync(new GetUserByIdQuery(id), ct);
+        return result.IsSuccess ? Results.Ok(result.Value) : result.ToProblem();
+    }
+
+    private static async Task<IResult> CreateUserAsync(
+        [FromBody] CreateUserRequest request, ICommandHandler<CreateUserCommand, CreateUserResponse> handler, CancellationToken ct)
+    {
+        var result = await handler.HandleAsync(new CreateUserCommand(request), ct);
+        return result.IsSuccess ? Results.Created($"/api/users/{result.Value.Id}", result.Value) : result.ToProblem();
+    }
+
+    private static async Task<IResult> UpdateUserAsync(
+        Guid id, [FromBody] UpdateUserRequest request, ICommandHandler<UpdateUserCommand> handler, CancellationToken ct)
+    {
+        var result = await handler.HandleAsync(new UpdateUserCommand(id, request), ct);
+        return result.IsSuccess ? Results.NoContent() : result.ToProblem();
+    }
+
+    private static async Task<IResult> SetActiveAsync(Guid id, bool isActive, ICommandHandler<SetUserActiveCommand> handler, CancellationToken ct)
+    {
+        var result = await handler.HandleAsync(new SetUserActiveCommand(id, isActive), ct);
+        return result.IsSuccess ? Results.NoContent() : result.ToProblem();
+    }
+
+    private static async Task<IResult> UnlockAsync(Guid id, ICommandHandler<UnlockUserCommand> handler, CancellationToken ct)
+    {
+        var result = await handler.HandleAsync(new UnlockUserCommand(id), ct);
+        return result.IsSuccess ? Results.NoContent() : result.ToProblem();
+    }
+
+    private static async Task<IResult> ResetPasswordAsync(
+        Guid id, [FromBody] AdminResetPasswordRequest? request,
+        ICommandHandler<AdminResetPasswordCommand, AdminResetPasswordResponse> handler, CancellationToken ct)
+    {
+        var result = await handler.HandleAsync(new AdminResetPasswordCommand(id, request?.NewPassword), ct);
+        return result.IsSuccess ? Results.Ok(result.Value) : result.ToProblem();
+    }
+
+    private static async Task<IResult> GetRolesAsync(Guid id, IQueryHandler<GetUserRolesQuery, IReadOnlyList<RoleSummary>> handler, CancellationToken ct)
+    {
+        var result = await handler.HandleAsync(new GetUserRolesQuery(id), ct);
+        return result.IsSuccess ? Results.Ok(result.Value) : result.ToProblem();
+    }
+
+    private static async Task<IResult> SetRolesAsync(
+        Guid id, [FromBody] SetUserRolesRequest request, ICommandHandler<SetUserRolesCommand> handler, CancellationToken ct)
+    {
+        var result = await handler.HandleAsync(new SetUserRolesCommand(id, request.RoleIds), ct);
+        return result.IsSuccess ? Results.NoContent() : result.ToProblem();
+    }
+
+    private static async Task<IResult> GetEffectiveAsync(
+        Guid id, IQueryHandler<GetUserEffectivePermissionsQuery, EffectivePermissions> handler, CancellationToken ct)
+    {
+        var result = await handler.HandleAsync(new GetUserEffectivePermissionsQuery(id), ct);
+        return result.IsSuccess ? Results.Ok(result.Value) : result.ToProblem();
+    }
+
+    private static async Task<IResult> GetOverridesAsync(
+        Guid id, IQueryHandler<GetUserOverridesQuery, IReadOnlyList<PermissionOverrideItem>> handler, CancellationToken ct)
+    {
+        var result = await handler.HandleAsync(new GetUserOverridesQuery(id), ct);
+        return result.IsSuccess ? Results.Ok(result.Value) : result.ToProblem();
+    }
+
+    private static async Task<IResult> CreateOverrideAsync(
+        Guid id, [FromBody] OverrideRequest request, ICommandHandler<CreateOverrideCommand, CreatedResponse> handler, CancellationToken ct)
+    {
+        var result = await handler.HandleAsync(new CreateOverrideCommand(id, request), ct);
+        return result.IsSuccess ? Results.Created($"/api/users/{id}/permissions/overrides/{result.Value.Id}", result.Value) : result.ToProblem();
+    }
+
+    private static async Task<IResult> RevokeOverrideAsync(Guid id, Guid overrideId, ICommandHandler<RevokeOverrideCommand> handler, CancellationToken ct)
+    {
+        var result = await handler.HandleAsync(new RevokeOverrideCommand(id, overrideId), ct);
+        return result.IsSuccess ? Results.NoContent() : result.ToProblem();
+    }
+}

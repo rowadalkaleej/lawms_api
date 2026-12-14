@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="SharedKernel/SharedKernel.csproj" />
+    <Project Path="Domain/Domain.csproj" />
+    <Project Path="Application/Application.csproj" />
+    <Project Path="Infrastructure/Infrastructure.csproj" />
+    <Project Path="API/API.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/LAWMS.UnitTests/LAWMS.UnitTests.csproj" />
+    <Project Path="tests/LAWMS.IntegrationTests/LAWMS.IntegrationTests.csproj" />
+    <Project Path="tests/LAWMS.ArchitectureTests/LAWMS.ArchitectureTests.csproj" />
+  </Folder>
+</Solution>
