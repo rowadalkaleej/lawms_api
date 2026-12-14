@@ -69,7 +69,7 @@ internal sealed class CreateUserCommandValidator : AbstractValidator<CreateUserC
     {
         RuleFor(x => x.Request.Email).NotEmpty().EmailAddress().MaximumLength(256);
         UserRules.Names(this, x => x.Request.FirstNameEn, x => x.Request.LastNameEn, x => x.Request.FirstNameAr, x => x.Request.LastNameAr);
-        RuleFor(x => x.Request.JobTitleId).NotEmpty().WithErrorCode("User.JobTitleRequired").WithMessage("A job title is required.");
+        RuleFor(x => x.Request.JobTitleId).NotEmpty().WithMessage("A job title is required.");
         RuleFor(x => x.Request.PhoneNumber).MaximumLength(30);
         RuleFor(x => x.Request.PreferredLanguage).Must(Languages.IsSupported).WithMessage("Preferred language must be 'ar' or 'en'.");
         RuleFor(x => x.Request.RoleIds).NotNull();

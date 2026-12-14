@@ -78,6 +78,8 @@ public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLife
         ("RateLimits:RefreshPerIpPerMinute", "10000"),
         // Tests build their own roles; DefaultRoleSeederTests cover the startup seed.
         ("Database:SeedDefaultRoles", "false"),
+        ("Audit:MaintenanceEnabled", "false"),   // tests call the purge / cleanup directly
+        ("Audit:AlertRetryDelayMs", "10"),
     ];
 
     /// <summary>Test-only signing key (≥ 256 bit). Real keys come from secrets.</summary>
@@ -101,6 +103,7 @@ public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLife
                      lawms.audit_event_settings, lawms.audit_event_recipients, lawms.audit_retention,
                      lawms.audit_supervisions, lawms.audit_alerts CASCADE
             """);
+        Services.GetRequiredService<global::Infrastructure.Services.AuditSettingsCache>().Invalidate();
     }
 
     public override async ValueTask DisposeAsync()

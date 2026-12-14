@@ -56,11 +56,17 @@ internal sealed record AlertRecipients(IReadOnlyList<Guid> RoleIds, IReadOnlyLis
 internal sealed record AuditAlertRequest(Guid AuditLogId, AuditAction Action, string? EntityId, Guid? ActorId, AlertRecipients Recipients);
 
 /// <summary>Unbounded in-memory queue between <see cref="AuditService"/> and <see cref="AuditAlertSender"/>.</summary>
-internal sealed class AuditAlertQueue
+internal sealed class AuditAlertQueue(IConfiguration configuration)
 {
     private readonly Channel<AuditAlertRequest> _channel = Channel.CreateUnbounded<AuditAlertRequest>(new() { SingleReader = true });
+    private readonly bool _enabled = configuration.GetValue("Audit:AlertsEnabled", true);
 
-    public void Enqueue(AuditAlertRequest request) => _channel.Writer.TryWrite(request);
+    /// <summary>No-op when <c>Audit:AlertsEnabled</c> is false (no sender runs then).</summary>
+    public void Enqueue(AuditAlertRequest request)
+    {
+        if (_enabled)
+            _channel.Writer.TryWrite(request);
+    }
 
     public IAsyncEnumerable<AuditAlertRequest> ReadAllAsync(CancellationToken ct) => _channel.Reader.ReadAllAsync(ct);
 }

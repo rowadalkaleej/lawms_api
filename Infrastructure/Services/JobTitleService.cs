@@ -129,6 +129,9 @@ internal sealed partial class JobTitleService(
         if (prepared.IsFailure)
             return prepared.Error;
         var (title, plans) = prepared.Value;
+        // Same rule as Feature 01: nobody changes their own roles, not even through their job title.
+        if (currentUser.IsAuthenticated && plans.Any(p => p.User.Id == currentUser.UserId))
+            return UserErrors.CannotModifySelf;
 
         var wanted = roleIds.Distinct().ToList();
         var oldRoles = await db.JobTitleRoles.Where(x => x.JobTitleId == id).ToListAsync(ct);

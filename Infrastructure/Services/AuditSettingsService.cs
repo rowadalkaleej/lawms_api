@@ -167,14 +167,15 @@ internal sealed class AuditSettingsService(
             return AuditErrors.SupervisionInvalid;
         if (!await db.Users.AnyAsync(u => u.Id == supervisorId && (u.IsActive || wanted.Count == 0), ct))
             return AuditErrors.SupervisionInvalid;
-        if (await db.Users.CountAsync(u => wanted.Contains(u.Id) && u.IsActive, ct) != wanted.Count)
+        var before = current.Select(s => s.EmployeeUserId).ToHashSet();
+        var added = wanted.Where(id => !before.Contains(id)).ToList();   // people kept may since have been deactivated
+        if (await db.Users.CountAsync(u => added.Contains(u.Id) && u.IsActive, ct) != added.Count)
             return AuditErrors.SupervisionInvalid;
 
-        var before = current.Select(s => s.EmployeeUserId).ToHashSet();
         if (before.SetEquals(wanted))
             return Result.Success();
         db.AuditSupervisions.RemoveRange(current.Where(s => !wanted.Contains(s.EmployeeUserId)));
-        foreach (var id in wanted.Where(id => !before.Contains(id)))
+        foreach (var id in added)
             db.AuditSupervisions.Add(AuditSupervision.Create(supervisorId, id, currentUser.UserId));
         await db.SaveChangesAsync(ct);
 
