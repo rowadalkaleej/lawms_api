@@ -216,12 +216,12 @@ public sealed class AuthenticationTests(LawmsApiFactory factory)
         var signIn = await _client.LoginAsync(user.Email!);
 
         var put = await _client.SendAsBearerAsync(HttpMethod.Put, "/api/auth/me", signIn.AccessToken,
-            new UpdateMyProfileRequest("Mona", "Ali", "منى", "علي", "ar", "+966500000000"));
+            new UpdateMyProfileRequest("Updated", "User", "مستخدم", "محدث", "ar", "+966500000000"));
         put.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         var me = await (await _client.SendAsBearerAsync(HttpMethod.Get, "/api/auth/me", signIn.AccessToken))
             .Content.ReadFromJsonAsync<MeResponse>(AuthApi.Json);
-        me!.FirstNameEn.Should().Be("Mona");
+        me!.FirstNameEn.Should().Be("Updated");
         me.PreferredLanguage.Should().Be("ar");
         me.PhoneNumber.Should().Be("+966500000000"); // returned, so the client can send it back unchanged on the next PUT
         (await _data.QueryAsync(db => db.AuditLogs.AnyAsync(a => a.UserId == user.Id && a.Action == AuditAction.UserUpdated)))
