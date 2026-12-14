@@ -23,6 +23,7 @@ public sealed record MeResponse(
     string LastNameAr,
     string? JobTitleEn,
     string? JobTitleAr,
+    string? PhoneNumber,
     string PreferredLanguage,
     IReadOnlyList<RoleSummary> Roles,
     IReadOnlyList<string> Permissions,
