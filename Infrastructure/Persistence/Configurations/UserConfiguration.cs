@@ -32,8 +32,7 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<ApplicationUs
         b.Property(x => x.LastNameEn).HasColumnName("last_name_en").HasMaxLength(100).IsRequired();
         b.Property(x => x.FirstNameAr).HasColumnName("first_name_ar").HasMaxLength(100).IsRequired();
         b.Property(x => x.LastNameAr).HasColumnName("last_name_ar").HasMaxLength(100).IsRequired();
-        b.Property(x => x.JobTitleEn).HasColumnName("job_title_en").HasMaxLength(150);
-        b.Property(x => x.JobTitleAr).HasColumnName("job_title_ar").HasMaxLength(150);
+        b.Property(x => x.JobTitleId).HasColumnName("job_title_id");
         b.Property(x => x.PreferredLanguage).HasColumnName("preferred_language").HasMaxLength(2).IsRequired().HasDefaultValue("ar");
         b.Property(x => x.Gender).HasColumnName("gender").HasConversion<short?>();
         b.Property(x => x.MustChangePassword).HasColumnName("must_change_password").HasDefaultValue(true);
@@ -49,6 +48,10 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<ApplicationUs
 
         b.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.CreatedById)
             .HasConstraintName("fk_users_created_by").OnDelete(DeleteBehavior.SetNull);
+
+        b.HasOne<JobTitle>().WithMany().HasForeignKey(x => x.JobTitleId)
+            .HasConstraintName("fk_users_job_titles").OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.JobTitleId).HasDatabaseName("ix_users_job_title_id");
 
         b.HasIndex(x => x.NormalizedUserName).IsUnique().HasDatabaseName("ux_users_normalized_user_name");
         b.HasIndex(x => x.NormalizedEmail).IsUnique().HasDatabaseName("ux_users_normalized_email");

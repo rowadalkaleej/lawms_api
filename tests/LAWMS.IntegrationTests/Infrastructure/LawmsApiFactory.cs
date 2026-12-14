@@ -96,7 +96,10 @@ public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLife
         await db.Database.ExecuteSqlRawAsync("""
             TRUNCATE lawms.refresh_tokens, lawms.user_sessions, lawms.user_permission_overrides,
                      lawms.user_roles, lawms.role_claims, lawms.user_claims, lawms.user_logins,
-                     lawms.user_tokens, lawms.audit_logs, lawms.users, lawms.roles CASCADE
+                     lawms.user_tokens, lawms.audit_logs, lawms.users, lawms.roles,
+                     lawms.job_titles, lawms.job_title_roles, lawms.user_availability, lawms.lookup_items,
+                     lawms.audit_event_settings, lawms.audit_event_recipients, lawms.audit_retention,
+                     lawms.audit_supervisions, lawms.audit_alerts CASCADE
             """);
     }
 

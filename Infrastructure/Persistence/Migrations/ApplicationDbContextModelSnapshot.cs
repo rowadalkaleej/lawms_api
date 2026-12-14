@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261214195038_AddGenderAndUserPhotos";
+    public override string LastMigrationId => "20261214204556_AddEmployeesAndConfiguration";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -229,15 +229,9 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasDefaultValue(true)
                     .HasColumnName("is_active");
 
-                b.Property<string>("JobTitleAr")
-                    .HasMaxLength(150)
-                    .HasColumnType("character varying(150)")
-                    .HasColumnName("job_title_ar");
-
-                b.Property<string>("JobTitleEn")
-                    .HasMaxLength(150)
-                    .HasColumnType("character varying(150)")
-                    .HasColumnName("job_title_en");
+                b.Property<Guid?>("JobTitleId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("job_title_id");
 
                 b.Property<DateTime?>("LastLoginAtUtc")
                     .HasColumnType("timestamp with time zone")
@@ -341,6 +335,9 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("IsActive")
                     .HasDatabaseName("ix_users_is_active");
 
+                b.HasIndex("JobTitleId")
+                    .HasDatabaseName("ix_users_job_title_id");
+
                 b.HasIndex("NormalizedEmail")
                     .IsUnique()
                     .HasDatabaseName("ux_users_normalized_email");
@@ -357,6 +354,150 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_users_preferred_language", "preferred_language IN ('ar','en')");
                     });
+            });
+
+        modelBuilder.Entity("Domain.Entities.AuditAlert", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<short>("Attempts")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)0)
+                    .HasColumnName("attempts");
+
+                b.Property<Guid>("AuditLogId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("audit_log_id");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<string>("LastError")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("last_error");
+
+                b.Property<Guid>("RecipientUserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("recipient_user_id");
+
+                b.Property<DateTime?>("SentAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("sent_at_utc");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("status");
+
+                b.HasKey("Id")
+                    .HasName("pk_audit_alerts");
+
+                b.HasIndex("RecipientUserId")
+                    .HasDatabaseName("ix_audit_alerts_recipient_user_id");
+
+                b.HasIndex("Status", "CreatedAtUtc")
+                    .HasDatabaseName("ix_audit_alerts_status")
+                    .HasFilter("status <> 'sent'");
+
+                b.ToTable("audit_alerts", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_audit_alerts_status", "status IN ('queued','sent','failed')");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.AuditEventRecipient", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Action")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("action");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<Guid?>("RoleId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("role_id");
+
+                b.Property<Guid?>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_audit_event_recipients");
+
+                b.HasIndex("RoleId")
+                    .HasDatabaseName("ix_audit_event_recipients_role_id");
+
+                b.HasIndex("UserId")
+                    .HasDatabaseName("ix_audit_event_recipients_user_id");
+
+                b.HasIndex("Action", "RoleId")
+                    .IsUnique()
+                    .HasDatabaseName("ux_audit_event_recipients_role")
+                    .HasFilter("role_id IS NOT NULL");
+
+                b.HasIndex("Action", "UserId")
+                    .IsUnique()
+                    .HasDatabaseName("ux_audit_event_recipients_user")
+                    .HasFilter("user_id IS NOT NULL");
+
+                b.ToTable("audit_event_recipients", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_audit_event_recipients_one_target", "(role_id IS NULL) <> (user_id IS NULL)");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.AuditEventSetting", b =>
+            {
+                b.Property<string>("Action")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("action");
+
+                b.Property<bool>("AlertsCustomized")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("alerts_customized");
+
+                b.Property<bool>("IsEnabled")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_enabled");
+
+                b.Property<bool>("NotifyActorSupervisors")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("notify_actor_supervisors");
+
+                b.Property<DateTime>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<Guid>("UpdatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("updated_by_id");
+
+                b.HasKey("Action")
+                    .HasName("pk_audit_event_settings");
+
+                b.HasIndex("UpdatedById")
+                    .HasDatabaseName("ix_audit_event_settings_updated_by_id");
+
+                b.ToTable("audit_event_settings", "lawms");
             });
 
         modelBuilder.Entity("Domain.Entities.AuditLog", b =>
@@ -496,6 +637,256 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("audit_logs", "lawms");
             });
 
+        modelBuilder.Entity("Domain.Entities.AuditRetention", b =>
+            {
+                b.Property<string>("Module")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("module");
+
+                b.Property<int?>("RetentionDays")
+                    .HasColumnType("integer")
+                    .HasColumnName("retention_days");
+
+                b.Property<DateTime>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<Guid>("UpdatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("updated_by_id");
+
+                b.HasKey("Module")
+                    .HasName("pk_audit_retention");
+
+                b.HasIndex("UpdatedById")
+                    .HasDatabaseName("ix_audit_retention_updated_by_id");
+
+                b.ToTable("audit_retention", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_audit_retention_min", "retention_days IS NULL OR retention_days >= 365");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.AuditSupervision", b =>
+            {
+                b.Property<Guid>("SupervisorUserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("supervisor_user_id");
+
+                b.Property<Guid>("EmployeeUserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("employee_user_id");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<Guid>("CreatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("created_by_id");
+
+                b.HasKey("SupervisorUserId", "EmployeeUserId")
+                    .HasName("pk_audit_supervisions");
+
+                b.HasIndex("CreatedById")
+                    .HasDatabaseName("ix_audit_supervisions_created_by_id");
+
+                b.HasIndex("EmployeeUserId")
+                    .HasDatabaseName("ix_audit_supervisions_employee");
+
+                b.ToTable("audit_supervisions", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_audit_supervisions_not_self", "supervisor_user_id <> employee_user_id");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.JobTitle", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Code")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)")
+                    .HasColumnName("code");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<string>("DescriptionAr")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("description_ar");
+
+                b.Property<string>("DescriptionEn")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("description_en");
+
+                b.Property<bool>("IsActive")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(true)
+                    .HasColumnName("is_active");
+
+                b.Property<bool>("IsSystem")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("is_system");
+
+                b.Property<string>("NameAr")
+                    .IsRequired()
+                    .HasMaxLength(150)
+                    .HasColumnType("character varying(150)")
+                    .HasColumnName("name_ar");
+
+                b.Property<string>("NameEn")
+                    .IsRequired()
+                    .HasMaxLength(150)
+                    .HasColumnType("character varying(150)")
+                    .HasColumnName("name_en");
+
+                b.Property<int>("SortOrder")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(0)
+                    .HasColumnName("sort_order");
+
+                b.Property<DateTime?>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.HasKey("Id")
+                    .HasName("pk_job_titles");
+
+                b.HasIndex("Code")
+                    .IsUnique()
+                    .HasDatabaseName("ux_job_titles_code");
+
+                b.HasIndex("NameAr")
+                    .IsUnique()
+                    .HasDatabaseName("ux_job_titles_name_ar");
+
+                b.ToTable("job_titles", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_job_titles_code_format", "code ~ '^[a-z][a-z0-9_]{1,49}$'");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.JobTitleRole", b =>
+            {
+                b.Property<Guid>("JobTitleId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("job_title_id");
+
+                b.Property<Guid>("RoleId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("role_id");
+
+                b.HasKey("JobTitleId", "RoleId")
+                    .HasName("pk_job_title_roles");
+
+                b.HasIndex("RoleId")
+                    .HasDatabaseName("ix_job_title_roles_role_id");
+
+                b.ToTable("job_title_roles", "lawms");
+            });
+
+        modelBuilder.Entity("Domain.Entities.LookupItem", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Code")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)")
+                    .HasColumnName("code");
+
+                b.Property<string>("Color")
+                    .HasMaxLength(7)
+                    .HasColumnType("character(7)")
+                    .HasColumnName("color")
+                    .IsFixedLength();
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<bool>("IsActive")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(true)
+                    .HasColumnName("is_active");
+
+                b.Property<bool>("IsSystem")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("is_system");
+
+                b.Property<string>("ListKey")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)")
+                    .HasColumnName("list_key");
+
+                b.Property<string>("NameAr")
+                    .IsRequired()
+                    .HasMaxLength(150)
+                    .HasColumnType("character varying(150)")
+                    .HasColumnName("name_ar");
+
+                b.Property<string>("NameEn")
+                    .IsRequired()
+                    .HasMaxLength(150)
+                    .HasColumnType("character varying(150)")
+                    .HasColumnName("name_en");
+
+                b.Property<int>("SortOrder")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(0)
+                    .HasColumnName("sort_order");
+
+                b.Property<DateTime?>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.HasKey("Id")
+                    .HasName("pk_lookup_items");
+
+                b.HasAlternateKey("Id", "ListKey")
+                    .HasName("ux_lookup_items_id_list");
+
+                b.HasIndex("ListKey", "Code")
+                    .IsUnique()
+                    .HasDatabaseName("ux_lookup_items_list_code");
+
+                b.HasIndex("ListKey", "NameAr")
+                    .IsUnique()
+                    .HasDatabaseName("ux_lookup_items_list_name_ar");
+
+                b.HasIndex("ListKey", "SortOrder")
+                    .HasDatabaseName("ix_lookup_items_list_sort")
+                    .HasFilter("is_active");
+
+                b.ToTable("lookup_items", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_lookup_items_code_format", "code ~ '^[a-z][a-z0-9_]{1,49}$'");
+
+                        t.HasCheckConstraint("ck_lookup_items_color_format", "color IS NULL OR color ~ '^#[0-9A-Fa-f]{6}$'");
+
+                        t.HasCheckConstraint("ck_lookup_items_list_key_format", "list_key ~ '^[a-z][a-z0-9_]{1,49}$'");
+                    });
+            });
+
         modelBuilder.Entity("Domain.Entities.RefreshToken", b =>
             {
                 b.Property<Guid>("Id")
@@ -563,6 +954,41 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_refresh_tokens_expiry_after_issue", "expires_at_utc > issued_at_utc");
                     });
+            });
+
+        modelBuilder.Entity("Domain.Entities.UserAvailability", b =>
+            {
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
+                b.Property<DateOnly?>("AvailableFrom")
+                    .HasColumnType("date")
+                    .HasColumnName("available_from");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<DateTime?>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<Guid>("UpdatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("updated_by_id");
+
+                b.HasKey("UserId")
+                    .HasName("pk_user_availability");
+
+                b.HasIndex("AvailableFrom")
+                    .HasDatabaseName("ix_user_availability_available_from")
+                    .HasFilter("available_from IS NOT NULL");
+
+                b.HasIndex("UpdatedById")
+                    .HasDatabaseName("ix_user_availability_updated_by_id");
+
+                b.ToTable("user_availability", "lawms");
             });
 
         modelBuilder.Entity("Domain.Entities.UserPermissionOverride", b =>
@@ -830,13 +1256,24 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("role_id");
 
+                b.Property<string>("Source")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasDefaultValue("direct")
+                    .HasColumnName("source");
+
                 b.HasKey("UserId", "RoleId")
                     .HasName("pk_user_roles");
 
                 b.HasIndex("RoleId")
                     .HasDatabaseName("ix_user_roles_role_id");
 
-                b.ToTable("user_roles", "lawms");
+                b.ToTable("user_roles", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_user_roles_source", "source IN ('direct','job_title')");
+                    });
             });
 
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<System.Guid>", b =>
@@ -882,6 +1319,98 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("CreatedById")
                     .OnDelete(DeleteBehavior.SetNull)
                     .HasConstraintName("fk_users_created_by");
+
+                b.HasOne("Domain.Entities.JobTitle", null)
+                    .WithMany()
+                    .HasForeignKey("JobTitleId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_users_job_titles");
+            });
+
+        modelBuilder.Entity("Domain.Entities.AuditAlert", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("RecipientUserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_audit_alerts_recipient");
+            });
+
+        modelBuilder.Entity("Domain.Entities.AuditEventRecipient", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationRole", null)
+                    .WithMany()
+                    .HasForeignKey("RoleId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .HasConstraintName("fk_audit_event_recipients_roles");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .HasConstraintName("fk_audit_event_recipients_users");
+            });
+
+        modelBuilder.Entity("Domain.Entities.AuditEventSetting", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UpdatedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_audit_event_settings_updated_by");
+            });
+
+        modelBuilder.Entity("Domain.Entities.AuditRetention", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UpdatedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_audit_retention_updated_by");
+            });
+
+        modelBuilder.Entity("Domain.Entities.AuditSupervision", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("CreatedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_audit_supervisions_created_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("EmployeeUserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_audit_supervisions_employee");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("SupervisorUserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_audit_supervisions_supervisor");
+            });
+
+        modelBuilder.Entity("Domain.Entities.JobTitleRole", b =>
+            {
+                b.HasOne("Domain.Entities.JobTitle", null)
+                    .WithMany()
+                    .HasForeignKey("JobTitleId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_job_title_roles_job_titles");
+
+                b.HasOne("Domain.Entities.ApplicationRole", null)
+                    .WithMany()
+                    .HasForeignKey("RoleId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_job_title_roles_roles");
             });
 
         modelBuilder.Entity("Domain.Entities.RefreshToken", b =>
@@ -898,6 +1427,23 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired()
                     .HasConstraintName("fk_refresh_tokens_user_sessions");
+            });
+
+        modelBuilder.Entity("Domain.Entities.UserAvailability", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UpdatedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_user_availability_updated_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_user_availability_users");
             });
 
         modelBuilder.Entity("Domain.Entities.UserPermissionOverride", b =>

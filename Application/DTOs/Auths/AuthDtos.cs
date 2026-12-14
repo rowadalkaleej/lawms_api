@@ -30,7 +30,11 @@ public sealed record MeResponse(
     bool MustChangePassword,
     DateTime? LastLoginAt,
     string? Gender = null,
-    string? PhotoVersion = null);
+    string? PhotoVersion = null,
+    Guid? JobTitleId = null,
+    bool IsAvailable = true,
+    DateOnly? AvailableFrom = null,
+    int SupervisesCount = 0);
 
 /// <summary>Body of login / refresh / change-password. The refresh token is never in the body (R8).</summary>
 public sealed record AuthResponse(

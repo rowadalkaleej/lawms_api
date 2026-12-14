@@ -1,6 +1,7 @@
 using Application.Abstractions.Pagination;
 using Application.DTOs.Admin;
 using Application.DTOs.Auths;
+using Application.DTOs.Employees;
 using Application.Features.Permissions;
 using Application.Features.Photos;
 using Application.Features.Users;
@@ -24,11 +25,16 @@ internal sealed class UserEndpoints : IEndpoint
         group.MapGet("/{id:guid}/photo", GetPhotoAsync).WithMetadata(new AnyAuthenticatedUserAttribute())
             .WithSummary("A user's profile picture (WebP). Any signed-in user; 404 when none or inactive.")
             .Produces(200, contentType: "image/webp").Produces(304).ProducesProblem(404);
-        group.MapPost("/", CreateUserAsync).WithMetadata(new HasPermissionAttribute(Permissions.Users.Create))
-            .WithSummary("Create a user; a generated temporary password is returned once.")
+        group.MapPost("/", CreateUserAsync)
+            .WithMetadata(new HasPermissionAttribute(Permissions.Users.Create), new HasPermissionAttribute(Permissions.Roles.AssignToUser))
+            .WithSummary("Create a user with a job title (its roles are added); a generated temporary password is returned once.")
             .Produces<CreateUserResponse>(201).ProducesProblem(400).ProducesProblem(409);
         group.MapPut("/{id:guid}", UpdateUserAsync).WithMetadata(new HasPermissionAttribute(Permissions.Users.Update))
-            .WithSummary("Update profile fields.").Produces(204).ProducesProblem(400).ProducesProblem(404);
+            .WithSummary("Update profile fields; changing the job title also needs roles.assign_to_user + roles.remove_from_user.")
+            .Produces(204).ProducesProblem(400).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);
+        group.MapGet("/{id:guid}/job-title-preview", JobTitlePreviewAsync).WithMetadata(new HasPermissionAttribute(Permissions.Users.Update))
+            .WithSummary("Roles the person would gain / lose with this job title (nothing saved).")
+            .Produces<UserRoleChange>().ProducesProblem(404);
         group.MapPost("/{id:guid}/activate", (Guid id, ICommandHandler<SetUserActiveCommand> h, CancellationToken ct) => SetActiveAsync(id, true, h, ct))
             .WithMetadata(new HasPermissionAttribute(Permissions.Users.SetActive))
             .WithSummary("Activate a user.").Produces(204).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);
@@ -41,10 +47,10 @@ internal sealed class UserEndpoints : IEndpoint
             .WithSummary("Set a temporary password; the user must change it at next sign-in.")
             .Produces<AdminResetPasswordResponse>().ProducesProblem(400).ProducesProblem(404);
         group.MapGet("/{id:guid}/roles", GetRolesAsync).WithMetadata(new HasPermissionAttribute(Permissions.Roles.Read))
-            .WithSummary("Roles of a user.").Produces<IReadOnlyList<RoleSummary>>().ProducesProblem(404);
+            .WithSummary("Roles of a user.").Produces<IReadOnlyList<UserRoleItem>>().ProducesProblem(404);
         group.MapPut("/{id:guid}/roles", SetRolesAsync)
             .WithMetadata(new HasPermissionAttribute(Permissions.Roles.AssignToUser), new HasPermissionAttribute(Permissions.Roles.RemoveFromUser))
-            .WithSummary("Replace the roles of a user.").Produces(204).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);
+            .WithSummary("Replace the direct roles of a user; roles from the job title stay.").Produces(204).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);
         group.MapGet("/{id:guid}/permissions/effective", GetEffectiveAsync)
             .WithMetadata(new HasPermissionAttribute(Permissions.PermissionsAdmin.Read))
             .WithSummary("Effective permissions with where each comes from.").Produces<EffectivePermissions>().ProducesProblem(404);
@@ -107,7 +113,7 @@ internal sealed class UserEndpoints : IEndpoint
         return result.IsSuccess ? Results.Ok(result.Value) : result.ToProblem();
     }
 
-    private static async Task<IResult> GetRolesAsync(Guid id, IQueryHandler<GetUserRolesQuery, IReadOnlyList<RoleSummary>> handler, CancellationToken ct)
+    private static async Task<IResult> GetRolesAsync(Guid id, IQueryHandler<GetUserRolesQuery, IReadOnlyList<UserRoleItem>> handler, CancellationToken ct)
     {
         var result = await handler.HandleAsync(new GetUserRolesQuery(id), ct);
         return result.IsSuccess ? Results.Ok(result.Value) : result.ToProblem();
@@ -118,6 +124,13 @@ internal sealed class UserEndpoints : IEndpoint
     {
         var result = await handler.HandleAsync(new SetUserRolesCommand(id, request.RoleIds), ct);
         return result.IsSuccess ? Results.NoContent() : result.ToProblem();
+    }
+
+    private static async Task<IResult> JobTitlePreviewAsync(
+        Guid id, Guid? jobTitleId, IQueryHandler<GetJobTitlePreviewQuery, UserRoleChange> handler, CancellationToken ct)
+    {
+        var result = await handler.HandleAsync(new GetJobTitlePreviewQuery(id, jobTitleId), ct);
+        return result.IsSuccess ? Results.Ok(result.Value) : result.ToProblem();
     }
 
     private static async Task<IResult> GetEffectiveAsync(

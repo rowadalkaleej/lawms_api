@@ -33,6 +33,25 @@ public enum AuditAction
     OverrideRevoked,
     ProfilePhotoChanged,
     ProfilePhotoRemoved,
+
+    // Feature 03: job titles, availability, configuration lists, audit settings
+    JobTitleCreated,
+    JobTitleUpdated,
+    JobTitleActivated,
+    JobTitleDeactivated,
+    JobTitleRolesChanged,
+    JobTitlesReordered,
+    UserJobTitleChanged,
+    AvailabilityChanged,
+    LookupItemCreated,
+    LookupItemUpdated,
+    LookupItemActivated,
+    LookupItemDeactivated,
+    LookupItemsReordered,
+    AuditSettingsChanged,
+    AuditSupervisionChanged,
+    AuditExported,
+    AuditPurged,
 }
 
 public static class AuditActions

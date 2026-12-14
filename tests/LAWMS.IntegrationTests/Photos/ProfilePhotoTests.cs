@@ -146,14 +146,14 @@ public sealed class ProfilePhotoTests(LawmsApiFactory factory)
         var version = (await (await UploadAsync(targetToken, Image(300, 300))).Content.ReadFromJsonAsync<PhotoVersionResponse>(AuthApi.Json))!.PhotoVersion;
 
         var missing = await _client.SendAsBearerAsync(HttpMethod.Put, $"/api/users/{target.Id}", adminToken,
-            new UpdateUserRequest("A", "B", "ج", "د", null, null, null, "en"));
+            new UpdateUserRequest("A", "B", "ج", "د", null, null, "en"));
         missing.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var invalid = await _client.SendAsBearerAsync(HttpMethod.Put, $"/api/users/{target.Id}", adminToken,
-            new UpdateUserRequest("A", "B", "ج", "د", null, null, null, "en", "other"));
+            new UpdateUserRequest("A", "B", "ج", "د", null, null, "en", "other"));
         invalid.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
         (await _client.SendAsBearerAsync(HttpMethod.Put, $"/api/users/{target.Id}", adminToken,
-            new UpdateUserRequest("A", "B", "ج", "د", null, null, null, "en", "female"))).StatusCode.Should().Be(HttpStatusCode.NoContent);
+            new UpdateUserRequest("A", "B", "ج", "د", null, null, "en", "female"))).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         var detail = await (await _client.SendAsBearerAsync(HttpMethod.Get, $"/api/users/{target.Id}", adminToken))
             .Content.ReadFromJsonAsync<UserDetail>(AuthApi.Json);

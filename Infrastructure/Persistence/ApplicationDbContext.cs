@@ -21,6 +21,15 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<UserPermissionOverride> UserPermissionOverrides => Set<UserPermissionOverride>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<UserPhoto> UserPhotos => Set<UserPhoto>();
+    public DbSet<JobTitle> JobTitles => Set<JobTitle>();
+    public DbSet<JobTitleRole> JobTitleRoles => Set<JobTitleRole>();
+    public DbSet<UserAvailability> UserAvailability => Set<UserAvailability>();
+    public DbSet<LookupItem> LookupItems => Set<LookupItem>();
+    public DbSet<AuditEventSetting> AuditEventSettings => Set<AuditEventSetting>();
+    public DbSet<AuditEventRecipient> AuditEventRecipients => Set<AuditEventRecipient>();
+    public DbSet<AuditRetention> AuditRetention => Set<AuditRetention>();
+    public DbSet<AuditSupervision> AuditSupervisions => Set<AuditSupervision>();
+    public DbSet<AuditAlert> AuditAlerts => Set<AuditAlert>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

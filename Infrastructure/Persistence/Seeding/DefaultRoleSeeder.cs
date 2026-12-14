@@ -33,7 +33,10 @@ internal static class DefaultRoleSeeder
 
 public static class DefaultRoleSeedExtensions
 {
-    /// <summary>Runs after migrations. `Database:SeedDefaultRoles` (default true) turns it off, e.g. for tests.</summary>
+    /// <summary>
+    /// Runs after migrations: default roles, then default job titles and configuration list values (feature 03).
+    /// `Database:SeedDefaultRoles` (default true) turns all of them off, e.g. for tests.
+    /// </summary>
     public static async Task SeedDefaultRolesAsync(this WebApplication app)
     {
         if (!app.Configuration.GetValue("Database:SeedDefaultRoles", true))
@@ -45,5 +48,13 @@ public static class DefaultRoleSeedExtensions
         var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DefaultRoleSeeder));
         if (created.Count > 0)
             logger.LogInformation("Default roles created: {Roles}", string.Join(", ", created));
+
+        // Feature 03 defaults, same switch and the same create-only rule.
+        var titles = await DefaultJobTitleSeeder.SeedAsync(db, DefaultJobTitles.All);
+        if (titles.Count > 0)
+            logger.LogInformation("Default job titles created: {Titles}", string.Join(", ", titles));
+        var values = await LookupDefaultsSeeder.SeedAsync(db);
+        if (values > 0)
+            logger.LogInformation("Default configuration list values created: {Count}", values);
     }
 }

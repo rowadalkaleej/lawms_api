@@ -8,7 +8,8 @@ internal sealed class UserProfileService(
     ApplicationDbContext db,
     UserManager<ApplicationUser> userManager,
     IEffectivePermissionService permissions,
-    IAuditService audit) : IUserProfileService
+    IAuditService audit,
+    TimeProvider time) : IUserProfileService
 {
     public async Task<Result> UpdateMeAsync(Guid userId, UpdateMyProfileRequest request, CancellationToken ct = default)
     {
@@ -48,11 +49,18 @@ internal sealed class UserProfileService(
         var effective = await permissions.ResolveAsync(userId, ct);
         var photoVersion = await db.UserPhotos.AsNoTracking().Where(p => p.UserId == userId)
             .Select(p => p.Version).FirstOrDefaultAsync(ct);
+        var title = user.JobTitleId is null ? null : await db.JobTitles.AsNoTracking()
+            .Where(t => t.Id == user.JobTitleId).Select(t => new { t.NameEn, t.NameAr }).FirstOrDefaultAsync(ct);
+        var today = BusinessClock.Today(time);
+        var away = await db.UserAvailability.AsNoTracking()
+            .Where(a => a.UserId == userId && (a.AvailableFrom == null || a.AvailableFrom > today))
+            .Select(a => new { a.AvailableFrom }).FirstOrDefaultAsync(ct);
+        var supervises = await db.AuditSupervisions.CountAsync(s => s.SupervisorUserId == userId, ct);
 
         return new MeResponse(
             user.Id, user.Email!, user.FirstNameEn, user.LastNameEn, user.FirstNameAr, user.LastNameAr,
-            user.JobTitleEn, user.JobTitleAr, user.PhoneNumber, user.PreferredLanguage, roles,
+            title?.NameEn, title?.NameAr, user.PhoneNumber, user.PreferredLanguage, roles,
             [.. effective.Order(StringComparer.Ordinal)], user.MustChangePassword, user.LastLoginAtUtc,
-            Genders.ToApi(user.Gender), photoVersion);
+            Genders.ToApi(user.Gender), photoVersion, user.JobTitleId, away is null, away?.AvailableFrom, supervises);
     }
 }

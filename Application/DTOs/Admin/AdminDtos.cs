@@ -6,21 +6,24 @@ namespace Application.DTOs.Admin;
 public sealed record UserListItem(
     Guid Id, string Email, string FullNameEn, string FullNameAr, string? JobTitleEn, string? JobTitleAr,
     IReadOnlyList<RoleSummary> Roles, bool IsActive, bool IsLockedOut, DateTime? LastLoginAt,
-    string? Gender = null, string? PhotoVersion = null);
+    string? Gender = null, string? PhotoVersion = null,
+    Guid? JobTitleId = null, bool IsAvailable = true, DateOnly? AvailableFrom = null);
 
 public sealed record UserDetail(
     Guid Id, string Email, string FullNameEn, string FullNameAr, string? JobTitleEn, string? JobTitleAr,
     IReadOnlyList<RoleSummary> Roles, bool IsActive, bool IsLockedOut, DateTime? LastLoginAt,
     string FirstNameEn, string LastNameEn, string FirstNameAr, string LastNameAr, string? PhoneNumber,
     string PreferredLanguage, bool MustChangePassword, DateTime CreatedAt, DateTimeOffset? LockoutEnd,
-    string? Gender = null, string? PhotoVersion = null);
+    string? Gender = null, string? PhotoVersion = null,
+    Guid? JobTitleId = null, bool IsAvailable = true, DateOnly? AvailableFrom = null);
 
 public sealed record UserListQueryParameters(
-    int Page = 1, int PageSize = 20, string? Search = null, Guid? RoleId = null, bool? IsActive = null, string? Sort = null);
+    int Page = 1, int PageSize = 20, string? Search = null, Guid? RoleId = null, bool? IsActive = null, string? Sort = null,
+    Guid? JobTitleId = null, bool? IsAvailable = null);
 
 public sealed record CreateUserRequest(
     string Email, string FirstNameEn, string LastNameEn, string FirstNameAr, string LastNameAr,
-    string? JobTitleEn, string? JobTitleAr, string? PhoneNumber, string PreferredLanguage,
+    Guid? JobTitleId, string? PhoneNumber, string PreferredLanguage,
     IReadOnlyList<Guid> RoleIds, string? Password, bool SendWelcomeEmail, string? Gender = null);
 
 /// <summary><see cref="TemporaryPassword"/> is returned once, only when the API generated it.</summary>
@@ -28,13 +31,16 @@ public sealed record CreateUserResponse(Guid Id, string? TemporaryPassword);
 
 public sealed record UpdateUserRequest(
     string FirstNameEn, string LastNameEn, string FirstNameAr, string LastNameAr,
-    string? JobTitleEn, string? JobTitleAr, string? PhoneNumber, string PreferredLanguage, string? Gender = null);
+    Guid? JobTitleId, string? PhoneNumber, string PreferredLanguage, string? Gender = null);
 
 public sealed record AdminResetPasswordRequest(string? NewPassword);
 
 public sealed record AdminResetPasswordResponse(string? TemporaryPassword);
 
 public sealed record SetUserRolesRequest(IReadOnlyList<Guid> RoleIds);
+
+/// <summary>A role of a user and where it comes from: <c>direct</c> (given by hand) or <c>job_title</c> (feature 03).</summary>
+public sealed record UserRoleItem(Guid Id, string Name, string NameEn, string NameAr, string Source);
 
 // Roles (05-api §3)
 public sealed record RoleListItem(

@@ -90,6 +90,8 @@ public static class DependencyInjection
         services.AddScoped<IAuthService, AuthService>();
         services.AddSingleton<IAttemptThrottle, AttemptThrottle>();
         services.AddScoped<AdminSupport>();
+        services.AddScoped<UserRoleStore>();
+        services.AddScoped<IJobTitleService, JobTitleService>();
         services.AddScoped<IUserAdminService, UserAdminService>();
         services.AddScoped<IRoleAdminService, RoleAdminService>();
         services.AddScoped<IPermissionAdminService, PermissionAdminService>();

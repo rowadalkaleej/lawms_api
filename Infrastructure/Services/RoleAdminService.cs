@@ -81,6 +81,8 @@ internal sealed class RoleAdminService(
             return RoleErrors.NotFound;
         if (role.IsSystem)
             return RoleErrors.SystemRoleProtected;
+        if (await db.JobTitleRoles.AnyAsync(x => x.RoleId == roleId, ct))
+            return RoleErrors.UsedByJobTitle;   // feature 03
         if (await db.UserRoles.AnyAsync(ur => ur.RoleId == roleId, ct))
             return RoleErrors.HasMembers;
 

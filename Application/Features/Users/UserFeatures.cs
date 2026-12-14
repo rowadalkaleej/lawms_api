@@ -1,6 +1,7 @@
 using Application.Abstractions.Pagination;
 using Application.DTOs.Admin;
 using Application.DTOs.Auths;
+using Application.DTOs.Employees;
 using Application.Interfaces;
 using Domain.Entities;
 
@@ -31,6 +32,7 @@ internal sealed class GetUsersQueryValidator : AbstractValidator<GetUsersQuery>
         RuleFor(x => x.Parameters.Page).GreaterThanOrEqualTo(1);
         RuleFor(x => x.Parameters.PageSize).InclusiveBetween(1, 100);
         RuleFor(x => x.Parameters.Search).MaximumLength(100);
+        RuleFor(x => x.Parameters.JobTitleId).Must(id => id != Guid.Empty).When(x => x.Parameters.JobTitleId is not null);
         RuleFor(x => x.Parameters.Sort).Must(s => s is null || Sorts.Contains(s))
             .WithMessage($"Sort must be one of: {string.Join(", ", Sorts)}.");
     }
@@ -50,11 +52,11 @@ internal sealed class GetUserByIdQueryHandler(IUserAdminService users) : IQueryH
         users.GetUserAsync(query.UserId, ct);
 }
 
-public sealed record GetUserRolesQuery(Guid UserId) : IQuery<IReadOnlyList<RoleSummary>>;
+public sealed record GetUserRolesQuery(Guid UserId) : IQuery<IReadOnlyList<UserRoleItem>>;
 
-internal sealed class GetUserRolesQueryHandler(IUserAdminService users) : IQueryHandler<GetUserRolesQuery, IReadOnlyList<RoleSummary>>
+internal sealed class GetUserRolesQueryHandler(IUserAdminService users) : IQueryHandler<GetUserRolesQuery, IReadOnlyList<UserRoleItem>>
 {
-    public Task<Result<IReadOnlyList<RoleSummary>>> HandleAsync(GetUserRolesQuery query, CancellationToken ct = default) =>
+    public Task<Result<IReadOnlyList<UserRoleItem>>> HandleAsync(GetUserRolesQuery query, CancellationToken ct = default) =>
         users.GetUserRolesAsync(query.UserId, ct);
 }
 
@@ -67,8 +69,7 @@ internal sealed class CreateUserCommandValidator : AbstractValidator<CreateUserC
     {
         RuleFor(x => x.Request.Email).NotEmpty().EmailAddress().MaximumLength(256);
         UserRules.Names(this, x => x.Request.FirstNameEn, x => x.Request.LastNameEn, x => x.Request.FirstNameAr, x => x.Request.LastNameAr);
-        RuleFor(x => x.Request.JobTitleEn).MaximumLength(150);
-        RuleFor(x => x.Request.JobTitleAr).MaximumLength(150);
+        RuleFor(x => x.Request.JobTitleId).NotEmpty().WithErrorCode("User.JobTitleRequired").WithMessage("A job title is required.");
         RuleFor(x => x.Request.PhoneNumber).MaximumLength(30);
         RuleFor(x => x.Request.PreferredLanguage).Must(Languages.IsSupported).WithMessage("Preferred language must be 'ar' or 'en'.");
         RuleFor(x => x.Request.RoleIds).NotNull();
@@ -91,8 +92,6 @@ internal sealed class UpdateUserCommandValidator : AbstractValidator<UpdateUserC
     public UpdateUserCommandValidator()
     {
         UserRules.Names(this, x => x.Request.FirstNameEn, x => x.Request.LastNameEn, x => x.Request.FirstNameAr, x => x.Request.LastNameAr);
-        RuleFor(x => x.Request.JobTitleEn).MaximumLength(150);
-        RuleFor(x => x.Request.JobTitleAr).MaximumLength(150);
         RuleFor(x => x.Request.PhoneNumber).MaximumLength(30);
         RuleFor(x => x.Request.PreferredLanguage).Must(Languages.IsSupported).WithMessage("Preferred language must be 'ar' or 'en'.");
         RuleFor(x => x.Request.Gender).Cascade(CascadeMode.Stop).NotEmpty().WithErrorCode("User.GenderRequired").WithMessage("Gender is required.")
@@ -148,4 +147,12 @@ internal sealed class SetUserRolesCommandHandler(IUserAdminService users) : ICom
 {
     public Task<Result> HandleAsync(SetUserRolesCommand command, CancellationToken ct = default) =>
         users.SetUserRolesAsync(command.UserId, command.RoleIds, ct);
+}
+
+public sealed record GetJobTitlePreviewQuery(Guid UserId, Guid? JobTitleId) : IQuery<UserRoleChange>;
+
+internal sealed class GetJobTitlePreviewQueryHandler(IUserAdminService users) : IQueryHandler<GetJobTitlePreviewQuery, UserRoleChange>
+{
+    public Task<Result<UserRoleChange>> HandleAsync(GetJobTitlePreviewQuery query, CancellationToken ct = default) =>
+        users.PreviewJobTitleAsync(query.UserId, query.JobTitleId, ct);
 }

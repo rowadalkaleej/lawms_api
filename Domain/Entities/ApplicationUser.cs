@@ -6,8 +6,8 @@ public sealed class ApplicationUser : IdentityUser<Guid>, IAuditable
     public string LastNameEn { get; private set; } = string.Empty;
     public string FirstNameAr { get; private set; } = string.Empty;
     public string LastNameAr { get; private set; } = string.Empty;
-    public string? JobTitleEn { get; private set; }
-    public string? JobTitleAr { get; private set; }
+    /// <summary>Feature 03: the job title from the managed list (gives its roles). Null until set.</summary>
+    public Guid? JobTitleId { get; private set; }
     public string PreferredLanguage { get; private set; } = Languages.Arabic;
     /// <summary>Set by an administrator (feature 02, Q3/Q4); null for accounts created before it existed.</summary>
     public Gender? Gender { get; private set; }
@@ -31,12 +31,11 @@ public sealed class ApplicationUser : IdentityUser<Guid>, IAuditable
         string lastNameEn,
         string firstNameAr,
         string lastNameAr,
-        string? jobTitleEn,
-        string? jobTitleAr,
         string preferredLanguage,
         string? phoneNumber,
         Guid? createdById,
-        Gender? gender = null)
+        Gender? gender = null,
+        Guid? jobTitleId = null)
     {
         var normalizedEmail = email.Trim();
         return new ApplicationUser
@@ -50,8 +49,7 @@ public sealed class ApplicationUser : IdentityUser<Guid>, IAuditable
             LastNameEn = lastNameEn.Trim(),
             FirstNameAr = firstNameAr.Trim(),
             LastNameAr = lastNameAr.Trim(),
-            JobTitleEn = jobTitleEn?.Trim(),
-            JobTitleAr = jobTitleAr?.Trim(),
+            JobTitleId = jobTitleId,
             PreferredLanguage = preferredLanguage,
             Gender = gender,
             MustChangePassword = true,
@@ -66,7 +64,7 @@ public sealed class ApplicationUser : IdentityUser<Guid>, IAuditable
 
     public void UpdateProfile(
         string firstNameEn, string lastNameEn, string firstNameAr, string lastNameAr,
-        string? jobTitleEn, string? jobTitleAr, string preferredLanguage, string? phoneNumber, Gender? gender = null)
+        string preferredLanguage, string? phoneNumber, Gender? gender = null)
     {
         if (gender is not null)
             Gender = gender;
@@ -74,8 +72,6 @@ public sealed class ApplicationUser : IdentityUser<Guid>, IAuditable
         LastNameEn = lastNameEn.Trim();
         FirstNameAr = firstNameAr.Trim();
         LastNameAr = lastNameAr.Trim();
-        JobTitleEn = jobTitleEn?.Trim();
-        JobTitleAr = jobTitleAr?.Trim();
         PreferredLanguage = preferredLanguage;
         PhoneNumber = phoneNumber;
         Touch();
@@ -93,6 +89,8 @@ public sealed class ApplicationUser : IdentityUser<Guid>, IAuditable
         PhoneNumber = phoneNumber;
         Touch();
     }
+
+    public void SetJobTitle(Guid? jobTitleId) { JobTitleId = jobTitleId; Touch(); }
 
     public void Activate() { IsActive = true; Touch(); }
 
