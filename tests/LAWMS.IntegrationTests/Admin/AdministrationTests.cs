@@ -70,7 +70,7 @@ public sealed class AdministrationTests(LawmsApiFactory factory)
             (HttpMethod.Get, $"/api/roles/{spareRole.Id}", null, [P.Roles.Read]),
             (HttpMethod.Get, "/api/permissions", null, [P.PermissionsAdmin.Read]),
             (HttpMethod.Get, "/api/permissions/matrix", null, [P.PermissionsAdmin.Read]),
-            (HttpMethod.Put, $"/api/users/{target.Id}", new UpdateUserRequest("A", "B", "ج", "د", null, null, null, "en"), [P.Users.Update]),
+            (HttpMethod.Put, $"/api/users/{target.Id}", new UpdateUserRequest("A", "B", "ج", "د", null, null, null, "en", "male"), [P.Users.Update]),
             (HttpMethod.Post, $"/api/users/{target.Id}/unlock", null, [P.Users.Unlock]),
             (HttpMethod.Post, $"/api/users/{target.Id}/activate", null, [P.Users.SetActive]),
             (HttpMethod.Put, $"/api/roles/{spareRole.Id}", new UpdateRoleRequest("X", "س", null, null, true), [P.Roles.Update]),
@@ -114,7 +114,7 @@ public sealed class AdministrationTests(LawmsApiFactory factory)
         var email = TestDataBuilder.UniqueEmail("new");
 
         var response = await _client.SendAsBearerAsync(HttpMethod.Post, "/api/users", token, new CreateUserRequest(
-            email, "Created", "User", "مستخدم", "جديد", "Lawyer", "محامية", null, "ar", [role.Id], null, true));
+            email, "Created", "User", "مستخدم", "جديد", "Lawyer", "محامية", null, "ar", [role.Id], null, true, "female"));
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var created = await response.Content.ReadFromJsonAsync<CreateUserResponse>(AuthApi.Json);
         created!.TemporaryPassword.Should().NotBeNullOrEmpty();
@@ -122,10 +122,12 @@ public sealed class AdministrationTests(LawmsApiFactory factory)
 
         var signIn = await _client.LoginAsync(email, created.TemporaryPassword!);
         signIn.Body!.MustChangePassword.Should().BeTrue();
+        signIn.Body.User.Gender.Should().Be("female");
+        signIn.Body.User.PhotoVersion.Should().BeNull();
         signIn.Body.User.Roles.Should().ContainSingle(r => r.Id == role.Id);
 
         var duplicate = await _client.SendAsBearerAsync(HttpMethod.Post, "/api/users", token, new CreateUserRequest(
-            email, "Created", "User", "مستخدم", "جديد", null, null, null, "ar", [], "Str0ng!Passw0rd", false));
+            email, "Created", "User", "مستخدم", "جديد", null, null, null, "ar", [], "Str0ng!Passw0rd", false, "male"));
         (await duplicate.ErrorCodeAsync()).Should().Be("User.EmailTaken");
     }
 

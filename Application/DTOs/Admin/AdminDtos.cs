@@ -5,13 +5,15 @@ namespace Application.DTOs.Admin;
 // Users (05-api §2)
 public sealed record UserListItem(
     Guid Id, string Email, string FullNameEn, string FullNameAr, string? JobTitleEn, string? JobTitleAr,
-    IReadOnlyList<RoleSummary> Roles, bool IsActive, bool IsLockedOut, DateTime? LastLoginAt);
+    IReadOnlyList<RoleSummary> Roles, bool IsActive, bool IsLockedOut, DateTime? LastLoginAt,
+    string? Gender = null, string? PhotoVersion = null);
 
 public sealed record UserDetail(
     Guid Id, string Email, string FullNameEn, string FullNameAr, string? JobTitleEn, string? JobTitleAr,
     IReadOnlyList<RoleSummary> Roles, bool IsActive, bool IsLockedOut, DateTime? LastLoginAt,
     string FirstNameEn, string LastNameEn, string FirstNameAr, string LastNameAr, string? PhoneNumber,
-    string PreferredLanguage, bool MustChangePassword, DateTime CreatedAt, DateTimeOffset? LockoutEnd);
+    string PreferredLanguage, bool MustChangePassword, DateTime CreatedAt, DateTimeOffset? LockoutEnd,
+    string? Gender = null, string? PhotoVersion = null);
 
 public sealed record UserListQueryParameters(
     int Page = 1, int PageSize = 20, string? Search = null, Guid? RoleId = null, bool? IsActive = null, string? Sort = null);
@@ -19,14 +21,14 @@ public sealed record UserListQueryParameters(
 public sealed record CreateUserRequest(
     string Email, string FirstNameEn, string LastNameEn, string FirstNameAr, string LastNameAr,
     string? JobTitleEn, string? JobTitleAr, string? PhoneNumber, string PreferredLanguage,
-    IReadOnlyList<Guid> RoleIds, string? Password, bool SendWelcomeEmail);
+    IReadOnlyList<Guid> RoleIds, string? Password, bool SendWelcomeEmail, string? Gender = null);
 
 /// <summary><see cref="TemporaryPassword"/> is returned once, only when the API generated it.</summary>
 public sealed record CreateUserResponse(Guid Id, string? TemporaryPassword);
 
 public sealed record UpdateUserRequest(
     string FirstNameEn, string LastNameEn, string FirstNameAr, string LastNameAr,
-    string? JobTitleEn, string? JobTitleAr, string? PhoneNumber, string PreferredLanguage);
+    string? JobTitleEn, string? JobTitleAr, string? PhoneNumber, string PreferredLanguage, string? Gender = null);
 
 public sealed record AdminResetPasswordRequest(string? NewPassword);
 

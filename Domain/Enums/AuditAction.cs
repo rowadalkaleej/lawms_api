@@ -31,6 +31,8 @@ public enum AuditAction
     OverrideGranted,
     OverrideDenied,
     OverrideRevoked,
+    ProfilePhotoChanged,
+    ProfilePhotoRemoved,
 }
 
 public static class AuditActions

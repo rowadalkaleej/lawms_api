@@ -9,6 +9,8 @@ public sealed class ApplicationUser : IdentityUser<Guid>, IAuditable
     public string? JobTitleEn { get; private set; }
     public string? JobTitleAr { get; private set; }
     public string PreferredLanguage { get; private set; } = Languages.Arabic;
+    /// <summary>Set by an administrator (feature 02, Q3/Q4); null for accounts created before it existed.</summary>
+    public Gender? Gender { get; private set; }
     public bool MustChangePassword { get; private set; } = true;
     public DateTime? LastLoginAtUtc { get; private set; }
     public DateTime? PasswordChangedAtUtc { get; private set; }
@@ -33,7 +35,8 @@ public sealed class ApplicationUser : IdentityUser<Guid>, IAuditable
         string? jobTitleAr,
         string preferredLanguage,
         string? phoneNumber,
-        Guid? createdById)
+        Guid? createdById,
+        Gender? gender = null)
     {
         var normalizedEmail = email.Trim();
         return new ApplicationUser
@@ -50,6 +53,7 @@ public sealed class ApplicationUser : IdentityUser<Guid>, IAuditable
             JobTitleEn = jobTitleEn?.Trim(),
             JobTitleAr = jobTitleAr?.Trim(),
             PreferredLanguage = preferredLanguage,
+            Gender = gender,
             MustChangePassword = true,
             LockoutEnabled = true,
             IsActive = true,
@@ -62,8 +66,10 @@ public sealed class ApplicationUser : IdentityUser<Guid>, IAuditable
 
     public void UpdateProfile(
         string firstNameEn, string lastNameEn, string firstNameAr, string lastNameAr,
-        string? jobTitleEn, string? jobTitleAr, string preferredLanguage, string? phoneNumber)
+        string? jobTitleEn, string? jobTitleAr, string preferredLanguage, string? phoneNumber, Gender? gender = null)
     {
+        if (gender is not null)
+            Gender = gender;
         FirstNameEn = firstNameEn.Trim();
         LastNameEn = lastNameEn.Trim();
         FirstNameAr = firstNameAr.Trim();

@@ -10,7 +10,7 @@ public sealed class SchemaTests(LawmsApiFactory factory)
     private static readonly string[] ExpectedTables =
     [
         "audit_logs", "refresh_tokens", "role_claims", "roles", "user_claims", "user_logins",
-        "user_permission_overrides", "user_roles", "user_sessions", "user_tokens", "users",
+        "user_permission_overrides", "user_photos", "user_roles", "user_sessions", "user_tokens", "users",
     ];
 
     [Fact]
