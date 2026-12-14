@@ -23,7 +23,7 @@ cd API
 dotnet user-secrets set "JwtSettings:Key"        "$(openssl rand -base64 48)"
 dotnet user-secrets set "RefreshTokens:HashKey"  "$(openssl rand -base64 48)"
 
-# 3. Run (migrations are applied on start; nothing is seeded)
+# 3. Run (migrations and the default roles are applied on start; users are never seeded)
 dotnet run
 ```
 
@@ -68,14 +68,17 @@ In production pass secrets as environment variables, e.g. `JwtSettings__Key`, `R
 
 Changing `RefreshTokens:HashKey` signs everybody out (all stored hashes stop matching).
 
-## First administrator (the application seeds nothing)
+## Default roles and the first administrator
 
-Roles, the role × permission matrix and users are **data you seed** (decision Q9). The suggested
-roles and default matrix are in `03-design.md §2` and `04-schema.md §4`. Steps:
+**Default roles** are defined in code (`Domain/Constants/DefaultRoles.cs`): admin, manager, leader,
+employee, reviewer, approver and viewer, with their default permissions. On every start, after the
+migrations, the API creates any of them that is missing, as system roles. It never changes a role
+that already exists, so permissions you add or remove in the matrix are kept. Set
+`Database:SeedDefaultRoles` to `false` to turn this off (the integration tests do).
 
-1. Insert roles into `lawms.roles` and their permissions into `lawms.role_claims`
-   (`claim_type = 'permissions'`, `claim_value = '<permission key>'`, plus `"group"` and `display_name`).
-2. Create the first administrator with a password hashed by Identity, never plain SQL text. One way
+**Users are never seeded**, in any environment. Create the first administrator yourself:
+
+1. Create the first administrator with a password hashed by Identity, never plain SQL text. One way
    is a throw-away console app that references `Microsoft.Extensions.Identity.Core`:
 
    ```csharp
@@ -87,7 +90,7 @@ roles and default matrix are in `03-design.md §2` and `04-schema.md §4`. Steps
    `normalized_user_name` in upper case, a random `security_stamp` and `concurrency_stamp`,
    `is_active = true`, `lockout_enabled = true`, `must_change_password = true`, and link the admin role
    in `lawms.user_roles`.
-3. Sign in, change the password, and create everyone else through `POST /api/users`.
+2. Sign in, change the password, and create everyone else through `POST /api/users`.
 
 ## Tests
 

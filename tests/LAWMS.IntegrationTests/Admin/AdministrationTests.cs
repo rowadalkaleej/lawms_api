@@ -114,7 +114,7 @@ public sealed class AdministrationTests(LawmsApiFactory factory)
         var email = TestDataBuilder.UniqueEmail("new");
 
         var response = await _client.SendAsBearerAsync(HttpMethod.Post, "/api/users", token, new CreateUserRequest(
-            email, "Sara", "Omar", "سارة", "عمر", "Lawyer", "محامية", null, "ar", [role.Id], null, true));
+            email, "Created", "User", "مستخدم", "جديد", "Lawyer", "محامية", null, "ar", [role.Id], null, true));
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var created = await response.Content.ReadFromJsonAsync<CreateUserResponse>(AuthApi.Json);
         created!.TemporaryPassword.Should().NotBeNullOrEmpty();
@@ -125,7 +125,7 @@ public sealed class AdministrationTests(LawmsApiFactory factory)
         signIn.Body.User.Roles.Should().ContainSingle(r => r.Id == role.Id);
 
         var duplicate = await _client.SendAsBearerAsync(HttpMethod.Post, "/api/users", token, new CreateUserRequest(
-            email, "Sara", "Omar", "سارة", "عمر", null, null, null, "ar", [], "Str0ng!Passw0rd", false));
+            email, "Created", "User", "مستخدم", "جديد", null, null, null, "ar", [], "Str0ng!Passw0rd", false));
         (await duplicate.ErrorCodeAsync()).Should().Be("User.EmailTaken");
     }
 

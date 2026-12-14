@@ -3,6 +3,7 @@ using API.Security;
 using Application;
 using Infrastructure;
 using Infrastructure.Persistence;
+using Infrastructure.Persistence.Seeding;
 using Scalar.AspNetCore;
 using Serilog;
 
@@ -21,6 +22,7 @@ builder.Services
 var app = builder.Build();
 
 await app.ApplyMigrationsAsync();
+await app.SeedDefaultRolesAsync();   // default roles from code, create-only; never users (03-design §5)
 
 if (app.Environment.IsDevelopment())
 {
