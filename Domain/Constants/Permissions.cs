@@ -1,0 +1,147 @@
+using System.Reflection;
+
+namespace Domain.Constants;
+
+/// <summary>
+/// The permission catalog: the only values code may check. Convention from the reference:
+/// claim type <c>permissions</c>, value <c>&lt;module&gt;.&lt;action&gt;</c> in snake case.
+/// Labels live in <see cref="PermissionCatalog"/>. Roles and the role × permission matrix are data
+/// (nothing is seeded, see docs 03-design §5).
+/// </summary>
+public static class Permissions
+{
+    public const string ClaimType = CustomClaimTypes.Permission;
+
+    public static class Users
+    {
+        public const string Read = "users.read";
+        public const string Create = "users.create";
+        public const string Update = "users.update";
+        public const string SetActive = "users.set_active";
+        public const string Unlock = "users.unlock";
+        public const string ResetPassword = "users.reset_password";
+    }
+
+    public static class Roles
+    {
+        public const string Read = "roles.read";
+        public const string Create = "roles.create";
+        public const string Update = "roles.update";
+        public const string Delete = "roles.delete";
+        public const string AssignToUser = "roles.assign_to_user";
+        public const string RemoveFromUser = "roles.remove_from_user";
+    }
+
+    public static class PermissionsAdmin
+    {
+        public const string Read = "permissions.read";
+        public const string AssignToRole = "permissions.assign_to_role";
+        public const string RemoveFromRole = "permissions.remove_from_role";
+        public const string Grant = "permissions.grant";
+        public const string Deny = "permissions.deny";
+        public const string Revoke = "permissions.revoke";
+    }
+
+    public static class Audit
+    {
+        public const string Read = "audit.read";
+        public const string ViewOwn = "audit.view_own";
+    }
+
+    public static class WorkItems
+    {
+        public const string Read = "work_items.read";
+        public const string Create = "work_items.create";
+        public const string Transfer = "work_items.transfer";
+        public const string CloseWithoutApproval = "work_items.close_without_approval";
+    }
+
+    public static class Tasks
+    {
+        public const string Read = "tasks.read";
+        public const string ReadAll = "tasks.read_all";
+        public const string Create = "tasks.create";
+        public const string Assign = "tasks.assign";
+        public const string ExtendDeadline = "tasks.extend_deadline";
+        public const string Evaluate = "tasks.evaluate";
+    }
+
+    public static class Inbox
+    {
+        public const string Read = "inbox.read";
+    }
+
+    public static class Reviews
+    {
+        public const string Perform = "reviews.perform";
+    }
+
+    public static class Approvals
+    {
+        public const string Perform = "approvals.perform";
+    }
+
+    public static class Reports
+    {
+        public const string Read = "reports.read";
+        public const string Issue = "reports.issue";
+    }
+
+    public static class Correspondence
+    {
+        public const string Read = "correspondence.read";
+    }
+
+    public static class Documents
+    {
+        public const string Read = "documents.read";
+        public const string LegalHold = "documents.legal_hold";
+    }
+
+    public static class Records
+    {
+        public const string ViewConfidential = "records.view_confidential";
+    }
+
+    public static class Dashboard
+    {
+        public const string View = "dashboard.view";
+    }
+
+    public static class ManagementReports
+    {
+        public const string View = "management_reports.view";
+    }
+
+    public static class Workload
+    {
+        public const string View = "workload.view";
+    }
+
+    public static class Performance
+    {
+        public const string ViewTeam = "performance.view_team";
+    }
+
+    public static class ReportTemplates
+    {
+        public const string Manage = "report_templates.manage";
+    }
+
+    public static class Configuration
+    {
+        public const string Manage = "configuration.manage";
+    }
+
+    /// <summary>Every permission key declared above.</summary>
+    public static IReadOnlyList<string> All { get; } = typeof(Permissions)
+        .GetNestedTypes(BindingFlags.Public | BindingFlags.Static)
+        .SelectMany(t => t.GetFields(BindingFlags.Public | BindingFlags.Static))
+        .Where(f => f is { IsLiteral: true, IsInitOnly: false } && f.FieldType == typeof(string))
+        .Select(f => (string)f.GetRawConstantValue()!)
+        .ToArray();
+
+    private static readonly HashSet<string> AllSet = new(All, StringComparer.Ordinal);
+
+    public static bool Exists(string permission) => AllSet.Contains(permission);
+}

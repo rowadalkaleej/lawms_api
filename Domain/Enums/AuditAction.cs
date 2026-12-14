@@ -1,0 +1,44 @@
+namespace Domain.Enums;
+
+/// <summary>Security events written to <c>audit_logs</c> (stored as string). See docs 03-design §6.</summary>
+public enum AuditAction
+{
+    LoginSucceeded,
+    LoginFailed,
+    LockedOut,
+    TokenRefreshed,
+    RefreshTokenReused,
+    Logout,
+    LogoutEverywhere,
+    SessionRevoked,
+    SessionLimitRevoked,
+    CsrfRejected,
+    PasswordChanged,
+    PasswordResetRequested,
+    PasswordReset,
+    PasswordResetByAdmin,
+    UserCreated,
+    UserUpdated,
+    UserActivated,
+    UserDeactivated,
+    UserUnlocked,
+    RolesChanged,
+    RoleCreated,
+    RoleUpdated,
+    RoleDeleted,
+    PermissionGrantedToRole,
+    PermissionRemovedFromRole,
+    OverrideGranted,
+    OverrideDenied,
+    OverrideRevoked,
+}
+
+public static class AuditActions
+{
+    /// <summary>Events tagged Critical (R22) so they can raise alerts later.</summary>
+    public static readonly IReadOnlySet<AuditAction> Critical = new HashSet<AuditAction>
+    {
+        AuditAction.RefreshTokenReused,
+        AuditAction.LockedOut,
+    };
+}
