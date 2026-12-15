@@ -83,3 +83,27 @@ public interface IWorkItemSettingsService
     Task<WorkItemSettingsDto> GetAsync(CancellationToken ct = default);
     Task<Result<WorkItemSettingsDto>> UpdateAsync(UpdateWorkItemSettingsRequest request, CancellationToken ct = default);
 }
+
+/// <summary>Work item attachments (09): same visibility as the item, hard validation, files on the server disk.</summary>
+public interface IWorkItemAttachmentService
+{
+    Task<Result<AttachmentList>> ListAsync(Guid workItemId, bool includeRemoved, CancellationToken ct = default);
+
+    /// <summary>Checks the caller may attach and returns the rules for this upload.</summary>
+    Task<Result<UploadSession>> StartUploadAsync(Guid workItemId, CancellationToken ct = default);
+
+    /// <summary>Validates one streamed file into quarantine (or records why it was refused).</summary>
+    Task AddFileAsync(UploadSession session, string fileName, Stream content, CancellationToken ct = default);
+
+    /// <summary>Quota, duplicates and free space under a lock on the item, then moves the files in and saves.</summary>
+    Task<Result<UploadResult>> FinishUploadAsync(UploadSession session, IReadOnlyList<string?> descriptions, CancellationToken ct = default);
+
+    /// <summary>Deletes quarantine files of an upload that did not finish.</summary>
+    void Abandon(UploadSession session);
+
+    Task<Result<AttachmentItem>> RenameAsync(Guid workItemId, Guid attachmentId, RenameAttachmentRequest request, CancellationToken ct = default);
+    Task<Result> RemoveAsync(Guid workItemId, Guid attachmentId, string reason, CancellationToken ct = default);
+    Task<Result<AttachmentItem>> RestoreAsync(Guid workItemId, Guid attachmentId, CancellationToken ct = default);
+    Task<Result<AttachmentContent>> ContentAsync(Guid workItemId, Guid attachmentId, bool inline, CancellationToken ct = default);
+    Task<AttachmentStorageInfo> StorageAsync(CancellationToken ct = default);
+}

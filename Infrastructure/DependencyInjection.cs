@@ -155,6 +155,31 @@ public static class DependencyInjection
         services.AddScoped<IWorkItemQueryService, WorkItems.WorkItemQueryService>();
         services.AddScoped<IPeopleQueryService, WorkItems.PeopleQueryService>();
         services.AddScoped<IWorkItemSettingsService, WorkItems.WorkItemSettingsService>();
+
+        // attachments (09)
+        services.AddOptions<Files.AttachmentStorageOptions>().BindConfiguration(Files.AttachmentStorageOptions.SectionName)
+            .PostConfigure<IHostEnvironment>((o, env) =>
+            {
+                if (string.IsNullOrWhiteSpace(o.AttachmentsPath) && env.IsDevelopment())
+                    o.AttachmentsPath = Path.Combine(env.ContentRootPath, "App_Data", "attachments");
+            })
+            .ValidateDataAnnotations().ValidateOnStart();
+        services.AddOptions<Files.AntivirusOptions>().BindConfiguration(Files.AntivirusOptions.SectionName)
+            .ValidateDataAnnotations().ValidateOnStart();
+        services.AddSingleton<Files.LocalAttachmentFileStore>();
+        services.AddSingleton<Application.Abstractions.Files.IAttachmentFileStore>(sp => sp.GetRequiredService<Files.LocalAttachmentFileStore>());
+        services.AddSingleton<Application.Abstractions.Files.IFileInspector, Files.PdfInspector>();
+        services.AddSingleton<Application.Abstractions.Files.IFileInspector, Files.OfficeZipInspector>();
+        services.AddSingleton<Application.Abstractions.Files.IFileInspector, Files.TextInspector>();
+        services.AddSingleton<Application.Abstractions.Files.IFileInspector, Files.ImageInspector>();
+        services.AddSingleton<Application.Abstractions.Files.IVirusScanner>(sp =>
+            sp.GetRequiredService<IOptions<Files.AntivirusOptions>>().Value.Mode == Files.AntivirusOptions.ModeOff
+                ? new Files.NoOpVirusScanner()
+                : ActivatorUtilities.CreateInstance<Files.ClamAvScanner>(sp));
+        services.AddScoped<Application.Abstractions.Files.IFileValidationPipeline, Files.FileValidationPipeline>();
+        services.AddScoped<IWorkItemAttachmentService, WorkItems.WorkItemAttachmentService>();
+        services.AddScoped<WorkItems.AttachmentMaintenance>();
+        services.AddHostedService<WorkItems.AttachmentMaintenanceService>();
         return services;
     }
 

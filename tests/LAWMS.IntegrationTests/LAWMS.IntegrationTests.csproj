@@ -17,5 +17,6 @@
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
     <PackageReference Include="Testcontainers.PostgreSql" />
     <ProjectReference Include="..\..\API\API.csproj" />
+    <Compile Include="..\LAWMS.UnitTests\Files\TestFiles.cs" Link="Infrastructure\TestFiles.cs" />
   </ItemGroup>
 </Project>

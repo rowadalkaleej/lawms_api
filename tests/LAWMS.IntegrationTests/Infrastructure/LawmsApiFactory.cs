@@ -62,6 +62,8 @@ public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLife
             services.AddSingleton<Serilog.Core.ILogEventSink>(Logs);
             services.RemoveAll<Application.Abstractions.Email.IEmailSender>();
             services.AddSingleton<Application.Abstractions.Email.IEmailSender>(Emails);
+            services.RemoveAll<Application.Abstractions.Files.IVirusScanner>();
+            services.AddSingleton<Application.Abstractions.Files.IVirusScanner>(Scanner);
         });
     }
 
@@ -83,7 +85,19 @@ public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLife
         ("Notifications:DispatcherPollMs", "200"),
         ("Notifications:ReminderIntervalMinutes", "1440"),   // tests run the reminder job directly
         ("Storage:PhotosPath", PhotosPath),
+        ("Storage:AttachmentsPath", AttachmentsPath),
+        ("Storage:AttachmentsMinFreeGb", "0"),
+        ("Storage:AttachmentsMinFreePercent", "0"),
+        ("Antivirus:Mode", "Required"),           // tests swap in FakeVirusScanner
+        ("Attachments:MaintenanceEnabled", "false"),
     ];
+
+    /// <summary>Attachment files of this test run (feature 05); a fresh temp folder per run.</summary>
+    public static readonly string AttachmentsPath =
+        Path.Combine(Path.GetTempPath(), "lawms-test-attachments-" + Guid.NewGuid().ToString("N")[..12]);
+
+    /// <summary>The scanner the API uses in tests: clean unless the file holds the EICAR marker or <see cref="FakeVirusScanner.Down"/> is set.</summary>
+    public FakeVirusScanner Scanner { get; } = new();
 
     /// <summary>Picture files of this test run (feature 02 revision 1); a fresh temp folder per run.</summary>
     public static readonly string PhotosPath =
@@ -97,6 +111,13 @@ public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLife
         CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false, AllowAutoRedirect = false });
 
     public TestDataBuilder Data => new(Services);
+
+    /// <summary>Runs the attachment purge job once (the hosted job is off in tests).</summary>
+    public async Task<int> RunAttachmentPurgeAsync()
+    {
+        using var scope = Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<global::Infrastructure.WorkItems.AttachmentMaintenance>().PurgeRemovedAsync(CancellationToken.None);
+    }
 
     public async Task ResetDatabaseAsync()
     {

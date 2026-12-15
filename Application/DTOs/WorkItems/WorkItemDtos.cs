@@ -108,3 +108,44 @@ public sealed record UpdateWorkItemSettingsRequest(
     string ClosureApproval, int DefaultDueDays, int RestrictedViewAuditMinutes,
     bool AttachmentsEnabled, int AttachmentMaxFileMb, int AttachmentMaxFilesPerUpload, int AttachmentItemQuotaMb,
     IReadOnlyList<string>? AttachmentDisabledKinds, int AttachmentKeepRemovedDays, int DeleteAfterArchiveDays);
+
+// ── attachments (09 §8) ──
+
+public sealed record AttachmentItem(
+    Guid Id, string Name, string Kind, long SizeBytes, string Sha256, string? Description, string ScanStatus,
+    UserReference? UploadedBy, DateTime UploadedAt, bool CanDownload, bool CanPreview, bool CanRename, bool CanRemove, bool CanRestore,
+    DateTime? RemovedAt, UserReference? RemovedBy, string? RemovalReason);
+
+/// <summary>What the client may send, so it can pre-check files (the server stays the authority).</summary>
+public sealed record AttachmentLimits(
+    bool Enabled, IReadOnlyList<string> AllowedExtensions, long MaxFileBytes, int MaxFilesPerUpload, int MaxActiveFiles,
+    long QuotaBytes, long UsedBytes, int ActiveFiles);
+
+public sealed record AttachmentList(IReadOnlyList<AttachmentItem> Items, AttachmentLimits Limits, bool CanAttach);
+
+public sealed record UploadRejection(string FileName, string Code, string Message);
+
+public sealed record UploadResult(IReadOnlyList<AttachmentItem> Accepted, IReadOnlyList<UploadRejection> Rejected);
+
+public sealed record RenameAttachmentRequest(string? Name, string? Description);
+
+public sealed record RemoveAttachmentRequest(string? Reason);
+
+/// <summary>A file ready to stream: never loaded in memory (send-file, range requests).</summary>
+public sealed record AttachmentContent(string PhysicalPath, string ContentType, string FileName, string Sha256, bool IsInternal, bool Inline);
+
+public sealed record AttachmentStorageInfo(
+    long UsedBytes, long FreeBytes, long TotalBytes, int StoredFiles, int ActiveFiles, int RemovedFiles, int PendingScans,
+    string ScannerMode, bool ScannerReachable);
+
+/// <summary>One upload request in progress (09 §8): files are validated as they stream in, then committed together.</summary>
+public sealed class UploadSession
+{
+    public required Guid WorkItemId { get; init; }
+    public required Abstractions.Files.FileRules Rules { get; init; }
+    public required int MaxFiles { get; init; }
+    public int Seen { get; set; }
+    public List<(int Index, Abstractions.Files.ValidatedFile File)> Valid { get; } = [];
+    public List<UploadRejection> Rejected { get; } = [];
+    public List<(string FileName, string? Signature)> Infected { get; } = [];
+}

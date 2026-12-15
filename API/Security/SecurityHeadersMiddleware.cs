@@ -10,6 +10,9 @@ internal sealed class SecurityHeadersMiddleware(RequestDelegate next, IOptions<S
 {
     private static readonly PathString AuthPath = new("/api/auth");
 
+    /// <summary>Set by an endpoint whose answer may be shown in a same-origin frame (inline attachment preview, 09 §6).</summary>
+    public const string AllowSameOriginFrame = "lawms.frame-same-origin";
+
     public async Task InvokeAsync(HttpContext context)
     {
         var isAuth = context.Request.Path.StartsWithSegments(AuthPath, StringComparison.OrdinalIgnoreCase);
@@ -18,7 +21,7 @@ internal sealed class SecurityHeadersMiddleware(RequestDelegate next, IOptions<S
         {
             var headers = context.Response.Headers;
             headers.XContentTypeOptions = "nosniff";
-            headers.XFrameOptions = "DENY";
+            headers.XFrameOptions = context.Items.ContainsKey(AllowSameOriginFrame) ? "SAMEORIGIN" : "DENY";
             headers["Referrer-Policy"] = "no-referrer";
             if (isAuth)
             {
