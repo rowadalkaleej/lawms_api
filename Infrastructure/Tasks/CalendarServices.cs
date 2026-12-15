@@ -20,8 +20,8 @@ internal sealed class CalendarEventAccess(ApplicationDbContext db, IWorkItemAcce
     public IQueryable<CalendarEvent> Visible(IQueryable<CalendarEvent> events, WorkItemViewer viewer, bool everyone)
     {
         var me = viewer.UserId;
-        var visibleItems = items.VisibleIds(viewer);
-        var q = events.Where(e => e.WorkItemId == null || visibleItems.Contains(e.WorkItemId.Value));
+        var hiddenItems = items.HiddenIds(viewer);
+        var q = events.Where(e => e.WorkItemId == null || !hiddenItems.Contains(e.WorkItemId.Value));
         if (everyone && viewer.Has(Permissions.Tasks.ReadAll))
             return q;
         var owned = db.WorkItemPeople.Where(p => p.UserId == me && p.Role == WorkItemRoles.Owner).Select(p => p.WorkItemId);

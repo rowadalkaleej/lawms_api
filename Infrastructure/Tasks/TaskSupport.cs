@@ -19,8 +19,10 @@ internal sealed class TaskAccess(ApplicationDbContext db, IWorkItemAccess items,
 {
     public IQueryable<WorkTask> Visible(IQueryable<WorkTask> tasks, WorkItemViewer viewer)
     {
-        var visibleItems = items.VisibleIds(viewer);
-        var q = tasks.Where(t => t.WorkItemId == null || visibleItems.Contains(t.WorkItemId.Value));
+        // Tasks always reference an existing item (FK), so "not hidden" = "visible" (perf review 2026-12-15: IN (visible)
+        // scanned every work item on each query; the hidden set comes from the small partial index).
+        var hiddenItems = items.HiddenIds(viewer);
+        var q = tasks.Where(t => t.WorkItemId == null || !hiddenItems.Contains(t.WorkItemId.Value));
         if (viewer.Has(Permissions.Tasks.Assign))
             return q;   // a task manager of every task they can see
 

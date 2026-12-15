@@ -26,12 +26,16 @@ jobs:
         env:
           # Work item load test (feature 05, 10-performance §5): p95 table and EXPLAIN plans for review.
           LAWMS_PLANS_PATH: ${{ github.workspace }}/perf/work-item-plans.txt
+          # Task load test (feature 06, 200k tasks): same report for tasks, board and calendar.
+          LAWMS_TASK_PLANS_PATH: ${{ github.workspace }}/perf/task-plans.txt
           # Shared runners are slower and noisier: allow 30% over the p95 budgets here only.
           LAWMS_PERF_TOLERANCE: "1.3"
       - name: Upload query plans
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: work-item-plans
-          path: perf/work-item-plans.txt
+          name: query-plans
+          path: |
+            perf/work-item-plans.txt
+            perf/task-plans.txt
           if-no-files-found: ignore

@@ -161,7 +161,7 @@ public sealed class WorkItemLoadTests(PerformanceApiFactory factory) : IClassFix
         });
     }
 
-    private const string SeedSql = """
+    internal const string SeedSql = """
         CREATE TEMP TABLE seed AS
         SELECT n,
                gen_random_uuid() AS id,

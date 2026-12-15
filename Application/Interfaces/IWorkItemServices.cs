@@ -20,6 +20,13 @@ public interface IWorkItemAccess
     /// <summary>Ids of items the viewer may see, for later modules to join on.</summary>
     IQueryable<Guid> VisibleIds(WorkItemViewer viewer);
 
+    /// <summary>
+    /// Ids of items the viewer may NOT see (the complement of <see cref="VisibleIds"/>): only non-internal items, read from the
+    /// partial index <c>ix_work_items_confidentiality</c>. For rows that always reference an existing item (tasks, events)
+    /// <c>NOT IN (hidden)</c> gives the same answer as <c>IN (visible)</c> and avoids scanning every item per query.
+    /// </summary>
+    IQueryable<Guid> HiddenIds(WorkItemViewer viewer);
+
     /// <summary>The people among <paramref name="userIds"/> who are active and may see the item (another user's permissions are read from the database).</summary>
     Task<IReadOnlySet<Guid>> WhoCanSeeAsync(Guid workItemId, IEnumerable<Guid> userIds, CancellationToken ct = default);
 }

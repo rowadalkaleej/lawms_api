@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Application.Abstractions.Notifications;
 using Application.Abstractions.Pagination;
+using Application.DTOs.Admin;
 using Application.DTOs.Tasks;
 using Application.DTOs.WorkItems;
 using Application.Interfaces;
@@ -287,9 +288,11 @@ public sealed class TaskTests(LawmsApiFactory factory)
         (await PendingAsync(created.Id)).Should().BeEmpty();
         (await EventsAsync(created.Id, NotificationTypes.TaskAssigned)).Should().BeEmpty();
 
-        // the job releases it once the start date's working time comes (here: moved into the past)
+        // the job releases it once the start date's working time comes (here: moved a week into the past; "today" at the
+        // start of the app's day would still be before working time and the job would rightly wait)
+        var past = today.AddDays(-7);
         await _data.ExecuteAsync(db => db.Database.ExecuteSqlAsync(
-            $"UPDATE lawms.tasks SET start_date = {today}, release_at_utc = now() - interval '1 minute' WHERE id = {created.Id}"));
+            $"UPDATE lawms.tasks SET start_date = {past}, release_at_utc = now() - interval '1 minute' WHERE id = {created.Id}"));
         (await JobAsync(j => j.ReleaseDueAsync())).Should().BeGreaterThanOrEqualTo(1);
 
         var released = await DetailAsync(created.Reference, worker);
@@ -462,5 +465,30 @@ public sealed class TaskTests(LawmsApiFactory factory)
         p.Subtasks.Should().ContainSingle();
         await OkAsync<TaskVersionResponse>(HttpMethod.Post, $"/api/tasks/{parent.Id}/cancel", worker, new { version = p.Version, reason = "Case settled" });
         (await DetailAsync(child.Reference, worker)).Status.Should().Be(TaskStatuses.Cancelled);
+    }
+
+    // ── review 2026-12-15 (security) ──
+
+    [Fact]
+    public async Task Scheduled_subtask_and_the_raise_preview_stay_hidden_from_people_who_may_not_see_them()
+    {
+        var lead = await PersonAsync(Lead);
+        var worker = await PersonAsync(Employee);
+        var today = await TodayAsync();
+        var item = await ItemAsync(lead);
+        var parent = await CreateAsync(lead, await RequestAsync(title: "Prepare the defence", workItemId: item.Id, assigneeId: worker.Id));
+        var hidden = await CreateAsync(lead, await RequestAsync(title: "Surprise review", workItemId: item.Id, assigneeId: worker.Id,
+            parentId: parent.Id, start: today.AddDays(5), hidden: true));
+
+        (await DetailAsync(parent.Reference, lead)).Subtasks.Should().ContainSingle(s => s.Id == hidden.Id);
+        (await DetailAsync(parent.Reference, worker)).Subtasks.Should().NotContain(s => s.Id == hidden.Id);
+        (await OkAsync<List<TaskListItem>>(HttpMethod.Get, $"/api/tasks/{parent.Id}/subtasks", worker)).Should().NotContain(s => s.Id == hidden.Id);
+
+        // the preview names people on the item's tasks (scheduled ones too): only the owner / work_items.manage may ask
+        var url = $"/api/work-items/{item.Id}/confidentiality/preview?level={Confidentiality.Restricted}";
+        var refused = await FailAsync(HttpMethod.Get, url, worker);
+        refused.Status.Should().Be(HttpStatusCode.Forbidden);
+        refused.Code.Should().Be("WorkItem.NotOwner");
+        (await OkAsync<List<UserReference>>(HttpMethod.Get, url, lead)).Should().Contain(u => u.Id == worker.Id);
     }
 }

@@ -80,9 +80,12 @@ internal sealed class TaskQueryService(
             case TaskScopes.Mine: return q.Where(t => t.AssigneeId == me);
             case TaskScopes.Created: return q.Where(t => t.CreatedById == me);
             case TaskScopes.Review:
-                return q.Where(t => t.Status == TaskStatuses.InReview && db.TaskReviewers.Any(r => r.TaskId == t.Id && r.UserId == me));
+                var reviewing = db.TaskReviewers.Where(r => r.UserId == me).Select(r => r.TaskId);
+                return q.Where(t => t.Status == TaskStatuses.InReview && reviewing.Contains(t.Id));
             case TaskScopes.MyItems: return q.Where(t => t.WorkItemId != null && myItems.Contains(t.WorkItemId.Value));
-            case TaskScopes.Participating: return q.Where(t => db.TaskParticipants.Any(p => p.TaskId == t.Id && p.UserId == me));
+            case TaskScopes.Participating:
+                var participating = db.TaskParticipants.Where(p => p.UserId == me).Select(p => p.TaskId);
+                return q.Where(t => participating.Contains(t.Id));
             case TaskScopes.Overdue:
                 return q.Where(t => TaskStatuses.Active.Contains(t.Status) && t.DueDate != null && t.DueDate < today
                                     && (t.AssigneeId == me || t.CreatedById == me || (t.WorkItemId != null && myItems.Contains(t.WorkItemId.Value))));
@@ -206,13 +209,16 @@ internal sealed class TaskQueryService(
         var myItems = MyItems();
         var owned = OwnedItems();
         var canAssign = Viewer.Has(Permissions.Tasks.Assign);
+        // IN (my rows) instead of a correlated EXISTS per task: hashed once, no per-row probe (perf review 2026-12-15).
+        var reviewing = db.TaskReviewers.Where(r => r.UserId == me).Select(r => r.TaskId);
+        var participating = db.TaskParticipants.Where(p => p.UserId == me).Select(p => p.TaskId);
         var c = await q.GroupBy(_ => 1).Select(g => new
         {
             Mine = g.Count(t => t.AssigneeId == me),
             Created = g.Count(t => t.CreatedById == me),
-            Review = g.Count(t => t.Status == TaskStatuses.InReview && db.TaskReviewers.Any(r => r.TaskId == t.Id && r.UserId == me)),
+            Review = g.Count(t => t.Status == TaskStatuses.InReview && reviewing.Contains(t.Id)),
             MyItems = g.Count(t => t.WorkItemId != null && myItems.Contains(t.WorkItemId.Value)),
-            Participating = g.Count(t => db.TaskParticipants.Any(p => p.TaskId == t.Id && p.UserId == me)),
+            Participating = g.Count(t => participating.Contains(t.Id)),
             Overdue = g.Count(t => TaskStatuses.Active.Contains(t.Status) && t.DueDate != null && t.DueDate < today
                                    && (t.AssigneeId == me || t.CreatedById == me || (t.WorkItemId != null && myItems.Contains(t.WorkItemId.Value)))),
             Unassigned = g.Count(t => t.AssigneeId == null && TaskStatuses.Open.Contains(t.Status)
@@ -251,12 +257,15 @@ internal sealed class TaskQueryService(
             statuses = [only];
         }
 
+        // All column totals in one scan (perf review 2026-12-15), then one page of cards per column.
+        var totals = await q.Where(t => statuses.Contains(t.Status) && (t.Status != TaskStatuses.Done || t.CompletedAtUtc >= doneSinceUtc))
+            .GroupBy(t => t.Status).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
         var columns = new List<(string Status, int Total, List<Row> Rows)>();
         foreach (var status in statuses)
         {
             var col = q.Where(t => t.Status == status);
             if (status == TaskStatuses.Done) col = col.Where(t => t.CompletedAtUtc >= doneSinceUtc);
-            var total = await col.CountAsync(ct);
+            var total = totals.GetValueOrDefault(status);
             var ordered = status == TaskStatuses.Done
                 ? col.OrderByDescending(t => t.CompletedAtUtc).ThenBy(t => t.Id)
                 : col.OrderBy(t => t.Priority == Priorities.Urgent ? 0 : t.Priority == Priorities.High ? 1 : t.Priority == Priorities.Medium ? 2 : 3)
@@ -351,7 +360,7 @@ internal sealed class TaskQueryService(
         if (task.SeriesId is { } sid)
             series = await db.TaskSeries.AsNoTracking().Where(s => s.Id == sid)
                 .Select(s => new SeriesInfo(s.Id, s.Frequency, s.DayValue, s.NextDueDate, s.EndsOn, s.Active, s.StoppedReason)).FirstOrDefaultAsync(ct);
-        var subtaskRows = await db.Tasks.AsNoTracking().Where(t => t.ParentId == task.Id).OrderBy(t => t.ReferenceNumber).Select(RowProjection(db)).ToListAsync(ct);
+        var subtaskRows = await access.Visible(db.Tasks.AsNoTracking(), Viewer).Where(t => t.ParentId == task.Id).OrderBy(t => t.ReferenceNumber).Select(RowProjection(db)).ToListAsync(ct);
         var subtasks = await ToListItemsAsync(subtaskRows, today, ct);
         var counts = (await CardCountsAsync([task.Id], ct))[task.Id];
 
@@ -502,6 +511,8 @@ internal sealed class TaskQueryService(
     {
         var item = await itemAccess.Visible(db.WorkItems.AsNoTracking().Include(w => w.People), Viewer).FirstOrDefaultAsync(w => w.Id == workItemId, ct);
         if (item is null) return WorkItemErrors.NotFound;
+        // Only people who may change the level see who would be added (the list can name people on scheduled tasks, 09 SC3).
+        if (item.OwnerId != Me && !Viewer.Manages) return WorkItemErrors.NotOwner;
         if (Confidentiality.Level(level) <= Confidentiality.Level(item.Confidentiality)) return Result.Success<IReadOnlyList<UserReference>>([]);
         var ids = new List<Guid>();
         foreach (var hook in hooks)
