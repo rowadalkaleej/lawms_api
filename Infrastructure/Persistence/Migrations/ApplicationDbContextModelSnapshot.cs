@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215184119_AddTasksAndCalendar";
+    public override string LastMigrationId => "20261215220237_AddInboxAndRouting";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1749,6 +1749,335 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("refresh_tokens", "lawms", t =>
                     {
                         t.HasCheckConstraint("ck_refresh_tokens_expiry_after_issue", "expires_at_utc > issued_at_utc");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.Routing", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTime?>("AcknowledgedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("acknowledged_at_utc");
+
+                b.Property<string>("CancelCause")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("cancel_cause");
+
+                b.Property<string>("CancelReason")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("cancel_reason");
+
+                b.Property<short>("ChainDepth")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)0)
+                    .HasColumnName("chain_depth");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<DateOnly?>("DueDate")
+                    .HasColumnType("date")
+                    .HasColumnName("due_date");
+
+                b.Property<DateTime?>("FinishedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("finished_at_utc");
+
+                b.Property<Guid?>("FinishedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("finished_by_id");
+
+                b.Property<Guid>("FromUserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("from_user_id");
+
+                b.Property<string>("Instructions")
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)")
+                    .HasColumnName("instructions");
+
+                b.Property<DateOnly?>("OverdueNotifiedFor")
+                    .HasColumnType("date")
+                    .HasColumnName("overdue_notified_for");
+
+                b.Property<Guid?>("ParentId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("parent_id");
+
+                b.Property<string>("Priority")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("priority");
+
+                b.Property<string>("Purpose")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("purpose");
+
+                b.Property<string>("Reference")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("reference");
+
+                b.Property<int>("ReferenceNumber")
+                    .HasColumnType("integer")
+                    .HasColumnName("reference_number");
+
+                b.Property<int>("ReferenceYear")
+                    .HasColumnType("integer")
+                    .HasColumnName("reference_year");
+
+                b.Property<bool>("RequiresAck")
+                    .HasColumnType("boolean")
+                    .HasColumnName("requires_ack");
+
+                b.Property<Guid?>("ResentFromId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("resent_from_id");
+
+                b.Property<string>("Response")
+                    .HasMaxLength(4000)
+                    .HasColumnType("character varying(4000)")
+                    .HasColumnName("response");
+
+                b.Property<string>("ReturnReason")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("return_reason");
+
+                b.Property<Guid>("SendId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("send_id");
+
+                b.Property<DateTime?>("StartedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("started_at_utc");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(12)
+                    .HasColumnType("character varying(12)")
+                    .HasColumnName("status");
+
+                b.Property<Guid>("SubjectId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("subject_id");
+
+                b.Property<string>("SubjectKind")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("subject_kind");
+
+                b.Property<Guid>("ToUserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("to_user_id");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.Property<Guid?>("WorkItemId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("work_item_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_routings");
+
+                b.HasIndex(new[] { "DueDate" }, "ix_routings_due_open")
+                    .HasFilter("status IN ('received','in_action') AND due_date IS NOT NULL");
+
+                b.HasIndex(new[] { "FinishedById" }, "ix_routings_finished_by")
+                    .HasFilter("finished_by_id IS NOT NULL");
+
+                b.HasIndex(new[] { "FromUserId", "CreatedAtUtc" }, "ix_routings_from_all")
+                    .IsDescending(false, true);
+
+                b.HasIndex(new[] { "FromUserId", "CreatedAtUtc" }, "ix_routings_from_open")
+                    .IsDescending(false, true)
+                    .HasFilter("status IN ('received','in_action')");
+
+                b.HasIndex(new[] { "WorkItemId" }, "ix_routings_item_open")
+                    .HasFilter("status IN ('received','in_action')");
+
+                b.HasIndex(new[] { "ParentId" }, "ix_routings_parent")
+                    .HasFilter("parent_id IS NOT NULL");
+
+                b.HasIndex(new[] { "ResentFromId" }, "ix_routings_resent_from")
+                    .HasFilter("resent_from_id IS NOT NULL");
+
+                b.HasIndex(new[] { "SendId" }, "ix_routings_send");
+
+                b.HasIndex(new[] { "SubjectKind", "SubjectId", "CreatedAtUtc" }, "ix_routings_subject")
+                    .IsDescending(false, false, true);
+
+                b.HasIndex(new[] { "ToUserId", "CreatedAtUtc" }, "ix_routings_to_all")
+                    .IsDescending(false, true);
+
+                b.HasIndex(new[] { "ToUserId", "CreatedAtUtc" }, "ix_routings_to_open")
+                    .IsDescending(false, true)
+                    .HasFilter("status IN ('received','in_action')");
+
+                b.HasIndex(new[] { "WorkItemId" }, "ix_routings_work_item");
+
+                b.HasIndex(new[] { "SubjectKind", "SubjectId" }, "ux_routings_one_delegation")
+                    .IsUnique()
+                    .HasFilter("purpose = 'delegation' AND status IN ('received','in_action')");
+
+                b.HasIndex(new[] { "ReferenceYear", "ReferenceNumber" }, "ux_routings_ref_number")
+                    .IsUnique();
+
+                b.HasIndex(new[] { "Reference" }, "ux_routings_reference")
+                    .IsUnique();
+
+                b.ToTable("routings", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_routings_cancel_cause", "(status = 'cancelled') = (cancel_cause IS NOT NULL)");
+
+                        t.HasCheckConstraint("ck_routings_cancel_cause_value", "cancel_cause IS NULL OR cancel_cause IN ('sender','record_closed','record_cancelled','access_removed','record_reassigned')");
+
+                        t.HasCheckConstraint("ck_routings_chain_depth", "chain_depth BETWEEN 0 AND 10");
+
+                        t.HasCheckConstraint("ck_routings_finished", "(status IN ('received','in_action')) = (finished_at_utc IS NULL)");
+
+                        t.HasCheckConstraint("ck_routings_info_no_due", "purpose NOT IN ('information','transfer') OR due_date IS NULL");
+
+                        t.HasCheckConstraint("ck_routings_not_self", "from_user_id <> to_user_id");
+
+                        t.HasCheckConstraint("ck_routings_priority", "priority IN ('low','medium','high','urgent')");
+
+                        t.HasCheckConstraint("ck_routings_purpose", "purpose IN ('action','response','coordination','information','delegation','transfer')");
+
+                        t.HasCheckConstraint("ck_routings_returned_reason", "status <> 'returned' OR return_reason IS NOT NULL");
+
+                        t.HasCheckConstraint("ck_routings_status", "status IN ('received','in_action','completed','returned','cancelled')");
+
+                        t.HasCheckConstraint("ck_routings_subject_kind", "subject_kind IN ('work_item','task')");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.RoutingSend", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<Guid>("FromUserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("from_user_id");
+
+                b.Property<string>("Purpose")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("purpose");
+
+                b.Property<short>("RecipientCount")
+                    .HasColumnType("smallint")
+                    .HasColumnName("recipient_count");
+
+                b.Property<Guid>("SubjectId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("subject_id");
+
+                b.Property<string>("SubjectKind")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("subject_kind");
+
+                b.Property<Guid?>("WorkItemId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("work_item_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_routing_sends");
+
+                b.HasIndex(new[] { "FromUserId", "CreatedAtUtc" }, "ix_routing_sends_from")
+                    .IsDescending(false, true);
+
+                b.HasIndex(new[] { "SubjectKind", "SubjectId" }, "ix_routing_sends_subject");
+
+                b.HasIndex(new[] { "WorkItemId" }, "ix_routing_sends_work_item");
+
+                b.ToTable("routing_sends", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_routing_sends_count", "recipient_count BETWEEN 1 AND 50");
+
+                        t.HasCheckConstraint("ck_routing_sends_purpose", "purpose IN ('action','response','coordination','information','delegation','transfer')");
+
+                        t.HasCheckConstraint("ck_routing_sends_subject_kind", "subject_kind IN ('work_item','task')");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.RoutingSettings", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("integer")
+                    .HasColumnName("id");
+
+                b.Property<bool>("AllowForward")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(true)
+                    .HasColumnName("allow_forward");
+
+                b.Property<short>("CompletedTabDays")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)90)
+                    .HasColumnName("completed_tab_days");
+
+                b.Property<short>("DefaultResponseWorkingDays")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)0)
+                    .HasColumnName("default_response_working_days");
+
+                b.Property<short>("MaxRecipients")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)20)
+                    .HasColumnName("max_recipients");
+
+                b.Property<DateTime?>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<Guid?>("UpdatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("updated_by_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_inbox_settings");
+
+                b.HasIndex(new[] { "UpdatedById" }, "ix_inbox_settings_updated_by");
+
+                b.ToTable("inbox_settings", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_inbox_settings_completed_days", "completed_tab_days BETWEEN 7 AND 365");
+
+                        t.HasCheckConstraint("ck_inbox_settings_default_days", "default_response_working_days BETWEEN 0 AND 30");
+
+                        t.HasCheckConstraint("ck_inbox_settings_max_recipients", "max_recipients BETWEEN 1 AND 50");
+
+                        t.HasCheckConstraint("ck_inbox_settings_singleton", "id = 1");
                     });
             });
 
@@ -4019,6 +4348,79 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired()
                     .HasConstraintName("fk_refresh_tokens_user_sessions");
+            });
+
+        modelBuilder.Entity("Domain.Entities.Routing", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("FinishedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_routings_finished_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("FromUserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_routings_from");
+
+                b.HasOne("Domain.Entities.Routing", null)
+                    .WithMany()
+                    .HasForeignKey("ParentId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_routings_parent");
+
+                b.HasOne("Domain.Entities.Routing", null)
+                    .WithMany()
+                    .HasForeignKey("ResentFromId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_routings_resent_from");
+
+                b.HasOne("Domain.Entities.RoutingSend", null)
+                    .WithMany()
+                    .HasForeignKey("SendId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_routings_send");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("ToUserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_routings_to");
+
+                b.HasOne("Domain.Entities.WorkItem", null)
+                    .WithMany()
+                    .HasForeignKey("WorkItemId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .HasConstraintName("fk_routings_work_items");
+            });
+
+        modelBuilder.Entity("Domain.Entities.RoutingSend", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("FromUserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_routing_sends_from");
+
+                b.HasOne("Domain.Entities.WorkItem", null)
+                    .WithMany()
+                    .HasForeignKey("WorkItemId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .HasConstraintName("fk_routing_sends_work_items");
+            });
+
+        modelBuilder.Entity("Domain.Entities.RoutingSettings", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UpdatedById")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_inbox_settings_updated_by");
             });
 
         modelBuilder.Entity("Domain.Entities.TaskActivity", b =>

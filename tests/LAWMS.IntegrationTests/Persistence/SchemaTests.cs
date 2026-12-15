@@ -26,6 +26,8 @@ public sealed class SchemaTests(LawmsApiFactory factory)
         "tasks", "task_counters", "task_series", "task_participants", "task_reviewers", "task_checklist_items",
         "task_activities", "task_updates", "task_comments", "task_settings", "task_deadline_notices", "task_attachments",
         "calendar_events", "calendar_event_people",
+        // feature 07
+        "routings", "routing_sends", "routing_counters", "inbox_settings",
     ];
 
     [Fact]

@@ -168,6 +168,7 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                      lawms.work_item_settings, lawms.work_item_attachments, lawms.work_item_counters,
                      lawms.deleted_records CASCADE;
             INSERT INTO lawms.work_item_settings (id) VALUES (1);
+            INSERT INTO lawms.inbox_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
             """);
     }
 
