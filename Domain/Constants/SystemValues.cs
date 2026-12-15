@@ -25,13 +25,9 @@ public static class SystemValues
         new("restricted", "Restricted", "مقيد", null, 3),
     ];
 
+    /// <summary>The six routing purposes of feature 07 (Q2, C15); the rules live in <see cref="Constants.RoutingPurposes"/>.</summary>
     public static IReadOnlyList<SystemValue> RoutingPurposes { get; } =
-    [
-        new("action", "For action", "للإجراء", null, 1), new("review", "For review", "للمراجعة", null, 2),
-        new("approval", "For approval", "للاعتماد", null, 3), new("information", "For information", "للعلم", null, 4),
-        new("response", "For response", "لطلب الرد", null, 5), new("coordination", "For coordination", "للتنسيق", null, 6),
-        new("transfer", "Transfer ownership", "نقل الملكية", null, 7), new("delegation", "Delegation", "تفويض", null, 8),
-    ];
+        [.. Constants.RoutingPurposes.All.Select(p => new SystemValue(p.Key, p.NameEn, p.NameAr, null, p.Order))];
 
     public static IReadOnlyList<SystemValue> CorrespondenceTypes { get; } =
     [

@@ -344,6 +344,56 @@ internal static class NotificationTemplates
                            : (verified ? $"{Actor(c)} verified {Ev(c)}." : $"{Actor(c)} rejected {Ev(c)}. Correct it and send it again."),
                         c.SubjectLink, null);
                 }
+            // ── feature 07: inbox and routing (03-design §11). Instructions, responses and reasons never travel (R22). ──
+            case NotificationTypes.InboxReceived:
+                {
+                    var count = int.TryParse(Get(c, "count", "1"), out var n) ? n : 1;
+                    if (Get(c, "purpose") == RoutingPurposes.Delegation)
+                        return (ar ? $"فُوِّضت في {Rec(c)}" : $"{Rec(c)} was delegated to you",
+                            ar ? $"فوّضك {Actor(c)} في {Rec(c)} ({Get(c, "ref")}).{RDue(c)}" : $"{Actor(c)} delegated {Rec(c)} to you ({Get(c, "ref")}).{RDue(c)}",
+                            c.SubjectLink, null);
+                    return count > 1
+                        ? (ar ? $"{count} معاملات جديدة على {Rec(c)}" : $"{count} new routings on {Rec(c)}",
+                            ar ? $"أرسل إليك {Actor(c)} {Rec(c)} {count} مرات." : $"{Actor(c)} sent you {Rec(c)} {count} times.", c.SubjectLink, null)
+                        : (ar ? $"{Purpose(c)}: {Rec(c)}" : $"{Purpose(c)}: {Rec(c)}",
+                            ar ? $"أرسل إليك {Actor(c)} {Rec(c)} {Purpose(c)} ({Get(c, "ref")}).{RDue(c)}"
+                               : $"{Actor(c)} sent you {Rec(c)} {Purpose(c).ToLowerInvariant()} ({Get(c, "ref")}).{RDue(c)}", c.SubjectLink, null);
+                }
+            case NotificationTypes.InboxCompleted:
+                {
+                    var responded = Get(c, "responded") == "true";
+                    var removable = Get(c, "removable") == "true";
+                    var extraEn = (responded ? " Open it to read the response." : "") + (removable ? " The delegate was added to the work item for this delegation; you can remove them now." : "");
+                    var extraAr = (responded ? " افتحها لقراءة الرد." : "") + (removable ? " أُضيف المفوَّض إلى موضوع العمل لأجل هذا التفويض، ويمكنك إزالته الآن." : "");
+                    return (ar ? $"أُنجزت {Get(c, "ref")}" : $"{Get(c, "ref")} was completed",
+                        ar ? $"أنجز {Actor(c)} ما أرسلته على {Rec(c)}.{extraAr}" : $"{Actor(c)} completed what you sent on {Rec(c)}.{extraEn}", c.SubjectLink, null);
+                }
+            case NotificationTypes.InboxReturned:
+                return (ar ? $"أُعيدت {Get(c, "ref")}" : $"{Get(c, "ref")} was returned",
+                    ar ? $"أعاد {Actor(c)} ما أرسلته على {Rec(c)}. افتحها لقراءة السبب." : $"{Actor(c)} returned what you sent on {Rec(c)}. Open it to read why.",
+                    c.SubjectLink, null);
+            case NotificationTypes.InboxCancelled:
+                {
+                    var cause = Get(c, "cause");
+                    var (en, arText) = cause switch
+                    {
+                        RoutingCancelCauses.RecordClosed => ("because the record was closed or done", "لأن السجل أُغلق أو أُنجز"),
+                        RoutingCancelCauses.RecordCancelled => ("because the record was cancelled", "لأن السجل أُلغي"),
+                        RoutingCancelCauses.AccessRemoved => ("because you no longer have access to the record", "لأنك لم تعد تملك الوصول إلى السجل"),
+                        RoutingCancelCauses.RecordReassigned => ("because the task was given to someone else", "لأن المهمة أُسندت إلى شخص آخر"),
+                        _ => ("by its sender", "من قِبل مرسلها"),
+                    };
+                    return (ar ? $"أُلغيت {Get(c, "ref")}" : $"{Get(c, "ref")} was cancelled",
+                        ar ? $"أُلغيت المعاملة {Get(c, "ref")} على {Rec(c)} {arText}." : $"Routing {Get(c, "ref")} on {Rec(c)} was cancelled {en}.", c.SubjectLink, null);
+                }
+            case NotificationTypes.InboxForwarded:
+                return (ar ? $"أُحيلت {Get(c, "parent")}" : $"{Get(c, "parent")} was forwarded",
+                    ar ? $"أحال {Actor(c)} ما أرسلته على {Rec(c)} إلى شخص آخر ({Get(c, "ref")})."
+                       : $"{Actor(c)} forwarded what you sent on {Rec(c)} to someone else ({Get(c, "ref")}).", c.SubjectLink, null);
+            case NotificationTypes.InboxOverdue:
+                return (ar ? $"تأخرت {Get(c, "ref")}" : $"{Get(c, "ref")} is overdue",
+                    ar ? $"كان موعد {Get(c, "ref")} على {Rec(c)} {Get(c, "due")}." : $"{Get(c, "ref")} on {Rec(c)} was due on {Get(c, "due")}.",
+                    c.SubjectLink, null);
             default:
                 return (ar ? c.Type.NameAr : c.Type.NameEn, null, c.SubjectLink, null);
         }
@@ -371,6 +421,24 @@ internal static class NotificationTemplates
             return c.Arabic ? $"المهمة {reference} · {title}" : $"task {reference} · {title}";
         return c.Arabic ? $"مهمة سرية ({reference})" : $"a confidential task ({reference})";
     }
+
+    /// <summary>The routed record (Q27): title only for internal records, else "a confidential work item / task (ref)".</summary>
+    private static string Rec(TemplateContext c)
+    {
+        var reference = Get(c, "rec", "-");
+        var title = Get(c, "title");
+        var task = Get(c, "kind") == RoutingSubjectKinds.Task;
+        if (Get(c, "conf") == Confidentiality.Internal && title.Length > 0)
+            return task ? (c.Arabic ? $"المهمة {reference} · {title}" : $"task {reference} · {title}") : $"{reference} · {title}";
+        return task ? (c.Arabic ? $"مهمة سرية ({reference})" : $"a confidential task ({reference})")
+                    : (c.Arabic ? $"موضوع عمل سري ({reference})" : $"a confidential work item ({reference})");
+    }
+
+    private static string Purpose(TemplateContext c) =>
+        RoutingPurposes.All.FirstOrDefault(p => p.Key == Get(c, "purpose")) is { } p ? (c.Arabic ? p.NameAr : p.NameEn) : Get(c, "purpose");
+
+    private static string RDue(TemplateContext c) =>
+        Get(c, "due") is { Length: > 0 } d ? (c.Arabic ? $" الموعد {d}." : $" Due {d}.") : string.Empty;
 
     private static string Due(TemplateContext c) =>
         Get(c, "due") is { Length: > 0 } d ? (c.Arabic ? $" موعد الاستحقاق {d}." : $" Due {d}.") : string.Empty;

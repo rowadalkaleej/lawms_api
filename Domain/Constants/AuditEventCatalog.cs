@@ -122,6 +122,16 @@ public static class AuditEventCatalog
         N(AuditAction.CalendarEventCancelled, AuditModules.Tasks, "Calendar event cancelled", "إلغاء حدث في التقويم"),
         N(AuditAction.LegalDateVerified, AuditModules.Tasks, "Legal date verified", "التحقق من موعد نظامي"),
         N(AuditAction.LegalDateRejected, AuditModules.Tasks, "Legal date returned for correction", "إعادة موعد نظامي للتصحيح"),
+        N(AuditAction.RoutingSent, AuditModules.Inbox, "Routing sent", "إرسال معاملة"),
+        N(AuditAction.RoutingAcknowledged, AuditModules.Inbox, "Routing acknowledged", "تأكيد استلام معاملة"),
+        N(AuditAction.RoutingStarted, AuditModules.Inbox, "Routing started", "بدء العمل على معاملة"),
+        N(AuditAction.RoutingCompleted, AuditModules.Inbox, "Routing completed", "إنجاز معاملة"),
+        N(AuditAction.RoutingReturned, AuditModules.Inbox, "Routing returned", "إعادة معاملة"),
+        N(AuditAction.RoutingCancelled, AuditModules.Inbox, "Routing cancelled", "إلغاء معاملة"),
+        N(AuditAction.RoutingForwarded, AuditModules.Inbox, "Routing forwarded", "إحالة معاملة"),
+        N(AuditAction.DelegationStarted, AuditModules.Inbox, "Delegation started", "بدء تفويض"),
+        N(AuditAction.DelegationEnded, AuditModules.Inbox, "Delegation ended", "انتهاء تفويض"),
+        N(AuditAction.InboxSettingsChanged, AuditModules.Inbox, "Inbox settings changed", "تغيير إعدادات صندوق الوارد"),
     ];
 
     private static readonly Dictionary<AuditAction, AuditEventDefinition> ByAction = All.ToDictionary(e => e.Action);
