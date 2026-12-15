@@ -187,7 +187,7 @@ internal sealed class WorkItemAttachmentService(
             var hashes = current.ToDictionary(c => c.Sha256, c => c.OriginalName);
             var used = current.Sum(c => c.SizeBytes);
             var count = current.Count;
-            var quota = (long)Math.Min(settings.AttachmentItemQuotaMb, WorkItemLimits.ItemQuotaMbCeiling) * 1024 * 1024;
+            var quota = ItemQuotaBytes(settings);
             var storageFull = false;
 
             foreach (var (index, file) in session.Valid.OrderBy(v => v.Index))
@@ -315,17 +315,21 @@ internal sealed class WorkItemAttachmentService(
         if (a.PurgedAtUtc is not null || a.RemovedAtUtc!.Value.AddDays(settings!.AttachmentKeepRemovedDays) < Now || files.PathOf(a.StorageKey) is null)
             return AttachmentErrors.RestoreExpired;
 
-        var active = await db.WorkItemAttachments.Where(x => x.WorkItemId == item!.Id && x.RemovedAtUtc == null)
+        // Same row lock as an upload, so a parallel upload can't pass the duplicate / count / quota checks with this restore.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlAsync($"SELECT id FROM lawms.work_items WHERE id = {item!.Id} FOR UPDATE", ct);
+        var active = await db.WorkItemAttachments.Where(x => x.WorkItemId == item.Id && x.RemovedAtUtc == null)
             .Select(x => new { x.Sha256, x.SizeBytes }).ToListAsync(ct);
         if (active.Any(x => x.Sha256 == a.Sha256)) return AttachmentErrors.Duplicate;
         if (active.Count >= WorkItemLimits.MaxActiveFilesPerItem) return AttachmentErrors.ItemFileLimit;
-        if (active.Sum(x => x.SizeBytes) + a.SizeBytes > (long)settings.AttachmentItemQuotaMb * 1024 * 1024) return AttachmentErrors.ItemQuotaExceeded;
+        if (active.Sum(x => x.SizeBytes) + a.SizeBytes > ItemQuotaBytes(settings)) return AttachmentErrors.ItemQuotaExceeded;
 
         a.Restore();
         db.WorkItemActivities.Add(WorkItemActivity.Create(item!.Id, WorkItemActivityKinds.AttachmentRestored, Me,
             WorkItemTexts.Data(new { id = a.Id, name = a.OriginalName }), Now));
         await audit.LogAsync(AuditAction.WorkItemAttachmentRestored, AuditOutcome.Success, "WorkItemAttachment", a.Id.ToString(),
             $"Restored a file on work item {item.Reference}.", newValues: new { item.Reference, a.Sha256 }, ct: ct);
+        await tx.CommitAsync(ct);
         var refs = await People.RefsAsync(db, [a.UploadedById], ct);
         return ToItem(a, item, settings, refs);
     }
@@ -378,7 +382,9 @@ internal sealed class WorkItemAttachmentService(
         s.AttachmentsEnabled,
         [.. AttachmentKinds.All.Where(k => !s.AttachmentDisabledKinds.Contains(k.Key)).SelectMany(k => k.Extensions)],
         MaxFileBytes(s), Math.Min(s.AttachmentMaxFilesPerUpload, WorkItemLimits.MaxFilesPerUploadCeiling), WorkItemLimits.MaxActiveFilesPerItem,
-        (long)Math.Min(s.AttachmentItemQuotaMb, WorkItemLimits.ItemQuotaMbCeiling) * 1024 * 1024, used, count);
+        ItemQuotaBytes(s), used, count);
+
+    private static long ItemQuotaBytes(WorkItemSettings s) => (long)Math.Min(s.AttachmentItemQuotaMb, WorkItemLimits.ItemQuotaMbCeiling) * 1024 * 1024;
 
     private static UploadRejection Reject(string name, Error e) => new(name, e.Code, e.Description);
 }
