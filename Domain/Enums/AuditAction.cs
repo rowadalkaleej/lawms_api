@@ -58,6 +58,9 @@ public enum AuditAction
     UserNotificationPreferencesChanged,
     NotificationSettingsChanged,
     EmailDeliveryResent,
+
+    // Feature 01 revision 09: refresh grace window
+    TokenRefreshedGrace,
 }
 
 public static class AuditActions

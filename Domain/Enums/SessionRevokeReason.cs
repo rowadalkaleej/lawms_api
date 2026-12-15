@@ -15,4 +15,6 @@ public enum SessionRevokeReason
     SessionLimit,
     Expired,
     UserRevoked,
+    /// <summary>Issued but never delivered: replaced by a grace refresh (R10a).</summary>
+    Superseded,
 }

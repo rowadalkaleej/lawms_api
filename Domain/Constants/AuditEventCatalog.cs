@@ -26,6 +26,7 @@ public static class AuditEventCatalog
         S(AuditAction.LoginFailed, AuditModules.Identity, "Sign-in failed", "فشل تسجيل الدخول"),
         S(AuditAction.LockedOut, AuditModules.Identity, "Account locked", "قفل الحساب", critical: true),
         N(AuditAction.TokenRefreshed, AuditModules.Identity, "Session refreshed", "تجديد الجلسة"),
+        S(AuditAction.TokenRefreshedGrace, AuditModules.Identity, "Session refreshed after a lost answer", "تجديد الجلسة بعد فقد الرد"),
         S(AuditAction.RefreshTokenReused, AuditModules.Identity, "Refresh token reused", "إعادة استخدام رمز التجديد", critical: true),
         N(AuditAction.Logout, AuditModules.Identity, "Signed out", "تسجيل خروج"),
         S(AuditAction.LogoutEverywhere, AuditModules.Identity, "Signed out everywhere", "تسجيل الخروج من كل الأجهزة"),

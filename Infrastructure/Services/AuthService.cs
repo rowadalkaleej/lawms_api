@@ -149,8 +149,20 @@ internal sealed class AuthService(
 
         if (token.IsRevoked)
         {
-            if (token.RevokeReason != SessionRevokeReason.Rotated)
+            // Superseded = issued by a refresh whose answer was lost and replaced by a grace refresh: never valid again.
+            if (token.RevokeReason is not (SessionRevokeReason.Rotated or SessionRevokeReason.Superseded))
                 return AuthErrors.InvalidRefreshToken;
+
+            if (await TryGraceAsync(token, session, now, ct) is { } grace)
+            {
+                await tx.CommitAsync(ct);
+                if (grace.User is null || grace.Next is null)
+                    return AuthErrors.UserInactiveSession;
+                await audit.LogAsync(AuditAction.TokenRefreshedGrace, AuditOutcome.Success, UserEntity, grace.User.Id.ToString(),
+                    $"Session {session.Id} refreshed with token {token.Id} again {(now - token.RevokedAtUtc!.Value).TotalSeconds:0.#} s after rotation; undelivered token {grace.Superseded} replaced by {grace.Next.Id}.",
+                    actorUserId: grace.User.Id, ct: ct);
+                return await IssueAsync(grace.User, session, grace.Raw, grace.Next, ct);
+            }
 
             // Reuse of a rotated token: assume theft. Revoke everything, kill live access tokens (R10, R12).
             await security.RevokeAllSessionsAsync(session.UserId, SessionRevokeReason.Reused, ct: ct);
@@ -200,6 +212,53 @@ internal sealed class AuthService(
             $"Session {session.Id} refreshed.", actorUserId: user.Id, ct: ct);
 
         return await IssueAsync(user, session, raw, next, ct);
+    }
+
+    private sealed record GraceRefresh(ApplicationUser? User, string Raw, RefreshToken? Next, Guid Superseded)
+    {
+        public static readonly GraceRefresh Inactive = new(null, string.Empty, null, Guid.Empty);
+    }
+
+    /// <summary>
+    /// R10a (09-revision-refresh-grace): the answer of a refresh was lost (reload), so the browser sends the token it
+    /// had again. Within the grace window, in the same session and browser, while the successor was never used, the
+    /// successor is retired and a new token issued. Returns null when any condition fails: the caller treats it as reuse.
+    /// </summary>
+    private async Task<GraceRefresh?> TryGraceAsync(RefreshToken token, UserSession session, DateTime now, CancellationToken ct)
+    {
+        if (!token.CanUseGrace(now, _refresh.GraceWindow))                                     // C1, C2, C5
+            return null;
+        if (session.IsRevoked || session.IsAbsoluteExpired(now))                                // C3
+            return null;
+        var userAgent = client.UserAgent is { Length: > 500 } ua ? ua[..500] : client.UserAgent;
+        if (string.IsNullOrEmpty(userAgent) || !string.Equals(session.UserAgent, userAgent, StringComparison.Ordinal))
+            return null;                                                                        // C6
+
+        var successorId = token.ReplacedById!.Value;
+        var successor = (await db.RefreshTokens
+            .FromSql($"SELECT * FROM lawms.refresh_tokens WHERE id = {successorId} FOR UPDATE")
+            .ToListAsync(ct)).FirstOrDefault();
+        if (successor is null || successor.IsRevoked || successor.UsedAtUtc is not null || successor.SessionId != session.Id)
+            return null;                                                                        // C4
+
+        var user = await userManager.FindByIdAsync(session.UserId.ToString());
+        if (user is null || !user.IsActive || await userManager.IsLockedOutAsync(user))         // C7
+        {
+            var reason = user is { IsActive: true } ? SessionRevokeReason.LockedOut : SessionRevokeReason.Deactivated;
+            await security.RevokeAllSessionsAsync(session.UserId, reason, ct: ct);
+            return GraceRefresh.Inactive;
+        }
+
+        successor.Revoke(SessionRevokeReason.Superseded, now);
+        await db.SaveChangesAsync(ct);
+        var raw = hasher.Generate();
+        var next = RefreshToken.Issue(session, hasher.Hash(raw), _refresh.IdleLifetime, client.IpAddress, now);
+        db.RefreshTokens.Add(next);
+        session.Touch(client.IpAddress, now);
+        await db.SaveChangesAsync(ct);
+        token.UseGrace(next.Id, now);
+        await db.SaveChangesAsync(ct);
+        return new GraceRefresh(user, raw, next, successor.Id);
     }
 
     // ───────────────────────────── logout & sessions ─────────────────────────────

@@ -20,6 +20,10 @@ public sealed class RefreshTokenOptions : IValidatableObject
     /// <summary>Revoked / expired sessions older than this are deleted by the cleanup job.</summary>
     [Range(1, 3650)] public int RetentionDays { get; init; } = 90;
 
+    /// <summary>R10a: a rotated token works once more this long after rotation if its answer was lost. 0 = off.</summary>
+    [Range(0, 30)] public int GraceSeconds { get; init; } = 10;
+
+    public TimeSpan GraceWindow => TimeSpan.FromSeconds(GraceSeconds);
     public TimeSpan IdleLifetime => TimeSpan.FromHours(IdleHours);
     public TimeSpan AbsoluteLifetime => TimeSpan.FromDays(AbsoluteDays);
 
