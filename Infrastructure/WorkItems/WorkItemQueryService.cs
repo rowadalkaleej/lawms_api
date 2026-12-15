@@ -1,0 +1,404 @@
+using System.Text.Json;
+using Application.Abstractions.Authentication;
+using Application.Abstractions.Pagination;
+using Application.DTOs.Admin;
+using Application.DTOs.WorkItems;
+using Application.Interfaces;
+using Domain.Errors;
+using Infrastructure.Notifications;
+using Infrastructure.Persistence;
+
+namespace Infrastructure.WorkItems;
+
+/// <summary>Work item reads (05-api). Everything starts from <see cref="IWorkItemAccess.Visible"/>.</summary>
+internal sealed class WorkItemQueryService(
+    ApplicationDbContext db,
+    ICurrentUser currentUser,
+    IWorkItemAccess access,
+    RecipientResolver recipients,
+    WorkItemSettingsStore settingsStore,
+    AppCalendar calendar,
+    IAvailabilityReader availability,
+    IPeopleQueryService people,
+    IAuditService audit,
+    TimeProvider time) : IWorkItemQueryService
+{
+    private static readonly string[] ActiveStatuses =
+        [WorkItemStatuses.Open, WorkItemStatuses.InProgress, WorkItemStatuses.InReview, WorkItemStatuses.OnHold];
+    private static readonly string[] FinishedStatuses = [WorkItemStatuses.Closed, WorkItemStatuses.Cancelled];
+
+    private static readonly IReadOnlyList<LabeledOption> PriorityLabels =
+    [
+        new(Priorities.Low, "Low", "منخفضة"),
+        new(Priorities.Medium, "Medium", "متوسطة"),
+        new(Priorities.High, "High", "عالية"),
+        new(Priorities.Urgent, "Urgent", "عاجلة"),
+    ];
+
+    private Guid Me => currentUser.UserId;
+    private WorkItemViewer Viewer => access.CurrentViewer;
+
+    public async Task<WorkItemMeta> MetaAsync(CancellationToken ct = default)
+    {
+        var settings = await settingsStore.GetAsync(ct);
+        static IReadOnlyList<LabeledOption> L(IEnumerable<LabeledValue> v) => [.. v.Select(x => new LabeledOption(x.Key, x.NameEn, x.NameAr))];
+        return new WorkItemMeta(L(WorkItemStatuses.All), PriorityLabels, L(Confidentiality.All), L(WorkItemUpdateKinds.All),
+            settings.ClosureApproval, settings.DefaultDueDays, await calendar.TodayAsync(ct), settings.AttachmentsEnabled, WorkItemLimits.MaxPeople);
+    }
+
+    // ── list and counts ──
+
+    private IQueryable<WorkItem> Filtered(WorkItemListQuery query, DateOnly today)
+    {
+        var q = access.Visible(db.WorkItems.AsNoTracking(), Viewer);
+        if (!string.IsNullOrWhiteSpace(query.Q))
+        {
+            var text = query.Q.Trim();
+            if (text.Length > 100) text = text[..100];
+            var upper = text.ToUpperInvariant();
+            var pattern = "%" + text.ToLowerInvariant().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+            q = q.Where(w => w.Reference.StartsWith(upper) || EF.Functions.Like(w.Title.ToLower(), pattern));
+        }
+        if (query.CategoryId is { Count: > 0 } categories)
+            q = q.Where(w => categories.Contains(w.CategoryId));
+        if (query.Status is { Count: > 0 } statuses)
+            q = q.Where(w => statuses.Contains(w.Status));
+        if (query.Priority is { Count: > 0 } priorities)
+            q = q.Where(w => priorities.Contains(w.Priority));
+        if (query.Confidentiality is { Count: > 0 } levels)
+            q = q.Where(w => levels.Contains(w.Confidentiality));
+        if (query.OwnerId is { } owner)
+            q = q.Where(w => w.OwnerId == owner);
+        if (query.DueFrom is { } from)
+            q = q.Where(w => w.DueDate >= from);
+        if (query.DueTo is { } to)
+            q = q.Where(w => w.DueDate <= to);
+        if (query.Overdue is true)
+            q = q.Where(w => w.DueDate < today && !FinishedStatuses.Contains(w.Status));
+        return q;
+    }
+
+    private IQueryable<WorkItem> Tab(IQueryable<WorkItem> q, string? tab)
+    {
+        var me = Me;
+        return (tab ?? "active") switch
+        {
+            "archived" => q.Where(w => w.ArchivedAtUtc != null),
+            "mine" => q.Where(w => w.ArchivedAtUtc == null
+                                   && db.WorkItemPeople.Any(p => p.WorkItemId == w.Id && p.UserId == me
+                                                                 && (p.Role == WorkItemRoles.Owner || p.Role == WorkItemRoles.Member))),
+            "in_review" => q.Where(w => w.ArchivedAtUtc == null && w.Status == WorkItemStatuses.InReview),
+            "on_hold" => q.Where(w => w.ArchivedAtUtc == null && w.Status == WorkItemStatuses.OnHold),
+            "closed" => q.Where(w => w.ArchivedAtUtc == null && FinishedStatuses.Contains(w.Status)),
+            "all" => q.Where(w => w.ArchivedAtUtc == null),
+            _ => q.Where(w => w.ArchivedAtUtc == null && ActiveStatuses.Contains(w.Status)),
+        };
+    }
+
+    public async Task<PagedResult<WorkItemListItem>> ListAsync(WorkItemListQuery query, CancellationToken ct = default)
+    {
+        var today = await calendar.TodayAsync(ct);
+        var page = Math.Max(1, query.Page);
+        var size = Math.Clamp(query.PageSize, 1, 100);
+        var q = Tab(Filtered(query, today), query.Tab);
+
+        var total = await q.CountAsync(ct);
+        var sorted = query.Sort switch
+        {
+            "-due" => q.OrderByDescending(w => w.DueDate).ThenByDescending(w => w.Id),
+            "priority" => q.OrderBy(w => w.Priority == Priorities.Urgent ? 0 : w.Priority == Priorities.High ? 1 : w.Priority == Priorities.Medium ? 2 : 3)
+                .ThenBy(w => w.DueDate).ThenBy(w => w.Id),
+            "-updated" => q.OrderByDescending(w => w.UpdatedAtUtc ?? w.CreatedAtUtc).ThenByDescending(w => w.Id),
+            "reference" => q.OrderBy(w => w.ReferenceYear).ThenBy(w => w.ReferenceNumber),
+            _ => q.OrderBy(w => w.DueDate).ThenBy(w => w.Id),
+        };
+        var rows = await sorted.Skip((page - 1) * size).Take(size)
+            .Select(w => new
+            {
+                w.Id, w.Reference, w.Title, w.CategoryId, w.OwnerId, w.Priority, w.Confidentiality, w.Status, w.StartDate, w.DueDate,
+                Updated = w.UpdatedAtUtc ?? w.CreatedAtUtc, w.ArchivedAtUtc,
+            })
+            .ToListAsync(ct);
+
+        var categories = await CategoriesAsync(rows.Select(r => r.CategoryId), ct);
+        var owners = await People.RefsAsync(db, rows.Select(r => r.OwnerId), ct);
+        var items = rows.Select(r => new WorkItemListItem(r.Id, r.Reference, r.Title, categories[r.CategoryId], owners[r.OwnerId],
+            r.Priority, r.Confidentiality, r.Status, r.StartDate, r.DueDate, IsOverdue(r.DueDate, r.Status, today), null, r.Updated,
+            r.ArchivedAtUtc != null)).ToList();
+        return new PagedResult<WorkItemListItem>(items, page, size, total);
+    }
+
+    public async Task<WorkItemCounts> CountsAsync(WorkItemListQuery query, CancellationToken ct = default)
+    {
+        var today = await calendar.TodayAsync(ct);
+        var q = Filtered(query, today);
+        var byStatus = await q.GroupBy(w => new { w.Status, Archived = w.ArchivedAtUtc != null })
+            .Select(g => new { g.Key.Status, g.Key.Archived, Count = g.Count() }).ToListAsync(ct);
+        var mine = await Tab(q, "mine").CountAsync(ct);
+        int Sum(Func<string, bool> status, bool archived = false) =>
+            byStatus.Where(x => x.Archived == archived && status(x.Status)).Sum(x => x.Count);
+        return new WorkItemCounts(
+            Sum(s => ActiveStatuses.Contains(s)), mine,
+            Sum(s => s == WorkItemStatuses.InReview), Sum(s => s == WorkItemStatuses.OnHold),
+            Sum(s => FinishedStatuses.Contains(s)), Sum(_ => true), Sum(_ => true, archived: true));
+    }
+
+    // ── one item ──
+
+    public async Task<Result<WorkItemDetail>> GetAsync(string reference, CancellationToken ct = default)
+    {
+        var key = (reference ?? string.Empty).Trim().ToUpperInvariant();
+        var item = await access.Visible(db.WorkItems.AsNoTracking().Include(w => w.People), Viewer).FirstOrDefaultAsync(w => w.Reference == key, ct);
+        if (item is null)
+            return WorkItemErrors.NotFound;
+
+        var settings = await settingsStore.GetAsync(ct);
+        var today = await calendar.TodayAsync(ct);
+        var closure = await db.WorkItemClosureRequests.AsNoTracking()
+            .Where(r => r.WorkItemId == item.Id && r.Status == ClosureRequestStatuses.Pending).FirstOrDefaultAsync(ct);
+        var openRequests = await db.WorkItemUpdateRequests.AsNoTracking()
+            .Where(r => r.WorkItemId == item.Id && r.ClosedAtUtc == null).OrderBy(r => r.RequestedAtUtc).ToListAsync(ct);
+
+        var ids = new List<Guid> { item.OwnerId, item.CreatedById };
+        ids.AddRange(item.People.Select(p => p.UserId));
+        if (item.ClosedById is { } closedBy) ids.Add(closedBy);
+        if (item.ArchivedById is { } archivedBy) ids.Add(archivedBy);
+        if (closure is not null) ids.AddRange([closure.RequestedById, closure.ApproverId]);
+        ids.AddRange(openRequests.Select(r => r.RequestedById));
+        var refs = await People.RefsAsync(db, ids, ct);
+        var away = await availability.GetUnavailableAsync(item.People.Select(p => p.UserId), ct);
+        var categories = await CategoriesAsync([item.CategoryId], ct);
+
+        var myRole = item.RoleOf(Me);
+        var state = new WorkItemState(item.Status, item.Confidentiality, item.IsArchived, item.OwnerId, myRole, closure?.ApproverId,
+            openRequests.Any(r => r.RequestedById == Me), settings.AttachmentsEnabled);
+        var warnings = new List<string>();
+        if (away.ContainsKey(item.OwnerId)) warnings.Add("owner_not_available");
+        if (item.People.Any(p => p.Role == WorkItemRoles.Member && away.ContainsKey(p.UserId))) warnings.Add("member_not_available");
+
+        var detail = new WorkItemDetail(
+            item.Id, item.Reference, item.Version, item.Title, item.Description, categories[item.CategoryId],
+            item.Priority, item.Confidentiality, item.Status, item.StartDate, item.DueDate, IsOverdue(item.DueDate, item.Status, today),
+            refs[item.OwnerId], refs[item.CreatedById], item.CreatedAtUtc, item.UpdatedAtUtc,
+            [.. item.People.OrderByDescending(p => WorkItemRoles.Strength(p.Role)).ThenBy(p => p.AddedAtUtc)
+                .Select(p => new WorkItemPersonDto(refs[p.UserId], p.Role, !away.ContainsKey(p.UserId), p.AddedAtUtc))],
+            item.StatusReason, item.Outcome, item.ExceptionReason, item.ClosedAtUtc,
+            item.ClosedById is { } c ? refs.GetValueOrDefault(c) : null,
+            closure is null ? null : new ClosureRequestDto(closure.Id, closure.Status, refs[closure.RequestedById], refs[closure.ApproverId],
+                closure.Outcome, closure.ExceptionReason, closure.RequestedAtUtc, closure.DecisionNote),
+            [.. openRequests.Select(r => new UpdateRequestDto(r.Id, refs[r.RequestedById], r.Message, r.RequestedAtUtc))],
+            item.ArchivedAtUtc is { } at
+                ? new WorkItemArchiveInfo(at, item.ArchivedById is { } a ? refs.GetValueOrDefault(a) : null, item.ArchiveReason,
+                    item.DeleteAvailableFrom(settings.DeleteAfterArchiveDays)!.Value)
+                : null,
+            myRole, WorkItemPolicy.AllowedActions(state, Viewer), warnings);
+
+        if (item.Confidentiality == Confidentiality.Restricted)
+            await AuditRestrictedViewAsync(item, settings.RestrictedViewAuditMinutes, ct);
+        return detail;
+    }
+
+    /// <summary>WorkItemRestrictedViewed, at most once per user per item per window (0 = every view).</summary>
+    private async Task AuditRestrictedViewAsync(WorkItem item, int minutes, CancellationToken ct)
+    {
+        var id = item.Id.ToString();
+        if (minutes > 0)
+        {
+            var since = time.GetUtcNow().UtcDateTime.AddMinutes(-minutes);
+            var me = Me;
+            if (await db.AuditLogs.AnyAsync(a => a.Action == AuditAction.WorkItemRestrictedViewed && a.EntityId == id && a.UserId == me
+                                                 && a.TimestampUtc > since, ct))
+                return;
+        }
+        await audit.LogAsync(AuditAction.WorkItemRestrictedViewed, AuditOutcome.Success, WorkItemTexts.EntityName, id,
+            $"Opened restricted work item {item.Reference}.", newValues: new { item.Reference }, ct: ct);
+    }
+
+    private async Task<bool> CanSeeAsync(Guid id, CancellationToken ct) =>
+        await access.Visible(db.WorkItems.AsNoTracking(), Viewer).AnyAsync(w => w.Id == id, ct);
+
+    public async Task<Result<PagedResult<ActivityItem>>> ActivityAsync(Guid id, int page, int pageSize, CancellationToken ct = default)
+    {
+        if (!await CanSeeAsync(id, ct)) return WorkItemErrors.NotFound;
+        (page, pageSize) = (Math.Max(1, page), Math.Clamp(pageSize, 1, 100));
+        var q = db.WorkItemActivities.AsNoTracking().Where(a => a.WorkItemId == id);
+        var total = await q.CountAsync(ct);
+        var rows = await q.OrderByDescending(a => a.OccurredAtUtc).ThenByDescending(a => a.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
+        var refs = await People.RefsAsync(db, rows.Select(r => r.ActorId), ct);
+        var items = rows.Select(r =>
+        {
+            using var doc = JsonDocument.Parse(r.Data);
+            return new ActivityItem(r.Id, r.Kind, refs.GetValueOrDefault(r.ActorId), r.OccurredAtUtc, doc.RootElement.Clone());
+        }).ToList();
+        return new PagedResult<ActivityItem>(items, page, pageSize, total);
+    }
+
+    public async Task<Result<PagedResult<UpdateItem>>> UpdatesAsync(Guid id, int page, int pageSize, CancellationToken ct = default)
+    {
+        if (!await CanSeeAsync(id, ct)) return WorkItemErrors.NotFound;
+        (page, pageSize) = (Math.Max(1, page), Math.Clamp(pageSize, 1, 100));
+        var q = db.WorkItemUpdates.AsNoTracking().Where(u => u.WorkItemId == id);
+        var total = await q.CountAsync(ct);
+        var rows = await q.OrderByDescending(u => u.CreatedAtUtc).ThenByDescending(u => u.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
+        var refs = await People.RefsAsync(db, rows.Select(r => r.AuthorId), ct);
+        return new PagedResult<UpdateItem>(
+            [.. rows.Select(r => new UpdateItem(r.Id, r.Kind, r.Body, refs.GetValueOrDefault(r.AuthorId), r.CreatedAtUtc))], page, pageSize, total);
+    }
+
+    public async Task<Result<PagedResult<CommentItem>>> CommentsAsync(Guid id, int page, int pageSize, CancellationToken ct = default)
+    {
+        var item = await access.Visible(db.WorkItems.AsNoTracking(), Viewer).Where(w => w.Id == id)
+            .Select(w => new { w.Status, Archived = w.ArchivedAtUtc != null }).FirstOrDefaultAsync(ct);
+        if (item is null) return WorkItemErrors.NotFound;
+        (page, pageSize) = (Math.Max(1, page), Math.Clamp(pageSize, 1, 200));
+        var q = db.WorkItemComments.AsNoTracking().Where(c => c.WorkItemId == id);
+        var total = await q.CountAsync(ct);
+        var rows = await q.OrderBy(c => c.CreatedAtUtc).ThenBy(c => c.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
+        var refs = await People.RefsAsync(db, rows.SelectMany(r => r.MentionedUserIds.Append(r.AuthorId)), ct);
+        var writable = !item.Archived && item.Status != WorkItemStatuses.Cancelled;
+        return new PagedResult<CommentItem>([.. rows.Select(c =>
+        {
+            var mine = c.AuthorId == Me && !c.IsDeleted && writable;
+            return new CommentItem(c.Id, refs.GetValueOrDefault(c.AuthorId), c.Body,
+                [.. c.MentionedUserIds.Where(refs.ContainsKey).Select(m => refs[m])], c.CreatedAtUtc, c.EditedAtUtc, c.IsDeleted, mine, mine);
+        })], page, pageSize, total);
+    }
+
+    public async Task<Result<IReadOnlyList<PersonOption>>> MentionableAsync(Guid id, string? q, CancellationToken ct = default)
+    {
+        if (!await CanSeeAsync(id, ct)) return WorkItemErrors.NotFound;
+        var candidates = await people.SearchAsync(q, Permissions.WorkItems.Read, null, 100, ct);
+        var seers = await access.WhoCanSeeAsync(id, candidates.Select(c => c.User.Id), ct);
+        return Result.Success<IReadOnlyList<PersonOption>>([.. candidates.Where(c => seers.Contains(c.User.Id) && c.User.Id != Me).Take(20)]);
+    }
+
+    public async Task<Result<IReadOnlyList<PersonOption>>> ClosureApproversAsync(Guid id, CancellationToken ct = default)
+    {
+        var item = await access.Visible(db.WorkItems.AsNoTracking(), Viewer).Where(w => w.Id == id)
+            .Select(w => new { w.OwnerId }).FirstOrDefaultAsync(ct);
+        if (item is null) return WorkItemErrors.NotFound;
+        if (item.OwnerId != Me && !Viewer.Manages) return WorkItemErrors.NotOwner;
+
+        var approvers = await recipients.PermissionHoldersAsync(Permissions.Approvals.Perform, ct);
+        approvers.Remove(Me);
+        var seers = await access.WhoCanSeeAsync(id, approvers, ct);
+        var options = await people.SearchAsync(null, null, [.. seers], 200, ct);
+        return Result.Success(options);
+    }
+
+    public async Task<IReadOnlyList<MyClosureRequestItem>> MyClosureRequestsAsync(CancellationToken ct = default)
+    {
+        var me = Me;
+        var visible = access.Visible(db.WorkItems.AsNoTracking(), Viewer);
+        var rows = await (
+            from r in db.WorkItemClosureRequests.AsNoTracking()
+            join w in visible on r.WorkItemId equals w.Id
+            where r.ApproverId == me && r.Status == ClosureRequestStatuses.Pending
+            orderby r.RequestedAtUtc
+            select new { r.Id, r.WorkItemId, w.Reference, w.Title, w.Confidentiality, r.RequestedById, r.RequestedAtUtc, r.Outcome })
+            .ToListAsync(ct);
+        var refs = await People.RefsAsync(db, rows.Select(r => r.RequestedById), ct);
+        return [.. rows.Select(r => new MyClosureRequestItem(r.Id, r.WorkItemId, r.Reference, r.Title, r.Confidentiality,
+            refs[r.RequestedById], r.RequestedAtUtc, r.Outcome))];
+    }
+
+    // ── helpers ──
+
+    private static bool IsOverdue(DateOnly due, string status, DateOnly today) =>
+        due < today && !WorkItemStatuses.IsFinished(status);
+
+    private async Task<Dictionary<Guid, CategoryRef>> CategoriesAsync(IEnumerable<Guid> ids, CancellationToken ct)
+    {
+        var list = ids.Distinct().ToList();
+        var rows = await db.LookupItems.AsNoTracking().Where(l => list.Contains(l.Id))
+            .Select(l => new CategoryRef(l.Id, l.Code, l.NameEn, l.NameAr, l.Color, l.IsActive)).ToListAsync(ct);
+        var map = rows.ToDictionary(r => r.Id);
+        foreach (var id in list.Where(i => !map.ContainsKey(i)))
+            map[id] = new CategoryRef(id, "unknown", "Unknown", "غير معروف", null, false);
+        return map;
+    }
+}
+
+/// <summary>People picker (A12): active users with name, job title, availability and avatar; nothing from admin screens.</summary>
+internal sealed class PeopleQueryService(ApplicationDbContext db, PermissionHolders holders, IAvailabilityReader availability) : IPeopleQueryService
+{
+    public async Task<IReadOnlyList<PersonOption>> SearchAsync(string? q, string? permission, IReadOnlyList<Guid>? ids, int take,
+        CancellationToken ct = default)
+    {
+        take = Math.Clamp(take, 1, 200);
+        var users = db.Users.AsNoTracking().Where(u => u.IsActive);
+        if (ids is not null)
+        {
+            var list = ids.Distinct().ToList();
+            users = users.Where(u => list.Contains(u.Id));
+        }
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var text = q.Trim();
+            if (text.Length > 100) text = text[..100];
+            var pattern = "%" + text.ToLowerInvariant().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+            users = users.Where(u => EF.Functions.Like((u.FirstNameEn + " " + u.LastNameEn).ToLower(), pattern)
+                                     || EF.Functions.Like(u.FirstNameAr + " " + u.LastNameAr, pattern));
+        }
+        var rows = await users.OrderBy(u => u.FirstNameEn).ThenBy(u => u.LastNameEn).ThenBy(u => u.Id)
+            .Take(permission is null ? take : Math.Max(take * 4, 200))
+            .Select(u => new
+            {
+                u.Id,
+                En = u.FirstNameEn + " " + u.LastNameEn,
+                Ar = u.FirstNameAr + " " + u.LastNameAr,
+                u.Gender,
+                Photo = db.UserPhotos.Where(p => p.UserId == u.Id).Select(p => p.Version).FirstOrDefault(),
+                TitleEn = db.JobTitles.Where(j => j.Id == u.JobTitleId).Select(j => j.NameEn).FirstOrDefault(),
+                TitleAr = db.JobTitles.Where(j => j.Id == u.JobTitleId).Select(j => j.NameAr).FirstOrDefault(),
+            })
+            .ToListAsync(ct);
+
+        if (permission is not null)
+        {
+            if (!Permissions.Exists(permission))
+                return [];
+            var allowed = await holders.AmongAsync(permission, [.. rows.Select(r => r.Id)], ct);
+            rows = [.. rows.Where(r => allowed.Contains(r.Id)).Take(take)];
+        }
+        var away = await availability.GetUnavailableAsync(rows.Select(r => r.Id), ct);
+        return [.. rows.Select(r => new PersonOption(new UserReference(r.Id, r.En, r.Ar, Genders.ToApi(r.Gender), r.Photo),
+            r.TitleEn, r.TitleAr, !away.ContainsKey(r.Id)))];
+    }
+}
+
+/// <summary>Work item settings (03-design §12). Admins may lower attachment limits but never raise them past the code ceilings.</summary>
+internal sealed class WorkItemSettingsService(
+    ApplicationDbContext db, ICurrentUser currentUser, WorkItemSettingsStore store, IAuditService audit, TimeProvider time) : IWorkItemSettingsService
+{
+    public async Task<WorkItemSettingsDto> GetAsync(CancellationToken ct = default)
+    {
+        var s = await db.WorkItemSettings.AsNoTracking().FirstOrDefaultAsync(x => x.Id == WorkItemSettings.SingletonId, ct) ?? WorkItemSettings.Default();
+        UserReference? by = null;
+        if (s.UpdatedById is { } id)
+            by = (await People.RefsAsync(db, [id], ct)).GetValueOrDefault(id);
+        return new WorkItemSettingsDto(s.ClosureApproval, s.DefaultDueDays, s.RestrictedViewAuditMinutes, s.AttachmentsEnabled,
+            s.AttachmentMaxFileMb, s.AttachmentMaxFilesPerUpload, s.AttachmentItemQuotaMb, s.AttachmentDisabledKinds,
+            s.AttachmentKeepRemovedDays, s.DeleteAfterArchiveDays, s.UpdatedAtUtc, by);
+    }
+
+    public async Task<Result<WorkItemSettingsDto>> UpdateAsync(UpdateWorkItemSettingsRequest r, CancellationToken ct = default)
+    {
+        var row = await db.WorkItemSettings.FirstOrDefaultAsync(x => x.Id == WorkItemSettings.SingletonId, ct);
+        if (row is null)
+        {
+            row = WorkItemSettings.Default();
+            db.WorkItemSettings.Add(row);
+        }
+        var before = await GetAsync(ct);
+        row.Update(r.ClosureApproval, r.DefaultDueDays, r.RestrictedViewAuditMinutes, r.AttachmentsEnabled, r.AttachmentMaxFileMb,
+            r.AttachmentMaxFilesPerUpload, r.AttachmentItemQuotaMb, r.AttachmentDisabledKinds ?? [], r.AttachmentKeepRemovedDays,
+            r.DeleteAfterArchiveDays, currentUser.UserId, time.GetUtcNow().UtcDateTime);
+        await audit.LogAsync(AuditAction.WorkItemSettingsChanged, AuditOutcome.Success, "WorkItemSettings", "1", "Changed work item settings.",
+            oldValues: before with { UpdatedBy = null, UpdatedAt = null }, newValues: r, ct: ct);
+        store.Invalidate();
+        return await GetAsync(ct);
+    }
+}

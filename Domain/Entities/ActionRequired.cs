@@ -76,6 +76,13 @@ public sealed class PendingAction
 
     public void ChangeDue(DateOnly? due) => DueDate = due;
 
+    /// <summary>The module changed what may be shown (feature 05 W14: a work item became confidential).</summary>
+    public void Retitle(string titleEn, string titleAr)
+    {
+        TitleEn = titleEn;
+        TitleAr = titleAr;
+    }
+
     public void RecordReminder(DateTime nowUtc)
     {
         ReminderCount++;

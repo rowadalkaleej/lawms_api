@@ -15,6 +15,10 @@ public sealed class RateLimitOptions
     public int NotificationReadsPerUserPerMinute { get; init; } = 120; // feature 04, 05-api §8
     public int NotificationWritesPerUserPerMinute { get; init; } = 60;
     public int EmailResendsPerUserPerMinute { get; init; } = 10;
+    public int WorkItemWritesPerUserPerMinute { get; init; } = 30;        // feature 05, 05-api §1 (comments, updates, other writes)
+    public int AttachmentUploadsPerUserPer10Minutes { get; init; } = 30;  // feature 05, 09 F15
+    public int AttachmentDownloadsPerUserPerMinute { get; init; } = 60;   // feature 05, 09 F15
+    public int WorkItemDeletesPerUserPerHour { get; init; } = 10;         // feature 05, 11 §5
 }
 
 public static class RateLimitPolicies
@@ -26,6 +30,10 @@ public static class RateLimitPolicies
     public const string NotificationRead = "notification-read";
     public const string NotificationWrite = "notification-write";
     public const string EmailResend = "email-resend";
+    public const string WorkItemWrite = "work-item-write";
+    public const string AttachmentUpload = "attachment-upload";
+    public const string AttachmentDownload = "attachment-download";
+    public const string WorkItemDelete = "work-item-delete";
 
     /// <summary>Per-IP limits (R19). Per-account limits live in the auth service, which knows the account.</summary>
     public static IServiceCollection AddAuthRateLimits(this IServiceCollection services, IConfiguration configuration)
@@ -65,17 +73,21 @@ public static class RateLimitPolicies
             options.AddPolicy(NotificationRead, http => PerUser(http, "notif-read", limits.NotificationReadsPerUserPerMinute));
             options.AddPolicy(NotificationWrite, http => PerUser(http, "notif-write", limits.NotificationWritesPerUserPerMinute));
             options.AddPolicy(EmailResend, http => PerUser(http, "email-resend", limits.EmailResendsPerUserPerMinute));
+            options.AddPolicy(WorkItemWrite, http => PerUser(http, "wi-write", limits.WorkItemWritesPerUserPerMinute));
+            options.AddPolicy(AttachmentUpload, http => PerUser(http, "att-upload", limits.AttachmentUploadsPerUserPer10Minutes, 10));
+            options.AddPolicy(AttachmentDownload, http => PerUser(http, "att-download", limits.AttachmentDownloadsPerUserPerMinute));
+            options.AddPolicy(WorkItemDelete, http => PerUser(http, "wi-delete", limits.WorkItemDeletesPerUserPerHour, 60));
         });
         return services;
     }
 
-    private static RateLimitPartition<string> PerUser(HttpContext http, string prefix, int permitsPerMinute) =>
+    private static RateLimitPartition<string> PerUser(HttpContext http, string prefix, int permits, int windowMinutes = 1) =>
         RateLimitPartition.GetFixedWindowLimiter(
             prefix + ":" + (http.User.FindFirst("sub")?.Value ?? http.Connection.RemoteIpAddress?.ToString() ?? "unknown"),
             _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = permitsPerMinute,
-                Window = TimeSpan.FromMinutes(1),
+                PermitLimit = permits,
+                Window = TimeSpan.FromMinutes(windowMinutes),
                 QueueLimit = 0,
             });
 

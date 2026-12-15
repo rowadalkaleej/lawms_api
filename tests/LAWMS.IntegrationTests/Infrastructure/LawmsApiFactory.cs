@@ -76,6 +76,7 @@ public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLife
         ("Frontend:ResetPasswordUrl", FrontendOrigin + "/reset-password"),
         ("RateLimits:LoginPerIpPerMinute", "10000"),
         ("RateLimits:RefreshPerIpPerMinute", "10000"),
+        ("RateLimits:WorkItemWritesPerUserPerMinute", "10000"),
         // Tests build their own roles; DefaultRoleSeederTests cover the startup seed.
         ("Database:SeedDefaultRoles", "false"),
         ("Audit:MaintenanceEnabled", "false"),   // tests call the purge / cleanup directly

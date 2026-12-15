@@ -77,6 +77,7 @@ internal sealed class NotificationDispatchProcessor(
     INotificationRealtime realtime,
     OutboxSignal signal,
     IOptions<FrontendOptions> frontend,
+    IEnumerable<INotificationSubjectAccess> subjectAccess,
     TimeProvider time,
     ILogger<NotificationDispatchProcessor> logger)
 {
@@ -183,6 +184,13 @@ internal sealed class NotificationDispatchProcessor(
             .Where(u => idList.Contains(u.Id) && u.IsActive)
             .Select(u => new Recipient(u.Id, u.Email, u.PreferredLanguage, u.FirstNameEn + " " + u.LastNameEn, u.FirstNameAr + " " + u.LastNameAr))
             .ToListAsync(ct);
+        // People who may no longer see the subject (e.g. removed from a restricted work item) get nothing (feature 05 C2).
+        if (payload.Subject is { } subject && users.Count > 0
+            && subjectAccess.FirstOrDefault(a => a.Kind == subject.Kind) is { } guard)
+        {
+            var allowed = await guard.WhoCanSeeAsync(subject.Id, [.. users.Select(u => u.Id)], ct);
+            users = [.. users.Where(u => allowed.Contains(u.Id))];
+        }
         if (users.Count == 0)
         {
             ev.MarkProcessed(0, now);

@@ -135,9 +135,26 @@ public static class DependencyInjection
             services.AddSingleton<IEmailSender, SmtpEmailSender>();
 
         services.AddNotifications(configuration);
+        services.AddWorkItems();
 
         services.AddHostedService<SessionCleanupService>();
         services.AddHostedService<DailyMaintenanceService>();
+        return services;
+    }
+
+    /// <summary>Feature 05: work items (visibility, writes, reads, people picker, settings).</summary>
+    private static IServiceCollection AddWorkItems(this IServiceCollection services)
+    {
+        services.AddScoped<WorkItems.AppCalendar>();
+        services.AddScoped<WorkItems.WorkItemSettingsStore>();
+        services.AddScoped<WorkItems.WorkItemReferenceGenerator>();
+        services.AddScoped<WorkItems.PermissionHolders>();
+        services.AddScoped<IWorkItemAccess, WorkItems.WorkItemAccess>();
+        services.AddScoped<Application.Abstractions.Notifications.INotificationSubjectAccess, WorkItems.WorkItemNotificationSubjectAccess>();
+        services.AddScoped<IWorkItemService, WorkItems.WorkItemService>();
+        services.AddScoped<IWorkItemQueryService, WorkItems.WorkItemQueryService>();
+        services.AddScoped<IPeopleQueryService, WorkItems.PeopleQueryService>();
+        services.AddScoped<IWorkItemSettingsService, WorkItems.WorkItemSettingsService>();
         return services;
     }
 

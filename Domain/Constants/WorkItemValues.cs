@@ -177,3 +177,49 @@ public static class WorkItemLimits
     public const int FileNameMax = 200;
     public const int AttachmentDescriptionMax = 500;
 }
+
+/// <summary>
+/// The attachment allowlist (09 §3), decided by content. Lives in code: the admin can only turn kinds off and lower
+/// limits, never add a kind.
+/// </summary>
+public static class AttachmentKinds
+{
+    public const string Pdf = "pdf";
+    public const string Word = "word";
+    public const string Excel = "excel";
+    public const string PowerPoint = "powerpoint";
+    public const string Markdown = "markdown";
+    public const string Text = "text";
+    public const string Csv = "csv";
+    public const string Image = "image";
+
+    public sealed record Kind(string Key, string NameEn, string NameAr, IReadOnlyList<string> Extensions, bool Previewable);
+
+    public static IReadOnlyList<Kind> All { get; } =
+    [
+        new(Pdf, "PDF", "PDF", [".pdf"], true),
+        new(Word, "Word", "Word", [".docx"], false),
+        new(Excel, "Excel", "Excel", [".xlsx"], false),
+        new(PowerPoint, "PowerPoint", "PowerPoint", [".pptx"], false),
+        new(Markdown, "Markdown", "Markdown", [".md"], true),
+        new(Text, "Text", "نص", [".txt"], true),
+        new(Csv, "CSV", "CSV", [".csv"], true),
+        new(Image, "Images", "صور", [".png", ".jpg", ".jpeg"], true),
+    ];
+
+    public static bool IsValid(string? key) => All.Any(k => k.Key == key);
+
+    public static Kind? ByExtension(string extension) =>
+        All.FirstOrDefault(k => k.Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>Extensions refused even as an inner extension (F7: report.exe.pdf).</summary>
+    public static IReadOnlySet<string> Refused { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ".docm", ".xlsm", ".pptm", ".dotm", ".xltm", ".potm", ".doc", ".xls", ".ppt", ".rtf",
+        ".htm", ".html", ".xhtml", ".svg", ".xml", ".xsl", ".mht", ".mhtml",
+        ".exe", ".dll", ".com", ".scr", ".pif", ".cpl", ".msi", ".msp", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe",
+        ".js", ".jse", ".wsf", ".wsh", ".hta", ".jar", ".sh", ".bash", ".py", ".pl", ".rb", ".php", ".apk", ".app", ".deb", ".rpm",
+        ".zip", ".rar", ".7z", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".cab", ".iso", ".img", ".vhd", ".vhdx", ".dmg",
+        ".lnk", ".url", ".reg", ".inf", ".msg", ".eml", ".chm",
+    };
+}

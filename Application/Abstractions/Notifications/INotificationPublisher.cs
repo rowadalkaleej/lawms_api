@@ -63,3 +63,14 @@ public interface IPendingActionTracker
     Task ChangePriorityAsync(string kind, string subjectId, string priority, CancellationToken ct = default);
     Task ChangeDueAsync(string kind, string subjectId, DateOnly? due, CancellationToken ct = default);
 }
+
+/// <summary>
+/// Removes recipients who may not see the notification's subject (feature 05 C2). One implementation per subject
+/// kind; the dispatcher calls it after removing inactive users. Kinds without an implementation are not filtered.
+/// </summary>
+public interface INotificationSubjectAccess
+{
+    string Kind { get; }
+
+    Task<IReadOnlySet<Guid>> WhoCanSeeAsync(string subjectId, IReadOnlyCollection<Guid> userIds, CancellationToken ct = default);
+}
