@@ -93,6 +93,8 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         ("Audit:MaintenanceEnabled", "false"),   // tests call the purge / cleanup directly
         ("Notifications:DispatcherPollMs", "200"),
         ("Notifications:ReminderIntervalMinutes", "1440"),   // tests run the reminder job directly
+        // All test classes share one app and the send cap is per process: 60/min starved later classes (CI, routing emails).
+        ("Notifications:Email:MaxPerMinute", "100000"),
         ("Storage:PhotosPath", PhotosPath),
         ("Storage:AttachmentsPath", AttachmentsPath),
         ("Storage:AttachmentsMinFreeGb", "0"),
