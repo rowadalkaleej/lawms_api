@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215115501_DeferOwnerUniqueness";
+    public override string LastMigrationId => "20261215184119_AddTasksAndCalendar";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -715,6 +715,179 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_audit_supervisions_not_self", "supervisor_user_id <> employee_user_id");
                     });
+            });
+
+        modelBuilder.Entity("Domain.Entities.CalendarEvent", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("CancelReason")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("cancel_reason");
+
+                b.Property<DateTime?>("CancelledAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("cancelled_at_utc");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<Guid>("CreatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("created_by_id");
+
+                b.Property<short?>("DayValue")
+                    .HasColumnType("smallint")
+                    .HasColumnName("day_value");
+
+                b.Property<TimeOnly?>("EndTime")
+                    .HasColumnType("time without time zone")
+                    .HasColumnName("end_time");
+
+                b.Property<DateOnly>("EventDate")
+                    .HasColumnType("date")
+                    .HasColumnName("event_date");
+
+                b.Property<string>("Frequency")
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("frequency");
+
+                b.Property<string>("LocationNote")
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)")
+                    .HasColumnName("location_note");
+
+                b.Property<DateOnly?>("RepeatUntil")
+                    .HasColumnType("date")
+                    .HasColumnName("repeat_until");
+
+                b.Property<string>("SourceNote")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("source_note");
+
+                b.Property<TimeOnly?>("StartTime")
+                    .HasColumnType("time without time zone")
+                    .HasColumnName("start_time");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("status");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("title");
+
+                b.Property<string>("Type")
+                    .IsRequired()
+                    .HasMaxLength(12)
+                    .HasColumnType("character varying(12)")
+                    .HasColumnName("type");
+
+                b.Property<DateTime?>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<string>("Verification")
+                    .HasMaxLength(15)
+                    .HasColumnType("character varying(15)")
+                    .HasColumnName("verification");
+
+                b.Property<string>("VerificationNote")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("verification_note");
+
+                b.Property<DateTime?>("VerifiedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("verified_at_utc");
+
+                b.Property<Guid?>("VerifierId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("verifier_id");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.Property<Guid?>("WorkItemId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("work_item_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_calendar_events");
+
+                b.HasIndex("CreatedById")
+                    .HasDatabaseName("ix_calendar_events_creator");
+
+                b.HasIndex("EventDate")
+                    .HasDatabaseName("ix_calendar_events_date")
+                    .HasFilter("frequency IS NULL");
+
+                b.HasIndex("VerifierId")
+                    .HasDatabaseName("ix_calendar_events_verifier")
+                    .HasFilter("verifier_id IS NOT NULL");
+
+                b.HasIndex("WorkItemId")
+                    .HasDatabaseName("ix_calendar_events_item")
+                    .HasFilter("work_item_id IS NOT NULL");
+
+                b.HasIndex("EventDate", "RepeatUntil")
+                    .HasDatabaseName("ix_calendar_events_recurring")
+                    .HasFilter("frequency IS NOT NULL");
+
+                b.ToTable("calendar_events", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_calendar_events_cancel", "(status = 'cancelled') = (cancelled_at_utc IS NOT NULL)");
+
+                        t.HasCheckConstraint("ck_calendar_events_legal", "((type = 'legal_date') = (verification IS NOT NULL)) AND (type <> 'legal_date' OR (source_note IS NOT NULL AND verifier_id IS NOT NULL))");
+
+                        t.HasCheckConstraint("ck_calendar_events_repeat", "(frequency IS NULL AND day_value IS NULL AND repeat_until IS NULL) OR (frequency = 'weekly' AND day_value BETWEEN 0 AND 6) OR (frequency = 'monthly' AND day_value BETWEEN 1 AND 31)");
+
+                        t.HasCheckConstraint("ck_calendar_events_status", "status IN ('scheduled','cancelled')");
+
+                        t.HasCheckConstraint("ck_calendar_events_time", "(start_time IS NULL AND end_time IS NULL) OR (start_time IS NOT NULL AND (end_time IS NULL OR end_time > start_time))");
+
+                        t.HasCheckConstraint("ck_calendar_events_type", "type IN ('meeting','follow_up','legal_date')");
+
+                        t.HasCheckConstraint("ck_calendar_events_verification", "verification IN ('not_verified','verified')");
+
+                        t.HasCheckConstraint("ck_calendar_events_verifier", "verifier_id IS DISTINCT FROM created_by_id");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.CalendarEventPerson", b =>
+            {
+                b.Property<Guid>("EventId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("event_id");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
+                b.Property<DateTime>("AddedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("added_at_utc");
+
+                b.HasKey("EventId", "UserId")
+                    .HasName("pk_calendar_event_people");
+
+                b.HasIndex("UserId", "EventId")
+                    .HasDatabaseName("ix_calendar_event_people_user");
+
+                b.ToTable("calendar_event_people", "lawms");
             });
 
         modelBuilder.Entity("Domain.Entities.DeletedRecord", b =>
@@ -1576,6 +1749,555 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("refresh_tokens", "lawms", t =>
                     {
                         t.HasCheckConstraint("ck_refresh_tokens_expiry_after_issue", "expires_at_utc > issued_at_utc");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskActivity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("ActorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("actor_id");
+
+                b.Property<string>("Data")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("data");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("kind");
+
+                b.Property<DateTime>("OccurredAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("occurred_at_utc");
+
+                b.Property<Guid>("TaskId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("task_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_task_activities");
+
+                b.HasIndex("ActorId")
+                    .HasDatabaseName("ix_task_activities_actor");
+
+                b.HasIndex("TaskId", "OccurredAtUtc", "Id")
+                    .IsDescending(false, true, true)
+                    .HasDatabaseName("ix_task_activities_task");
+
+                b.ToTable("task_activities", "lawms");
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskAttachment", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("ContentType")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("content_type");
+
+                b.Property<string>("Description")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("description");
+
+                b.Property<string>("Extension")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("extension");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("kind");
+
+                b.Property<string>("OriginalName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("original_name");
+
+                b.Property<DateTime?>("PurgedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("purged_at_utc");
+
+                b.Property<string>("RemovalReason")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("removal_reason");
+
+                b.Property<DateTime?>("RemovedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("removed_at_utc");
+
+                b.Property<Guid?>("RemovedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("removed_by_id");
+
+                b.Property<string>("ScanEngine")
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("scan_engine");
+
+                b.Property<string>("ScanStatus")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("scan_status");
+
+                b.Property<DateTime?>("ScannedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("scanned_at_utc");
+
+                b.Property<string>("Sha256")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character(64)")
+                    .HasColumnName("sha256")
+                    .IsFixedLength();
+
+                b.Property<long>("SizeBytes")
+                    .HasColumnType("bigint")
+                    .HasColumnName("size_bytes");
+
+                b.Property<string>("StorageKey")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("storage_key");
+
+                b.Property<Guid>("TaskId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("task_id");
+
+                b.Property<DateTime>("UploadedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("uploaded_at_utc");
+
+                b.Property<Guid>("UploadedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("uploaded_by_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_task_attachments");
+
+                b.HasIndex("RemovedAtUtc")
+                    .HasDatabaseName("ix_task_attachments_purge")
+                    .HasFilter("removed_at_utc IS NOT NULL AND purged_at_utc IS NULL");
+
+                b.HasIndex("RemovedById")
+                    .HasDatabaseName("ix_task_attachments_removed_by");
+
+                b.HasIndex("StorageKey")
+                    .IsUnique()
+                    .HasDatabaseName("ux_task_attachments_storage");
+
+                b.HasIndex("UploadedAtUtc")
+                    .HasDatabaseName("ix_task_attachments_pending_scan")
+                    .HasFilter("scan_status = 'pending'");
+
+                b.HasIndex("UploadedById")
+                    .HasDatabaseName("ix_task_attachments_uploaded_by");
+
+                b.HasIndex("TaskId", "Sha256")
+                    .IsUnique()
+                    .HasDatabaseName("ux_task_attachments_active_hash")
+                    .HasFilter("removed_at_utc IS NULL");
+
+                b.HasIndex("TaskId", "UploadedAtUtc")
+                    .IsDescending(false, true)
+                    .HasDatabaseName("ix_task_attachments_task");
+
+                b.ToTable("task_attachments", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_task_attachments_kind", "kind IN ('pdf','word','excel','powerpoint','markdown','text','csv','image')");
+
+                        t.HasCheckConstraint("ck_task_attachments_removed", "(removed_at_utc IS NULL) = (removed_by_id IS NULL)");
+
+                        t.HasCheckConstraint("ck_task_attachments_scan", "scan_status IN ('clean','pending','skipped')");
+
+                        t.HasCheckConstraint("ck_task_attachments_size", "size_bytes > 0");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskChecklistItem", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTime?>("DoneAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("done_at_utc");
+
+                b.Property<Guid?>("DoneById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("done_by_id");
+
+                b.Property<bool>("IsDone")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_done");
+
+                b.Property<short>("Position")
+                    .HasColumnType("smallint")
+                    .HasColumnName("position");
+
+                b.Property<Guid>("TaskId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("task_id");
+
+                b.Property<string>("Text")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("text");
+
+                b.HasKey("Id")
+                    .HasName("pk_task_checklist_items");
+
+                b.HasIndex("DoneById")
+                    .HasDatabaseName("ix_task_checklist_done_by")
+                    .HasFilter("done_by_id IS NOT NULL");
+
+                b.HasIndex("TaskId", "Position")
+                    .HasDatabaseName("ix_task_checklist_task");
+
+                b.ToTable("task_checklist_items", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_task_checklist_done", "is_done = (done_at_utc IS NOT NULL)");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskComment", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("AuthorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("author_id");
+
+                b.Property<string>("Body")
+                    .HasMaxLength(4000)
+                    .HasColumnType("character varying(4000)")
+                    .HasColumnName("body");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<DateTime?>("DeletedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("deleted_at_utc");
+
+                b.Property<DateTime?>("EditedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("edited_at_utc");
+
+                b.PrimitiveCollection<Guid[]>("MentionedUserIds")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid[]")
+                    .HasColumnName("mentioned_user_ids")
+                    .HasDefaultValueSql("'{}'::uuid[]");
+
+                b.Property<Guid>("TaskId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("task_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_task_comments");
+
+                b.HasIndex("AuthorId")
+                    .HasDatabaseName("ix_task_comments_author");
+
+                b.HasIndex("TaskId", "CreatedAtUtc", "Id")
+                    .HasDatabaseName("ix_task_comments_task");
+
+                b.ToTable("task_comments", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_task_comments_body", "(deleted_at_utc IS NULL) = (body IS NOT NULL)");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskDeadlineNotice", b =>
+            {
+                b.Property<Guid>("TaskId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("task_id");
+
+                b.Property<string>("Step")
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("step");
+
+                b.Property<DateOnly>("DueDate")
+                    .HasColumnType("date")
+                    .HasColumnName("due_date");
+
+                b.Property<DateTime>("SentAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("sent_at_utc");
+
+                b.HasKey("TaskId", "Step", "DueDate")
+                    .HasName("pk_task_deadline_notices");
+
+                b.ToTable("task_deadline_notices", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_task_deadline_notices_step", "step IN ('due_soon','overdue')");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskParticipant", b =>
+            {
+                b.Property<Guid>("TaskId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("task_id");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
+                b.Property<DateTime>("AddedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("added_at_utc");
+
+                b.Property<Guid>("AddedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("added_by_id");
+
+                b.HasKey("TaskId", "UserId")
+                    .HasName("pk_task_participants");
+
+                b.HasIndex("AddedById")
+                    .HasDatabaseName("ix_task_participants_added_by");
+
+                b.HasIndex("UserId", "TaskId")
+                    .HasDatabaseName("ix_task_participants_user");
+
+                b.ToTable("task_participants", "lawms");
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskReviewer", b =>
+            {
+                b.Property<Guid>("TaskId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("task_id");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
+                b.Property<DateTime>("AddedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("added_at_utc");
+
+                b.Property<string>("Source")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)")
+                    .HasColumnName("source");
+
+                b.HasKey("TaskId", "UserId")
+                    .HasName("pk_task_reviewers");
+
+                b.HasIndex("UserId", "TaskId")
+                    .HasDatabaseName("ix_task_reviewers_user");
+
+                b.ToTable("task_reviewers", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_task_reviewers_source", "source IN ('item_supervisor','chosen')");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskSeries", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<bool>("Active")
+                    .HasColumnType("boolean")
+                    .HasColumnName("active");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<Guid>("CreatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("created_by_id");
+
+                b.Property<short>("DayValue")
+                    .HasColumnType("smallint")
+                    .HasColumnName("day_value");
+
+                b.Property<DateOnly?>("EndsOn")
+                    .HasColumnType("date")
+                    .HasColumnName("ends_on");
+
+                b.Property<string>("Frequency")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("frequency");
+
+                b.Property<DateOnly>("NextDueDate")
+                    .HasColumnType("date")
+                    .HasColumnName("next_due_date");
+
+                b.Property<string>("StoppedReason")
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("stopped_reason");
+
+                b.Property<string>("Template")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("template");
+
+                b.Property<DateTime?>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<Guid?>("WorkItemId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("work_item_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_task_series");
+
+                b.HasIndex("CreatedById")
+                    .HasDatabaseName("ix_task_series_created_by");
+
+                b.HasIndex("NextDueDate")
+                    .HasDatabaseName("ix_task_series_next")
+                    .HasFilter("active");
+
+                b.HasIndex("WorkItemId")
+                    .HasDatabaseName("ix_task_series_item")
+                    .HasFilter("work_item_id IS NOT NULL");
+
+                b.ToTable("task_series", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_task_series_day", "(frequency = 'weekly' AND day_value BETWEEN 0 AND 6) OR (frequency = 'monthly' AND day_value BETWEEN 1 AND 31)");
+
+                        t.HasCheckConstraint("ck_task_series_frequency", "frequency IN ('weekly','monthly')");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskSettings", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("integer")
+                    .HasColumnName("id");
+
+                b.Property<short>("BoardDoneDays")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)14)
+                    .HasColumnName("board_done_days");
+
+                b.Property<bool>("DefaultRequiresReview")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("default_requires_review");
+
+                b.Property<short>("DueSoonWorkingDays")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)2)
+                    .HasColumnName("due_soon_working_days");
+
+                b.Property<short>("RecurrenceLeadDays")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)7)
+                    .HasColumnName("recurrence_lead_days");
+
+                b.Property<DateTime?>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<Guid?>("UpdatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("updated_by_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_task_settings");
+
+                b.HasIndex("UpdatedById")
+                    .HasDatabaseName("ix_task_settings_updated_by");
+
+                b.ToTable("task_settings", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_task_settings_board_done", "board_done_days BETWEEN 1 AND 90");
+
+                        t.HasCheckConstraint("ck_task_settings_due_soon", "due_soon_working_days BETWEEN 0 AND 10");
+
+                        t.HasCheckConstraint("ck_task_settings_lead", "recurrence_lead_days BETWEEN 1 AND 60");
+
+                        t.HasCheckConstraint("ck_task_settings_singleton", "id = 1");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskUpdate", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("AuthorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("author_id");
+
+                b.Property<string>("Body")
+                    .IsRequired()
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)")
+                    .HasColumnName("body");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("kind");
+
+                b.Property<Guid>("TaskId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("task_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_task_updates");
+
+                b.HasIndex("AuthorId")
+                    .HasDatabaseName("ix_task_updates_author");
+
+                b.HasIndex("TaskId", "CreatedAtUtc", "Id")
+                    .IsDescending(false, true, true)
+                    .HasDatabaseName("ix_task_updates_task");
+
+                b.ToTable("task_updates", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_task_updates_kind", "kind IN ('update','obstacle','delay')");
                     });
             });
 
@@ -2621,6 +3343,252 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Domain.Entities.WorkTask", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<decimal?>("ActualHours")
+                    .HasPrecision(5, 1)
+                    .HasColumnType("numeric(5,1)")
+                    .HasColumnName("actual_hours");
+
+                b.Property<string>("ArchiveReason")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("archive_reason");
+
+                b.Property<DateTime?>("ArchivedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("archived_at_utc");
+
+                b.Property<Guid?>("ArchivedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("archived_by_id");
+
+                b.Property<Guid?>("AssignedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("assigned_by_id");
+
+                b.Property<Guid?>("AssigneeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("assignee_id");
+
+                b.Property<DateTime?>("CompletedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("completed_at_utc");
+
+                b.Property<string>("Complexity")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("complexity");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<Guid>("CreatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("created_by_id");
+
+                b.Property<string>("Description")
+                    .HasColumnType("text")
+                    .HasColumnName("description");
+
+                b.Property<DateOnly?>("DueDate")
+                    .HasColumnType("date")
+                    .HasColumnName("due_date");
+
+                b.Property<decimal?>("EstimatedHours")
+                    .HasPrecision(5, 1)
+                    .HasColumnType("numeric(5,1)")
+                    .HasColumnName("estimated_hours");
+
+                b.Property<DateOnly?>("OriginalDueDate")
+                    .HasColumnType("date")
+                    .HasColumnName("original_due_date");
+
+                b.Property<Guid?>("ParentId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("parent_id");
+
+                b.Property<string>("Priority")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("priority");
+
+                b.Property<string>("Reference")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("reference");
+
+                b.Property<int>("ReferenceNumber")
+                    .HasColumnType("integer")
+                    .HasColumnName("reference_number");
+
+                b.Property<int>("ReferenceYear")
+                    .HasColumnType("integer")
+                    .HasColumnName("reference_year");
+
+                b.Property<DateTime?>("ReleaseAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("release_at_utc");
+
+                b.Property<DateTime?>("ReleasedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("released_at_utc");
+
+                b.Property<bool>("RequiresReview")
+                    .HasColumnType("boolean")
+                    .HasColumnName("requires_review");
+
+                b.Property<Guid?>("ReviewedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("reviewed_by_id");
+
+                b.Property<Guid?>("ReviewerId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("reviewer_id");
+
+                b.Property<short>("ReworkCount")
+                    .HasColumnType("smallint")
+                    .HasColumnName("rework_count");
+
+                b.Property<Guid?>("SeriesId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("series_id");
+
+                b.Property<DateOnly>("StartDate")
+                    .HasColumnType("date")
+                    .HasColumnName("start_date");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(15)
+                    .HasColumnType("character varying(15)")
+                    .HasColumnName("status");
+
+                b.Property<string>("StatusReason")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("status_reason");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("title");
+
+                b.Property<Guid>("TypeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("type_id");
+
+                b.Property<DateTime?>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.Property<Guid?>("WorkItemId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("work_item_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_tasks");
+
+                b.HasIndex("ArchivedById")
+                    .HasDatabaseName("ix_tasks_archived_by")
+                    .HasFilter("archived_by_id IS NOT NULL");
+
+                b.HasIndex("AssignedById")
+                    .HasDatabaseName("ix_tasks_assigned_by");
+
+                b.HasIndex("CompletedAtUtc")
+                    .IsDescending()
+                    .HasDatabaseName("ix_tasks_done_recent")
+                    .HasFilter("status = 'done'");
+
+                b.HasIndex("DueDate")
+                    .HasDatabaseName("ix_tasks_open_due")
+                    .HasFilter("due_date IS NOT NULL AND status IN ('todo','in_progress','in_review','on_hold')");
+
+                b.HasIndex("ParentId")
+                    .HasDatabaseName("ix_tasks_parent")
+                    .HasFilter("parent_id IS NOT NULL");
+
+                b.HasIndex("Reference")
+                    .IsUnique()
+                    .HasDatabaseName("ux_tasks_reference");
+
+                b.HasIndex("ReleaseAtUtc")
+                    .HasDatabaseName("ix_tasks_release")
+                    .HasFilter("status = 'scheduled'");
+
+                b.HasIndex("ReviewedById")
+                    .HasDatabaseName("ix_tasks_reviewed_by")
+                    .HasFilter("reviewed_by_id IS NOT NULL");
+
+                b.HasIndex("ReviewerId")
+                    .HasDatabaseName("ix_tasks_reviewer")
+                    .HasFilter("reviewer_id IS NOT NULL");
+
+                b.HasIndex("SeriesId")
+                    .HasDatabaseName("ix_tasks_series")
+                    .HasFilter("series_id IS NOT NULL");
+
+                b.HasIndex("TypeId")
+                    .HasDatabaseName("ix_tasks_type");
+
+                b.HasIndex("CreatedById", "CreatedAtUtc")
+                    .IsDescending(false, true)
+                    .HasDatabaseName("ix_tasks_creator");
+
+                b.HasIndex("ReferenceYear", "ReferenceNumber")
+                    .IsUnique()
+                    .HasDatabaseName("ux_tasks_year_number");
+
+                b.HasIndex("WorkItemId", "Status")
+                    .HasDatabaseName("ix_tasks_item_status");
+
+                b.HasIndex("AssigneeId", "Status", "DueDate")
+                    .HasDatabaseName("ix_tasks_assignee_status_due");
+
+                b.ToTable("tasks", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_tasks_actual", "actual_hours BETWEEN 0 AND 999.5");
+
+                        t.HasCheckConstraint("ck_tasks_archived", "archived_at_utc IS NULL OR (work_item_id IS NULL AND status IN ('done','cancelled'))");
+
+                        t.HasCheckConstraint("ck_tasks_archived_by", "(archived_at_utc IS NULL) = (archived_by_id IS NULL)");
+
+                        t.HasCheckConstraint("ck_tasks_complexity", "complexity IN ('simple','moderate','complex')");
+
+                        t.HasCheckConstraint("ck_tasks_dates", "due_date IS NULL OR due_date >= start_date");
+
+                        t.HasCheckConstraint("ck_tasks_description", "char_length(description) <= 8000");
+
+                        t.HasCheckConstraint("ck_tasks_done", "(status = 'done') = (completed_at_utc IS NOT NULL)");
+
+                        t.HasCheckConstraint("ck_tasks_estimated", "estimated_hours BETWEEN 0 AND 999.5");
+
+                        t.HasCheckConstraint("ck_tasks_priority", "priority IN ('low','medium','high','urgent')");
+
+                        t.HasCheckConstraint("ck_tasks_reviewer", "reviewer_id IS NULL OR reviewer_id IS DISTINCT FROM assignee_id");
+
+                        t.HasCheckConstraint("ck_tasks_scheduled", "status <> 'scheduled' OR (release_at_utc IS NOT NULL AND released_at_utc IS NULL)");
+
+                        t.HasCheckConstraint("ck_tasks_status", "status IN ('scheduled','todo','in_progress','in_review','done','on_hold','cancelled')");
+                    });
+            });
+
         modelBuilder.Entity("Domain.Entities.WorkingTimeSettings", b =>
             {
                 b.Property<short>("Id")
@@ -2870,6 +3838,45 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("fk_audit_supervisions_supervisor");
             });
 
+        modelBuilder.Entity("Domain.Entities.CalendarEvent", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("CreatedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_calendar_events_created_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("VerifierId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_calendar_events_verifier");
+
+                b.HasOne("Domain.Entities.WorkItem", null)
+                    .WithMany()
+                    .HasForeignKey("WorkItemId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .HasConstraintName("fk_calendar_events_work_items");
+            });
+
+        modelBuilder.Entity("Domain.Entities.CalendarEventPerson", b =>
+            {
+                b.HasOne("Domain.Entities.CalendarEvent", null)
+                    .WithMany("People")
+                    .HasForeignKey("EventId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_calendar_event_people_events");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_calendar_event_people_users");
+            });
+
         modelBuilder.Entity("Domain.Entities.DeletedRecord", b =>
             {
                 b.HasOne("Domain.Entities.ApplicationUser", null)
@@ -3012,6 +4019,171 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired()
                     .HasConstraintName("fk_refresh_tokens_user_sessions");
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskActivity", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("ActorId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_task_activities_actor");
+
+                b.HasOne("Domain.Entities.WorkTask", null)
+                    .WithMany()
+                    .HasForeignKey("TaskId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_task_activities_tasks");
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskAttachment", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("RemovedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_task_attachments_removed_by");
+
+                b.HasOne("Domain.Entities.WorkTask", null)
+                    .WithMany()
+                    .HasForeignKey("TaskId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_task_attachments_tasks");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UploadedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_task_attachments_uploaded_by");
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskChecklistItem", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("DoneById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_task_checklist_items_done_by");
+
+                b.HasOne("Domain.Entities.WorkTask", null)
+                    .WithMany("Checklist")
+                    .HasForeignKey("TaskId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_task_checklist_items_tasks");
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskComment", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("AuthorId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_task_comments_author");
+
+                b.HasOne("Domain.Entities.WorkTask", null)
+                    .WithMany()
+                    .HasForeignKey("TaskId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_task_comments_tasks");
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskDeadlineNotice", b =>
+            {
+                b.HasOne("Domain.Entities.WorkTask", null)
+                    .WithMany()
+                    .HasForeignKey("TaskId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_task_deadline_notices_tasks");
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskParticipant", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("AddedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_task_participants_added_by");
+
+                b.HasOne("Domain.Entities.WorkTask", null)
+                    .WithMany("Participants")
+                    .HasForeignKey("TaskId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_task_participants_tasks");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_task_participants_users");
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskReviewer", b =>
+            {
+                b.HasOne("Domain.Entities.WorkTask", null)
+                    .WithMany("Reviewers")
+                    .HasForeignKey("TaskId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_task_reviewers_tasks");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_task_reviewers_users");
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskSeries", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("CreatedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_task_series_created_by");
+
+                b.HasOne("Domain.Entities.WorkItem", null)
+                    .WithMany()
+                    .HasForeignKey("WorkItemId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .HasConstraintName("fk_task_series_work_items");
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskSettings", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UpdatedById")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_task_settings_updated_by");
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskUpdate", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("AuthorId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_task_updates_author");
+
+                b.HasOne("Domain.Entities.WorkTask", null)
+                    .WithMany()
+                    .HasForeignKey("TaskId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_task_updates_tasks");
             });
 
         modelBuilder.Entity("Domain.Entities.UserAvailability", b =>
@@ -3305,6 +4477,71 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("fk_work_item_update_requests_work_items");
             });
 
+        modelBuilder.Entity("Domain.Entities.WorkTask", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("ArchivedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_tasks_archived_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("AssignedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_tasks_assigned_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("AssigneeId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_tasks_assignee");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("CreatedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_tasks_created_by");
+
+                b.HasOne("Domain.Entities.WorkTask", null)
+                    .WithMany()
+                    .HasForeignKey("ParentId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .HasConstraintName("fk_tasks_parent");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("ReviewedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_tasks_reviewed_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("ReviewerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_tasks_reviewer");
+
+                b.HasOne("Domain.Entities.TaskSeries", null)
+                    .WithMany()
+                    .HasForeignKey("SeriesId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_tasks_series");
+
+                b.HasOne("Domain.Entities.LookupItem", null)
+                    .WithMany()
+                    .HasForeignKey("TypeId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_tasks_type");
+
+                b.HasOne("Domain.Entities.WorkItem", null)
+                    .WithMany()
+                    .HasForeignKey("WorkItemId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .HasConstraintName("fk_tasks_work_items");
+            });
+
         modelBuilder.Entity("Domain.Entities.WorkingTimeSettings", b =>
             {
                 b.HasOne("Domain.Entities.ApplicationUser", null)
@@ -3362,9 +4599,23 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("fk_user_tokens_users");
             });
 
+        modelBuilder.Entity("Domain.Entities.CalendarEvent", b =>
+            {
+                b.Navigation("People");
+            });
+
         modelBuilder.Entity("Domain.Entities.WorkItem", b =>
             {
                 b.Navigation("People");
+            });
+
+        modelBuilder.Entity("Domain.Entities.WorkTask", b =>
+            {
+                b.Navigation("Checklist");
+
+                b.Navigation("Participants");
+
+                b.Navigation("Reviewers");
             });
 #pragma warning restore 612, 618
     }
