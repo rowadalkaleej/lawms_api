@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215095500_AddWorkItems";
+    public override string LastMigrationId => "20261215115501_DeferOwnerUniqueness";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2394,11 +2394,6 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("AddedById")
                     .HasDatabaseName("ix_work_item_people_added_by");
-
-                b.HasIndex("WorkItemId")
-                    .IsUnique()
-                    .HasDatabaseName("ux_work_item_people_owner")
-                    .HasFilter("role = 'owner'");
 
                 b.HasIndex("UserId", "WorkItemId")
                     .HasDatabaseName("ix_work_item_people_user");

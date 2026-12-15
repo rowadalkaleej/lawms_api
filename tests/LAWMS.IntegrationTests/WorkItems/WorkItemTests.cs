@@ -288,6 +288,29 @@ public sealed class WorkItemTests(LawmsApiFactory factory)
     }
 
     [Fact]
+    public async Task Transfer_to_a_member_swaps_the_two_roles_in_one_save()
+    {
+        var leader = await PersonAsync(Leader);
+        var first = await PersonAsync(Employee);
+        var second = await PersonAsync(Employee);
+        var item = await CreateAsync(leader, first.Id, members: [second.Id]);
+
+        // The member becomes owner and the owner becomes member: the one-owner rule is checked at commit (deferred).
+        var v = (await DetailAsync(item.Reference, leader)).Version;
+        v = (await OkAsync<VersionResponse>(HttpMethod.Post, $"/api/work-items/{item.Id}/transfer", leader, new TransferWorkItemRequest(second.Id, "Workload", v))).Version;
+        var d = await DetailAsync(item.Reference, leader);
+        d.Owner.Id.Should().Be(second.Id);
+        d.People.Where(p => p.Role == WorkItemRoles.Owner).Should().ContainSingle();
+        d.People.Should().Contain(p => p.User.Id == first.Id && p.Role == WorkItemRoles.Member);
+
+        // And back again.
+        await OkAsync<VersionResponse>(HttpMethod.Post, $"/api/work-items/{item.Id}/transfer", leader, new TransferWorkItemRequest(first.Id, "Back", v));
+        d = await DetailAsync(item.Reference, leader);
+        d.Owner.Id.Should().Be(first.Id);
+        d.People.Where(p => p.Role == WorkItemRoles.Owner).Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task Removed_people_lose_access_and_stop_getting_notifications()
     {
         var owner = await PersonAsync(Employee);
@@ -479,9 +502,15 @@ public sealed class WorkItemTests(LawmsApiFactory factory)
                 "two_stage", 0, 10, true, 500, 10, 500, ["exe"], 30, 30));
             bad.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
+            // A missing row is created on save, and zero / false are kept (not swapped for the column defaults).
+            await _data.ExecuteAsync(db => db.Database.ExecuteSqlAsync($"DELETE FROM lawms.work_item_settings"));
             var saved = await OkAsync<WorkItemSettingsDto>(HttpMethod.Put, "/api/admin/work-item-settings", admin, new UpdateWorkItemSettingsRequest(
-                ClosureApprovalModes.None, 14, 10, true, 25, 10, 500, [AttachmentKinds.Image], 30, 30));
+                ClosureApprovalModes.None, 14, 0, false, 25, 10, 500, [AttachmentKinds.Image], 30, 0));
             saved.UpdatedBy!.Id.Should().Be(admin.Id);
+            // Zero and false are real values, not "use the column default".
+            saved.RestrictedViewAuditMinutes.Should().Be(0);
+            saved.AttachmentsEnabled.Should().BeFalse();
+            saved.DeleteAfterArchiveDays.Should().Be(0);
             saved.AttachmentDisabledKinds.Should().BeEquivalentTo([AttachmentKinds.Image]);
 
             var meta = await OkAsync<WorkItemMeta>(HttpMethod.Get, "/api/work-items/meta", user);

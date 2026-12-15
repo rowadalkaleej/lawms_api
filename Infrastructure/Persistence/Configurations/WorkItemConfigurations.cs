@@ -92,7 +92,8 @@ internal sealed class WorkItemPersonConfiguration : IEntityTypeConfiguration<Wor
             .HasConstraintName("fk_work_item_people_users").OnDelete(DeleteBehavior.Restrict);
         b.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.AddedById)
             .HasConstraintName("fk_work_item_people_added_by").OnDelete(DeleteBehavior.Restrict);
-        b.HasIndex(x => x.WorkItemId).IsUnique().HasFilter("role = 'owner'").HasDatabaseName("ux_work_item_people_owner");
+        // One owner per item: a DEFERRABLE exclusion constraint (migration DeferOwnerUniqueness), checked at commit, so a transfer
+        // to someone already on the item can promote them and demote the old owner in one save, in any statement order.
         b.HasIndex(x => new { x.UserId, x.WorkItemId }).HasDatabaseName("ix_work_item_people_user");
         b.HasIndex(x => new { x.WorkItemId, x.Role }).HasDatabaseName("ix_work_item_people_item_role");
         b.HasIndex(x => x.AddedById).HasDatabaseName("ix_work_item_people_added_by");
@@ -251,16 +252,18 @@ internal sealed class WorkItemSettingsConfiguration : IEntityTypeConfiguration<W
         });
         b.HasKey(x => x.Id).HasName("pk_work_item_settings");
         b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
-        b.Property(x => x.ClosureApproval).HasColumnName("closure_approval").HasMaxLength(10).HasDefaultValue(ClosureApprovalModes.OneStage);
-        b.Property(x => x.DefaultDueDays).HasColumnName("default_due_days").HasDefaultValue(30);
-        b.Property(x => x.RestrictedViewAuditMinutes).HasColumnName("restricted_view_audit_minutes").HasDefaultValue(10);
-        b.Property(x => x.AttachmentsEnabled).HasColumnName("attachments_enabled").HasDefaultValue(true);
-        b.Property(x => x.AttachmentMaxFileMb).HasColumnName("attachment_max_file_mb").HasDefaultValue(25);
-        b.Property(x => x.AttachmentMaxFilesPerUpload).HasColumnName("attachment_max_files_per_upload").HasDefaultValue(10);
-        b.Property(x => x.AttachmentItemQuotaMb).HasColumnName("attachment_item_quota_mb").HasDefaultValue(500);
+        // Sentinel = the column default: when the row is first inserted, EF sends 0 / false / "none" instead of treating them
+        // as "not set" and letting PostgreSQL put the default in (a missing row saved with "delete after 0 days" became 30).
+        b.Property(x => x.ClosureApproval).HasColumnName("closure_approval").HasMaxLength(10).HasDefaultValue(ClosureApprovalModes.OneStage).HasSentinel(ClosureApprovalModes.OneStage);
+        b.Property(x => x.DefaultDueDays).HasColumnName("default_due_days").HasDefaultValue(30).HasSentinel(30);
+        b.Property(x => x.RestrictedViewAuditMinutes).HasColumnName("restricted_view_audit_minutes").HasDefaultValue(10).HasSentinel(10);
+        b.Property(x => x.AttachmentsEnabled).HasColumnName("attachments_enabled").HasDefaultValue(true).HasSentinel(true);
+        b.Property(x => x.AttachmentMaxFileMb).HasColumnName("attachment_max_file_mb").HasDefaultValue(25).HasSentinel(25);
+        b.Property(x => x.AttachmentMaxFilesPerUpload).HasColumnName("attachment_max_files_per_upload").HasDefaultValue(10).HasSentinel(10);
+        b.Property(x => x.AttachmentItemQuotaMb).HasColumnName("attachment_item_quota_mb").HasDefaultValue(500).HasSentinel(500);
         b.PrimitiveCollection(x => x.AttachmentDisabledKinds).HasColumnName("attachment_disabled_kinds").HasDefaultValueSql("'{}'::text[]");
-        b.Property(x => x.AttachmentKeepRemovedDays).HasColumnName("attachment_keep_removed_days").HasDefaultValue(30);
-        b.Property(x => x.DeleteAfterArchiveDays).HasColumnName("delete_after_archive_days").HasDefaultValue(30);
+        b.Property(x => x.AttachmentKeepRemovedDays).HasColumnName("attachment_keep_removed_days").HasDefaultValue(30).HasSentinel(30);
+        b.Property(x => x.DeleteAfterArchiveDays).HasColumnName("delete_after_archive_days").HasDefaultValue(30).HasSentinel(30);
         b.Property(x => x.UpdatedAtUtc).HasColumnName("updated_at_utc");
         b.Property(x => x.UpdatedById).HasColumnName("updated_by_id");
         b.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UpdatedById)
