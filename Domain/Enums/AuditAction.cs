@@ -59,6 +59,28 @@ public enum AuditAction
     NotificationSettingsChanged,
     EmailDeliveryResent,
 
+    // Feature 05: work items
+    WorkItemCreated,
+    WorkItemUpdated,
+    WorkItemStatusChanged,
+    WorkItemClosureRequested,
+    WorkItemClosureDecided,
+    WorkItemOwnershipTransferred,
+    WorkItemPeopleChanged,
+    WorkItemConfidentialityChanged,
+    WorkItemRestrictedViewed,
+    WorkItemSettingsChanged,
+    WorkItemAttachmentAdded,
+    WorkItemAttachmentRemoved,
+    WorkItemAttachmentRestored,
+    WorkItemAttachmentDownloaded,
+    AttachmentRejectedInfected,
+    AttachmentIntegrityFailed,
+    WorkItemArchived,
+    WorkItemUnarchived,
+    WorkItemDeleted,
+    WorkItemDeleteRejected,
+
     // Feature 01 revision 09: refresh grace window
     TokenRefreshedGrace,
 }

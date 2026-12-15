@@ -104,6 +104,7 @@ public static class DependencyInjection
         services.AddScoped<LegacyPhotoMover>();
         services.AddScoped<PhotoFileCleanup>();
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IPasswordConfirmation, Authentication.PasswordConfirmation>();
         services.AddSingleton<IAttemptThrottle, AttemptThrottle>();
         services.AddScoped<AdminSupport>();
         services.AddScoped<UserRoleStore>();
@@ -135,9 +136,52 @@ public static class DependencyInjection
             services.AddSingleton<IEmailSender, SmtpEmailSender>();
 
         services.AddNotifications(configuration);
+        services.AddWorkItems();
 
         services.AddHostedService<SessionCleanupService>();
         services.AddHostedService<DailyMaintenanceService>();
+        return services;
+    }
+
+    /// <summary>Feature 05: work items (visibility, writes, reads, people picker, settings).</summary>
+    private static IServiceCollection AddWorkItems(this IServiceCollection services)
+    {
+        services.AddScoped<WorkItems.AppCalendar>();
+        services.AddScoped<WorkItems.WorkItemSettingsStore>();
+        services.AddScoped<WorkItems.WorkItemReferenceGenerator>();
+        services.AddScoped<WorkItems.PermissionHolders>();
+        services.AddScoped<IWorkItemAccess, WorkItems.WorkItemAccess>();
+        services.AddScoped<Application.Abstractions.Notifications.INotificationSubjectAccess, WorkItems.WorkItemNotificationSubjectAccess>();
+        services.AddScoped<IWorkItemService, WorkItems.WorkItemService>();
+        services.AddScoped<IWorkItemQueryService, WorkItems.WorkItemQueryService>();
+        services.AddScoped<IDeletedRecordQueryService, WorkItems.DeletedRecordQueryService>();
+        services.AddScoped<IPeopleQueryService, WorkItems.PeopleQueryService>();
+        services.AddScoped<IWorkItemSettingsService, WorkItems.WorkItemSettingsService>();
+
+        // attachments (09)
+        services.AddOptions<Files.AttachmentStorageOptions>().BindConfiguration(Files.AttachmentStorageOptions.SectionName)
+            .PostConfigure<IHostEnvironment>((o, env) =>
+            {
+                if (string.IsNullOrWhiteSpace(o.AttachmentsPath) && env.IsDevelopment())
+                    o.AttachmentsPath = Path.Combine(env.ContentRootPath, "App_Data", "attachments");
+            })
+            .ValidateDataAnnotations().ValidateOnStart();
+        services.AddOptions<Files.AntivirusOptions>().BindConfiguration(Files.AntivirusOptions.SectionName)
+            .ValidateDataAnnotations().ValidateOnStart();
+        services.AddSingleton<Files.LocalAttachmentFileStore>();
+        services.AddSingleton<Application.Abstractions.Files.IAttachmentFileStore>(sp => sp.GetRequiredService<Files.LocalAttachmentFileStore>());
+        services.AddSingleton<Application.Abstractions.Files.IFileInspector, Files.PdfInspector>();
+        services.AddSingleton<Application.Abstractions.Files.IFileInspector, Files.OfficeZipInspector>();
+        services.AddSingleton<Application.Abstractions.Files.IFileInspector, Files.TextInspector>();
+        services.AddSingleton<Application.Abstractions.Files.IFileInspector, Files.ImageInspector>();
+        services.AddSingleton<Application.Abstractions.Files.IVirusScanner>(sp =>
+            sp.GetRequiredService<IOptions<Files.AntivirusOptions>>().Value.Mode == Files.AntivirusOptions.ModeOff
+                ? new Files.NoOpVirusScanner()
+                : ActivatorUtilities.CreateInstance<Files.ClamAvScanner>(sp));
+        services.AddScoped<Application.Abstractions.Files.IFileValidationPipeline, Files.FileValidationPipeline>();
+        services.AddScoped<IWorkItemAttachmentService, WorkItems.WorkItemAttachmentService>();
+        services.AddScoped<WorkItems.AttachmentMaintenance>();
+        services.AddHostedService<WorkItems.AttachmentMaintenanceService>();
         return services;
     }
 

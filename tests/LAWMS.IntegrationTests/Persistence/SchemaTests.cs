@@ -18,6 +18,10 @@ public sealed class SchemaTests(LawmsApiFactory factory)
         "notification_events", "notifications", "email_deliveries", "notification_type_settings",
         "user_notification_preferences", "user_notification_settings", "pending_actions",
         "action_reminder_policies", "working_time_settings", "non_working_days",
+        // feature 05
+        "work_items", "work_item_people", "work_item_activities", "work_item_updates",
+        "work_item_update_requests", "work_item_comments", "work_item_closure_requests",
+        "work_item_settings", "work_item_attachments", "work_item_counters", "deleted_records",
     ];
 
     [Fact]

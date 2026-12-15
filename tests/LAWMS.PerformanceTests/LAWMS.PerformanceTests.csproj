@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Feature 05 phase 4 gate (10-performance §5): 50,000 seeded work items, p95 budgets, query plans. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <OutputType>Exe</OutputType>
+    <!-- The linked test host declares the integration tests' collection, unused here. -->
+    <NoWarn>$(NoWarn);xUnit1051;xUnit1073</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="AwesomeAssertions" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <ProjectReference Include="..\..\API\API.csproj" />
+    <!-- Same test host as the integration tests (fresh database per run, fake scanner, captured email). -->
+    <Compile Include="..\LAWMS.IntegrationTests\Infrastructure\**\*.cs" LinkBase="Shared" />
+    <Compile Include="..\LAWMS.UnitTests\Files\TestFiles.cs" Link="Shared\TestFiles.cs" />
+  </ItemGroup>
+</Project>

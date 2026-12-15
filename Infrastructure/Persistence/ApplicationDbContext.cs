@@ -39,6 +39,16 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<ActionReminderPolicy> ActionReminderPolicies => Set<ActionReminderPolicy>();
     public DbSet<WorkingTimeSettings> WorkingTimeSettings => Set<WorkingTimeSettings>();
     public DbSet<NonWorkingDay> NonWorkingDays => Set<NonWorkingDay>();
+    public DbSet<WorkItem> WorkItems => Set<WorkItem>();
+    public DbSet<WorkItemPerson> WorkItemPeople => Set<WorkItemPerson>();
+    public DbSet<WorkItemActivity> WorkItemActivities => Set<WorkItemActivity>();
+    public DbSet<WorkItemUpdate> WorkItemUpdates => Set<WorkItemUpdate>();
+    public DbSet<WorkItemUpdateRequest> WorkItemUpdateRequests => Set<WorkItemUpdateRequest>();
+    public DbSet<WorkItemComment> WorkItemComments => Set<WorkItemComment>();
+    public DbSet<WorkItemClosureRequest> WorkItemClosureRequests => Set<WorkItemClosureRequest>();
+    public DbSet<WorkItemSettings> WorkItemSettings => Set<WorkItemSettings>();
+    public DbSet<WorkItemAttachment> WorkItemAttachments => Set<WorkItemAttachment>();
+    public DbSet<DeletedRecord> DeletedRecords => Set<DeletedRecord>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

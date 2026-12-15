@@ -17,6 +17,21 @@ public static class NotificationTypes
     public const string SupervisionAssigned = "audit.supervision_assigned";
     public const string ActionReminder = "action.reminder";
     public const string ActionEscalation = "action.escalation";
+
+    // Feature 05: work items (03-design §8, 09 §10, 11 §8)
+    public const string WorkItemOwnerAssigned = "work_item.owner_assigned";
+    public const string WorkItemOwnershipRemoved = "work_item.ownership_removed";
+    public const string WorkItemPeopleAdded = "work_item.people_added";
+    public const string WorkItemStatusChanged = "work_item.status_changed";
+    public const string WorkItemClosureRequested = "work_item.closure_requested";
+    public const string WorkItemClosureDecided = "work_item.closure_decided";
+    public const string WorkItemUpdateRequested = "work_item.update_requested";
+    public const string WorkItemMentioned = "work_item.mentioned";
+    public const string WorkItemConfidentialityChanged = "work_item.confidentiality_changed";
+    public const string WorkItemAttachmentAdded = "work_item.attachment_added";
+    public const string WorkItemArchived = "work_item.archived";
+    public const string WorkItemUnarchived = "work_item.unarchived";
+    public const string WorkItemDeleted = "work_item.deleted";
 }
 
 public static class NotificationCategories
@@ -26,6 +41,7 @@ public static class NotificationCategories
     public const string Availability = "availability";
     public const string Audit = "audit";
     public const string ActionRequired = "action_required";
+    public const string WorkItems = "work_items";
 
     public sealed record Definition(string Key, string NameEn, string NameAr, int Order);
 
@@ -36,6 +52,7 @@ public static class NotificationCategories
         new(Access, "Access", "الصلاحيات", 30),
         new(Availability, "Availability", "التوفر", 40),
         new(Audit, "Audit", "التدقيق", 50),
+        new(WorkItems, "Work items", "موضوعات العمل", 15),
     ];
 
     public static Definition Get(string key) => All.First(c => c.Key == key);
@@ -146,7 +163,40 @@ public static class NotificationCatalog
             "You supervise new employees", "أصبحت مشرفًا على موظفين",
             "When you are made audit supervisor of employees.", "عند تعيينك مشرف تدقيق على موظفين.",
             Both, InApp, None, NotificationAudience.Personal, NotifyActor: false, IsHighPriority: false, Throttle: TimeSpan.FromMinutes(10)),
+
+        W(NotificationTypes.WorkItemOwnerAssigned, "You own a work item", "أصبحت مالك موضوع عمل",
+            "When a work item is registered for you or transferred to you.", "عند تسجيل موضوع عمل باسمك أو نقله إليك.", Both, null),
+        W(NotificationTypes.WorkItemOwnershipRemoved, "Work item transferred away", "نقل موضوع عمل منك",
+            "When a work item you own is transferred to someone else.", "عند نقل موضوع عمل تملكه إلى شخص آخر.", InApp, null),
+        W(NotificationTypes.WorkItemPeopleAdded, "Added to a work item", "إضافتك إلى موضوع عمل",
+            "When you are added to a work item as a member or viewer.", "عند إضافتك إلى موضوع عمل عضوًا أو مطّلعًا.", InApp, null),
+        W(NotificationTypes.WorkItemStatusChanged, "Work item status changed", "تغيير حالة موضوع عمل",
+            "When someone else holds, resumes, closes, reopens or cancels a work item you are on.",
+            "عند تعليق أو استئناف أو إغلاق أو إعادة فتح أو إلغاء موضوع عمل أنت فيه من قبل غيرك.", InApp, TimeSpan.FromMinutes(10)),
+        W(NotificationTypes.WorkItemClosureRequested, "Closure approval requested", "طلب اعتماد إغلاق",
+            "When you are asked to approve closing a work item.", "عند طلب اعتمادك لإغلاق موضوع عمل.", Both, null, high: true),
+        W(NotificationTypes.WorkItemClosureDecided, "Closure request decided", "البت في طلب الإغلاق",
+            "When closing a work item is approved or rejected.", "عند اعتماد إغلاق موضوع عمل أو رفضه.", Both, null),
+        W(NotificationTypes.WorkItemUpdateRequested, "Progress update requested", "طلب تحديث عن الإنجاز",
+            "When someone asks you for a progress update on a work item you own.", "عند طلب تحديث عن إنجاز موضوع عمل تملكه.", Both, null),
+        W(NotificationTypes.WorkItemMentioned, "Mentioned in a comment", "الإشارة إليك في تعليق",
+            "When someone mentions you in a work item comment.", "عند الإشارة إليك في تعليق على موضوع عمل.", InApp, null),
+        W(NotificationTypes.WorkItemConfidentialityChanged, "Confidentiality changed", "تغيير مستوى السرية",
+            "When someone else changes the confidentiality of a work item you are on.", "عند تغيير غيرك لمستوى سرية موضوع عمل أنت فيه.", InApp, null),
+        W(NotificationTypes.WorkItemAttachmentAdded, "Files added to a work item", "إضافة ملفات إلى موضوع عمل",
+            "When someone else adds files to a work item you are on.", "عند إضافة غيرك ملفات إلى موضوع عمل أنت فيه.", InApp, TimeSpan.FromMinutes(10)),
+        W(NotificationTypes.WorkItemArchived, "Work item archived", "أرشفة موضوع عمل",
+            "When a work item you are on is archived.", "عند أرشفة موضوع عمل أنت فيه.", InApp, null),
+        W(NotificationTypes.WorkItemUnarchived, "Work item restored", "استعادة موضوع عمل",
+            "When a work item you are on is restored from the archive.", "عند استعادة موضوع عمل أنت فيه من الأرشيف.", InApp, null),
+        W(NotificationTypes.WorkItemDeleted, "Work item deleted", "حذف موضوع عمل",
+            "When a work item you were on is permanently deleted.", "عند الحذف النهائي لموضوع عمل كنت فيه.", Both, null),
     ];
+
+    private static NotificationTypeDefinition W(string key, string en, string ar, string descEn, string descAr,
+        NotificationChannel defaultOn, TimeSpan? throttle, bool high = false) =>
+        new(key, NotificationCategories.WorkItems, en, ar, descEn, descAr, Both, defaultOn, None,
+            NotificationAudience.Personal, NotifyActor: false, IsHighPriority: high, Throttle: throttle);
 
     private static readonly Dictionary<string, NotificationTypeDefinition> ByKey = All.ToDictionary(t => t.Key, StringComparer.Ordinal);
 

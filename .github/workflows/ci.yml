@@ -23,3 +23,13 @@ jobs:
       - name: Test
         # Integration tests start PostgreSQL with Testcontainers (Docker is available on GitHub runners).
         run: dotnet test --solution LAWMS.slnx --no-build -c Release
+        env:
+          # Work item load test (feature 05, 10-performance §5): p95 table and EXPLAIN plans for review.
+          LAWMS_PLANS_PATH: ${{ github.workspace }}/perf/work-item-plans.txt
+      - name: Upload query plans
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: work-item-plans
+          path: perf/work-item-plans.txt
+          if-no-files-found: ignore

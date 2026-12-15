@@ -13,7 +13,7 @@ namespace LAWMS.IntegrationTests.Infrastructure;
 /// Hosts the API against a real PostgreSQL. Uses LAWMS_TEST_CONNECTION when set (e.g. a local
 /// server), otherwise starts a Testcontainers PostgreSQL. A fresh database is created per run.
 /// </summary>
-public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
+public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     public const string FrontendOrigin = "https://lawms.test";
 
@@ -62,7 +62,15 @@ public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLife
             services.AddSingleton<Serilog.Core.ILogEventSink>(Logs);
             services.RemoveAll<Application.Abstractions.Email.IEmailSender>();
             services.AddSingleton<Application.Abstractions.Email.IEmailSender>(Emails);
+            services.RemoveAll<Application.Abstractions.Files.IVirusScanner>();
+            services.AddSingleton<Application.Abstractions.Files.IVirusScanner>(Scanner);
+            ConfigureTestServices(services);
         });
+    }
+
+    /// <summary>Extra test-only services (the performance tests add a query-plan recorder).</summary>
+    protected virtual void ConfigureTestServices(IServiceCollection services)
+    {
     }
 
     public static IEnumerable<(string Key, string Value)> TestSettings(string connectionString) =>
@@ -76,13 +84,27 @@ public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLife
         ("Frontend:ResetPasswordUrl", FrontendOrigin + "/reset-password"),
         ("RateLimits:LoginPerIpPerMinute", "10000"),
         ("RateLimits:RefreshPerIpPerMinute", "10000"),
+        ("RateLimits:WorkItemWritesPerUserPerMinute", "10000"),
+        ("RateLimits:WorkItemDeletesPerUserPerHour", "10000"),
         // Tests build their own roles; DefaultRoleSeederTests cover the startup seed.
         ("Database:SeedDefaultRoles", "false"),
         ("Audit:MaintenanceEnabled", "false"),   // tests call the purge / cleanup directly
         ("Notifications:DispatcherPollMs", "200"),
         ("Notifications:ReminderIntervalMinutes", "1440"),   // tests run the reminder job directly
         ("Storage:PhotosPath", PhotosPath),
+        ("Storage:AttachmentsPath", AttachmentsPath),
+        ("Storage:AttachmentsMinFreeGb", "0"),
+        ("Storage:AttachmentsMinFreePercent", "0"),
+        ("Antivirus:Mode", "Required"),           // tests swap in FakeVirusScanner
+        ("Attachments:MaintenanceEnabled", "false"),
     ];
+
+    /// <summary>Attachment files of this test run (feature 05); a fresh temp folder per run.</summary>
+    public static readonly string AttachmentsPath =
+        Path.Combine(Path.GetTempPath(), "lawms-test-attachments-" + Guid.NewGuid().ToString("N")[..12]);
+
+    /// <summary>The scanner the API uses in tests: clean unless the file holds the EICAR marker or <see cref="FakeVirusScanner.Down"/> is set.</summary>
+    public FakeVirusScanner Scanner { get; } = new();
 
     /// <summary>Picture files of this test run (feature 02 revision 1); a fresh temp folder per run.</summary>
     public static readonly string PhotosPath =
@@ -97,6 +119,13 @@ public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLife
 
     public TestDataBuilder Data => new(Services);
 
+    /// <summary>Runs the attachment purge job once (the hosted job is off in tests).</summary>
+    public async Task<int> RunAttachmentPurgeAsync()
+    {
+        using var scope = Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<global::Infrastructure.WorkItems.AttachmentMaintenance>().PurgeRemovedAsync(CancellationToken.None);
+    }
+
     public async Task ResetDatabaseAsync()
     {
         await using var scope = Services.CreateAsyncScope();
@@ -110,7 +139,12 @@ public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLife
                      lawms.audit_supervisions, lawms.notification_events, lawms.notifications,
                      lawms.email_deliveries, lawms.notification_type_settings, lawms.user_notification_preferences,
                      lawms.user_notification_settings, lawms.pending_actions, lawms.action_reminder_policies,
-                     lawms.working_time_settings, lawms.non_working_days CASCADE
+                     lawms.working_time_settings, lawms.non_working_days,
+                     lawms.work_items, lawms.work_item_people, lawms.work_item_activities, lawms.work_item_updates,
+                     lawms.work_item_update_requests, lawms.work_item_comments, lawms.work_item_closure_requests,
+                     lawms.work_item_settings, lawms.work_item_attachments, lawms.work_item_counters,
+                     lawms.deleted_records CASCADE;
+            INSERT INTO lawms.work_item_settings (id) VALUES (1);
             """);
         Services.GetRequiredService<global::Infrastructure.Services.AuditSettingsCache>().Invalidate();
         Services.GetRequiredService<global::Infrastructure.Notifications.NotificationSettingsCache>().Invalidate();

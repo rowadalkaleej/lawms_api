@@ -177,9 +177,93 @@ internal static class NotificationTemplates
                             : $"{name} has not acted on these high-priority items in time. ") + Refs(items),
                         "/notifications?tab=actions", items);
                 }
+            case NotificationTypes.WorkItemOwnerAssigned:
+                return (ar ? $"أصبحت مالك {Wi(c)}" : $"You now own {Wi(c)}",
+                    ar ? $"جعلك {Actor(c)} المالك المسؤول عن {Wi(c)}." : $"{Actor(c)} made you the accountable owner of {Wi(c)}.",
+                    c.SubjectLink, null);
+            case NotificationTypes.WorkItemOwnershipRemoved:
+                return (ar ? $"نُقلت ملكية {Wi(c)}" : $"{Wi(c)} was transferred",
+                    ar ? $"نقل {Actor(c)} ملكية {Wi(c)} إلى شخص آخر. ما زلت عضوًا فيه."
+                       : $"{Actor(c)} transferred {Wi(c)} to someone else. You stay on it as a member.",
+                    c.SubjectLink, null);
+            case NotificationTypes.WorkItemPeopleAdded:
+                {
+                    var asViewer = Get(c, "role") == WorkItemRoles.Viewer;
+                    return (ar ? $"أُضفت إلى {Wi(c)}" : $"You were added to {Wi(c)}",
+                        ar ? $"أضافك {Actor(c)} {(asViewer ? "مطّلعًا" : "عضوًا")} في {Wi(c)}."
+                           : $"{Actor(c)} added you to {Wi(c)} as a {(asViewer ? "viewer" : "member")}.",
+                        c.SubjectLink, null);
+                }
+            case NotificationTypes.WorkItemStatusChanged:
+                {
+                    var status = WorkItemStatuses.All.FirstOrDefault(x => x.Key == Get(c, "status"));
+                    var label = status is null ? Get(c, "status") : (ar ? status.NameAr : status.NameEn);
+                    return (ar ? $"{Wi(c)}: {label}" : $"{Wi(c)}: {label}",
+                        ar ? $"غيّر {Actor(c)} حالة {Wi(c)} إلى «{label}»." : $"{Actor(c)} changed the status of {Wi(c)} to \"{label}\".",
+                        c.SubjectLink, null);
+                }
+            case NotificationTypes.WorkItemClosureRequested:
+                return (ar ? $"اعتماد إغلاق {Wi(c)}" : $"Approve closing {Wi(c)}",
+                    ar ? $"طلب {Actor(c)} اعتمادك لإغلاق {Wi(c)}. افتحه لاعتماد الإغلاق أو رفضه."
+                       : $"{Actor(c)} asks you to approve closing {Wi(c)}. Open it to approve or reject.",
+                    c.SubjectLink, null);
+            case NotificationTypes.WorkItemClosureDecided:
+                {
+                    var approved = Get(c, "decision") == ClosureRequestStatuses.Approved;
+                    return (ar ? (approved ? $"اعتُمد إغلاق {Wi(c)}" : $"رُفض إغلاق {Wi(c)}")
+                               : (approved ? $"Closing {Wi(c)} was approved" : $"Closing {Wi(c)} was rejected"),
+                        ar ? (approved ? $"اعتمد {Actor(c)} إغلاق {Wi(c)}." : $"رفض {Actor(c)} إغلاق {Wi(c)} وأعاده قيد العمل. افتحه لمعرفة السبب.")
+                           : (approved ? $"{Actor(c)} approved closing {Wi(c)}." : $"{Actor(c)} rejected closing {Wi(c)}; it is back in progress. Open it to see why."),
+                        c.SubjectLink, null);
+                }
+            case NotificationTypes.WorkItemUpdateRequested:
+                return (ar ? $"مطلوب تحديث عن {Wi(c)}" : $"Update requested on {Wi(c)}",
+                    ar ? $"طلب {Actor(c)} تحديثًا عن إنجاز {Wi(c)}. سجّل تحديثًا في الموضوع."
+                       : $"{Actor(c)} asked for a progress update on {Wi(c)}. Post an update on the item.",
+                    c.SubjectLink, null);
+            case NotificationTypes.WorkItemMentioned:
+                return (ar ? $"أشار إليك {Actor(c)} في {Wi(c)}" : $"{Actor(c)} mentioned you on {Wi(c)}",
+                    ar ? $"أشار إليك {Actor(c)} في تعليق على {Wi(c)}." : $"{Actor(c)} mentioned you in a comment on {Wi(c)}.",
+                    c.SubjectLink, null);
+            case NotificationTypes.WorkItemConfidentialityChanged:
+                return (ar ? $"تغيّر مستوى سرية {Wi(c)}" : $"Confidentiality of {Wi(c)} changed",
+                    ar ? $"غيّر {Actor(c)} مستوى سرية {Wi(c)}." : $"{Actor(c)} changed the confidentiality of {Wi(c)}.",
+                    c.SubjectLink, null);
+            case NotificationTypes.WorkItemAttachmentAdded:
+                {
+                    var count = Get(c, "count", "1");
+                    return (ar ? $"ملفات جديدة في {Wi(c)}" : $"New files on {Wi(c)}",
+                        ar ? $"أضاف {Actor(c)} {count} ملف إلى {Wi(c)}." : $"{Actor(c)} added {count} file(s) to {Wi(c)}.",
+                        c.SubjectLink, null);
+                }
+            case NotificationTypes.WorkItemArchived:
+                return (ar ? $"أُرشف {Wi(c)}" : $"{Wi(c)} was archived",
+                    ar ? $"أرشف {Actor(c)} {Wi(c)}. أصبح للاطلاع فقط." : $"{Actor(c)} archived {Wi(c)}. It is now read-only.",
+                    c.SubjectLink, null);
+            case NotificationTypes.WorkItemUnarchived:
+                return (ar ? $"استُعيد {Wi(c)}" : $"{Wi(c)} was restored",
+                    ar ? $"استعاد {Actor(c)} {Wi(c)} من الأرشيف." : $"{Actor(c)} restored {Wi(c)} from the archive.",
+                    c.SubjectLink, null);
+            case NotificationTypes.WorkItemDeleted:
+                return (ar ? $"حُذف {Wi(c)}" : $"{Wi(c)} was deleted",
+                    ar ? $"حذف {Actor(c)} {Wi(c)} نهائيًا مع ملفاته." : $"{Actor(c)} permanently deleted {Wi(c)} and its files.",
+                    null, null);
             default:
                 return (ar ? c.Type.NameAr : c.Type.NameEn, null, c.SubjectLink, null);
         }
+    }
+
+    /// <summary>
+    /// How a work item is named in a notification (W14): "WI-2026-0041 · title" for internal items, and only
+    /// "a confidential work item (WI-2026-0041)" otherwise. The service never sends the title of a non-internal item.
+    /// </summary>
+    private static string Wi(TemplateContext c)
+    {
+        var reference = Get(c, "ref", c.SubjectReference ?? "-");
+        var title = Get(c, "title");
+        if (Get(c, "conf") == Confidentiality.Internal && title.Length > 0)
+            return $"{reference} · {title}";
+        return c.Arabic ? $"موضوع عمل سري ({reference})" : $"a confidential work item ({reference})";
     }
 
     private static List<ActionListItem> Items(TemplateContext c) =>

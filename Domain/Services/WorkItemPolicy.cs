@@ -1,0 +1,87 @@
+namespace Domain.Services;
+
+/// <summary>Who is asking (A3): the user id and the permissions from their token.</summary>
+public sealed record WorkItemViewer(Guid UserId, IReadOnlySet<string> Permissions)
+{
+    public bool Has(string permission) => Permissions.Contains(permission);
+    public bool CanViewConfidential => Has(Constants.Permissions.Records.ViewConfidential);
+    public bool Manages => Has(Constants.Permissions.WorkItems.Manage);
+}
+
+/// <summary>What the policy needs to know about one item.</summary>
+public sealed record WorkItemState(
+    string Status, string Confidentiality, bool IsArchived, Guid OwnerId, string? ViewerRole,
+    Guid? PendingApproverId, bool ViewerHasOpenUpdateRequest, bool AttachmentsEnabled);
+
+/// <summary>
+/// Allowed actions for a viewer on one item (03-design §6, 09 §2, 11 §3). The server returns these keys so the
+/// web never re-implements the rules; services re-check the same functions before acting.
+/// </summary>
+public static class WorkItemPolicy
+{
+    public static bool CanSee(WorkItemState s, WorkItemViewer v) =>
+        Constants.Confidentiality.CanSee(s.Confidentiality, s.ViewerRole is not null, v.CanViewConfidential);
+
+    public static bool ActsAsOwner(WorkItemState s, WorkItemViewer v) => s.OwnerId == v.UserId || v.Manages;
+
+    public static bool CanPostUpdate(WorkItemState s, WorkItemViewer v) =>
+        !s.IsArchived && s.Status != WorkItemStatuses.Cancelled
+        && (s.ViewerRole is WorkItemRoles.Owner or WorkItemRoles.Member || v.Manages);
+
+    public static bool CanComment(WorkItemState s) => !s.IsArchived && s.Status != WorkItemStatuses.Cancelled;
+
+    public static bool CanAttach(WorkItemState s, WorkItemViewer v) =>
+        s.AttachmentsEnabled && !s.IsArchived && !WorkItemStatuses.IsFinished(s.Status)
+        && (s.ViewerRole is WorkItemRoles.Owner or WorkItemRoles.Member || v.Manages);
+
+    public static IReadOnlyList<string> AllowedActions(WorkItemState s, WorkItemViewer v)
+    {
+        var a = new List<string>();
+        if (!CanSee(s, v))
+            return a;
+
+        if (s.IsArchived)
+        {
+            if (v.Has(Constants.Permissions.WorkItems.Archive)) a.Add(WorkItemActions.Unarchive);
+            if (v.Has(Constants.Permissions.WorkItems.Delete)) a.Add(WorkItemActions.Delete);
+            return a;
+        }
+
+        var owner = ActsAsOwner(s, v);
+        var editable = !WorkItemStatuses.IsFinished(s.Status);
+        if (owner)
+        {
+            if (editable) a.AddRange([WorkItemActions.Edit, WorkItemActions.ManagePeople, WorkItemActions.ChangeConfidentiality]);
+            switch (s.Status)
+            {
+                case WorkItemStatuses.Open:
+                    a.AddRange([WorkItemActions.Start, WorkItemActions.Hold, WorkItemActions.Close, WorkItemActions.Cancel]);
+                    break;
+                case WorkItemStatuses.InProgress:
+                    a.AddRange([WorkItemActions.Hold, WorkItemActions.Close, WorkItemActions.Cancel]);
+                    break;
+                case WorkItemStatuses.OnHold:
+                    a.AddRange([WorkItemActions.Resume, WorkItemActions.Cancel]);
+                    break;
+                case WorkItemStatuses.InReview:
+                    a.Add(WorkItemActions.WithdrawClosure);
+                    break;
+                case WorkItemStatuses.Closed:
+                    a.Add(WorkItemActions.Reopen);
+                    break;
+            }
+        }
+        if (s.Status == WorkItemStatuses.InReview && s.PendingApproverId == v.UserId)
+            a.AddRange([WorkItemActions.ApproveClosure, WorkItemActions.RejectClosure]);
+        if (editable && v.Has(Constants.Permissions.WorkItems.Transfer))
+            a.Add(WorkItemActions.Transfer);
+        if (CanPostUpdate(s, v)) a.Add(WorkItemActions.PostUpdate);
+        if (CanComment(s)) a.Add(WorkItemActions.Comment);
+        if (editable && v.Manages && s.OwnerId != v.UserId && !s.ViewerHasOpenUpdateRequest)
+            a.Add(WorkItemActions.RequestUpdate);
+        if (CanAttach(s, v)) a.Add(WorkItemActions.Attach);
+        if (WorkItemStatuses.IsFinished(s.Status) && v.Has(Constants.Permissions.WorkItems.Archive))
+            a.Add(WorkItemActions.Archive);
+        return a;
+    }
+}

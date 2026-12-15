@@ -67,6 +67,9 @@ public static class Permissions
         public const string Create = "work_items.create";
         public const string Transfer = "work_items.transfer";
         public const string CloseWithoutApproval = "work_items.close_without_approval";
+        public const string Manage = "work_items.manage";
+        public const string Archive = "work_items.archive";
+        public const string Delete = "work_items.delete";
     }
 
     public static class Tasks

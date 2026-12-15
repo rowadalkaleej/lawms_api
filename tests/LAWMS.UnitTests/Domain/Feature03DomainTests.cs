@@ -96,7 +96,8 @@ public sealed class AuditEventCatalogTests
     {
         AuditEventCatalog.All.Where(e => e.IsCritical).Select(e => e.Action).Should().BeEquivalentTo(
             [AuditAction.LockedOut, AuditAction.RefreshTokenReused, AuditAction.JobTitleRolesChanged, AuditAction.AuditSettingsChanged,
-             AuditAction.NotificationSettingsChanged]);   // feature 04
+             AuditAction.NotificationSettingsChanged,   // feature 04
+             AuditAction.AttachmentRejectedInfected, AuditAction.AttachmentIntegrityFailed, AuditAction.WorkItemDeleted]);   // feature 05
     }
 
     [Fact]

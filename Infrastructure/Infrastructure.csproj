@@ -2,6 +2,8 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="MailKit" />
+    <PackageReference Include="PdfPig" />
+    <PackageReference Include="nClam" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="SkiaSharp" />
@@ -17,6 +19,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="LAWMS.UnitTests" />
     <InternalsVisibleTo Include="LAWMS.IntegrationTests" />
+    <InternalsVisibleTo Include="LAWMS.PerformanceTests" />
     <InternalsVisibleTo Include="API" />
   </ItemGroup>
 </Project>
