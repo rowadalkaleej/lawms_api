@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using Application.Abstractions.Authentication;
 using Application.Abstractions.Email;
+using Application.Abstractions.Notifications;
 using Application.DTOs.Auths;
 using Application.Interfaces;
 using Domain.Errors;
@@ -29,6 +30,7 @@ internal sealed class AuthService(
     IEmailSender emailSender,
     IOptions<FrontendOptions> frontend,
     IAttemptThrottle throttle,
+    INotificationPublisher notifications,
     TimeProvider time,
     ILogger<AuthService> logger) : IAuthService
 {
@@ -72,6 +74,9 @@ internal sealed class AuthService(
             {
                 // Lockout revokes every session (R12, R20).
                 await security.RevokeAllSessionsAsync(user.Id, SessionRevokeReason.LockedOut, ct: ct);
+                var minutes = (int)Math.Ceiling(userManager.Options.Lockout.DefaultLockoutTimeSpan.TotalMinutes);
+                Notify(NotificationTypes.AccountLocked, user.Id,
+                    new() { ["minutes"] = minutes.ToString(System.Globalization.CultureInfo.InvariantCulture) });
                 await audit.LogAsync(AuditAction.LockedOut, AuditOutcome.Failure, UserEntity, user.Id.ToString(),
                     "Account locked after repeated failed sign-ins.", failureReason: "Auth.LockedOut",
                     actorUserId: user.Id, ct: ct);
@@ -94,6 +99,11 @@ internal sealed class AuthService(
 
         await userManager.ResetAccessFailedCountAsync(user);
 
+        // "New sign-in" (feature 04): a browser not seen in any earlier session; never on the first sign-in ever.
+        var userAgent = client.UserAgent is { Length: > 500 } ua ? ua[..500] : client.UserAgent;
+        var newBrowser = await db.UserSessions.AnyAsync(s => s.UserId == user.Id, ct)
+            && !await db.UserSessions.AnyAsync(s => s.UserId == user.Id && s.UserAgent == userAgent, ct);
+
         var now = Now;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var evicted = await EnforceSessionLimitAsync(user.Id, now, ct);
@@ -109,6 +119,10 @@ internal sealed class AuthService(
         foreach (var id in evicted)
             await audit.LogAsync(AuditAction.SessionLimitRevoked, AuditOutcome.Success, UserEntity, user.Id.ToString(),
                 $"Oldest session {id} ended: limit of {_refresh.MaxSessionsPerUser} sessions reached.", actorUserId: user.Id, ct: ct);
+        if (newBrowser)
+            Notify(NotificationTypes.NewSignIn, user.Id,
+                new() { ["device"] = DescribeBrowser(userAgent), ["ip"] = client.IpAddress ?? "-" },
+                $"signin:{DescribeBrowser(userAgent)}");
         await audit.LogAsync(AuditAction.LoginSucceeded, AuditOutcome.Success, UserEntity, user.Id.ToString(),
             "Signed in.", actorUserId: user.Id, ct: ct);
 
@@ -142,6 +156,7 @@ internal sealed class AuthService(
             await security.RevokeAllSessionsAsync(session.UserId, SessionRevokeReason.Reused, ct: ct);
             await security.InvalidateTokensAsync(session.UserId, ct);
             await tx.CommitAsync(ct);
+            Notify(NotificationTypes.SuspiciousSession, session.UserId);
             await audit.LogAsync(AuditAction.RefreshTokenReused, AuditOutcome.Failure, UserEntity, session.UserId.ToString(),
                 $"A rotated refresh token of session {session.Id} was presented again; all sessions revoked.",
                 failureReason: AuthErrors.RefreshTokenReused.Code, actorUserId: session.UserId, ct: ct);
@@ -272,6 +287,7 @@ internal sealed class AuthService(
 
         // Every other session ends (R12); this one keeps its refresh cookie.
         await security.RevokeAllSessionsAsync(userId, SessionRevokeReason.PasswordChanged, session.Id, ct);
+        Notify(NotificationTypes.PasswordChanged, userId);
         await audit.LogAsync(AuditAction.PasswordChanged, AuditOutcome.Success, UserEntity, userId.ToString(),
             "Password changed; other sessions revoked.", ct: ct);
 
@@ -337,6 +353,7 @@ internal sealed class AuthService(
         await userManager.ResetAccessFailedCountAsync(user);
         stampCache.Evict(user.Id);
         await security.RevokeAllSessionsAsync(user.Id, SessionRevokeReason.PasswordReset, ct: ct);
+        Notify(NotificationTypes.PasswordChanged, user.Id);
 
         await audit.LogAsync(AuditAction.PasswordReset, AuditOutcome.Success, UserEntity, user.Id.ToString(),
             "Password reset; all sessions revoked.", actorUserId: user.Id, ct: ct);
@@ -344,6 +361,37 @@ internal sealed class AuthService(
     }
 
     // ───────────────────────────── helpers ─────────────────────────────
+
+    /// <summary>Adds a personal notification to this unit of work; the following audit save commits it.</summary>
+    private void Notify(string type, Guid userId, Dictionary<string, string>? parameters = null, string? dedupe = null) =>
+        notifications.Publish(new NotificationRequest(type, RecipientSpec.User(userId), userId,
+            new NotificationSubject("user", userId.ToString()), parameters, dedupe is null ? null : $"{type}:{dedupe}"));
+
+    /// <summary>A short, human browser name from a user agent (no full string in notifications).</summary>
+    internal static string DescribeBrowser(string? userAgent)
+    {
+        if (string.IsNullOrWhiteSpace(userAgent))
+            return "Unknown browser";
+        var browser = userAgent switch
+        {
+            var u when u.Contains("Edg/", StringComparison.Ordinal) => "Edge",
+            var u when u.Contains("OPR/", StringComparison.Ordinal) => "Opera",
+            var u when u.Contains("Firefox/", StringComparison.Ordinal) => "Firefox",
+            var u when u.Contains("Chrome/", StringComparison.Ordinal) => "Chrome",
+            var u when u.Contains("Safari/", StringComparison.Ordinal) => "Safari",
+            _ => "Browser",
+        };
+        var os = userAgent switch
+        {
+            var u when u.Contains("Windows", StringComparison.Ordinal) => "Windows",
+            var u when u.Contains("Android", StringComparison.Ordinal) => "Android",
+            var u when u.Contains("iPhone", StringComparison.Ordinal) || u.Contains("iPad", StringComparison.Ordinal) => "iOS",
+            var u when u.Contains("Mac OS", StringComparison.Ordinal) => "macOS",
+            var u when u.Contains("Linux", StringComparison.Ordinal) => "Linux",
+            _ => null,
+        };
+        return os is null ? browser : $"{browser} on {os}";
+    }
 
     private async Task<AuthResult> IssueAsync(
         ApplicationUser user, UserSession session, string? rawRefresh, RefreshToken? token, CancellationToken ct)

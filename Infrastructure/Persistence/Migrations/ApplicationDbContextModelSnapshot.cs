@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215053421_MovePhotosToFiles";
+    public override string LastMigrationId => "20261215065114_AddNotifications";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -27,6 +27,77 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("Domain.Entities.ActionReminderPolicy", b =>
+            {
+                b.Property<string>("Priority")
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("priority");
+
+                b.Property<int?>("EscalateAfterMinutes")
+                    .HasColumnType("integer")
+                    .HasColumnName("escalate_after_minutes");
+
+                b.PrimitiveCollection<Guid[]>("EscalationRoleIds")
+                    .IsRequired()
+                    .HasColumnType("uuid[]")
+                    .HasColumnName("escalation_role_ids");
+
+                b.Property<int>("FirstAfterMinutes")
+                    .HasColumnType("integer")
+                    .HasColumnName("first_after_minutes");
+
+                b.Property<bool>("IsEnabled")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_enabled");
+
+                b.Property<bool>("NotifyAssigner")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(true)
+                    .HasColumnName("notify_assigner");
+
+                b.Property<int>("RepeatEveryMinutes")
+                    .HasColumnType("integer")
+                    .HasColumnName("repeat_every_minutes");
+
+                b.PrimitiveCollection<Guid[]>("SecondEscalationRoleIds")
+                    .IsRequired()
+                    .HasColumnType("uuid[]")
+                    .HasColumnName("second_escalation_role_ids");
+
+                b.Property<string>("Timing")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(12)
+                    .HasColumnType("character varying(12)")
+                    .HasDefaultValue("working_time")
+                    .HasColumnName("timing");
+
+                b.Property<DateTime>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<Guid>("UpdatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("updated_by_id");
+
+                b.HasKey("Priority")
+                    .HasName("pk_action_reminder_policies");
+
+                b.HasIndex("UpdatedById")
+                    .HasDatabaseName("ix_action_reminder_policies_updated_by_id");
+
+                b.ToTable("action_reminder_policies", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_action_reminder_policies_priority", "priority IN ('low','medium','high','urgent')");
+
+                        t.HasCheckConstraint("ck_action_reminder_policies_times", "first_after_minutes >= 30 AND repeat_every_minutes >= 60 AND (escalate_after_minutes IS NULL OR escalate_after_minutes >= first_after_minutes)");
+
+                        t.HasCheckConstraint("ck_action_reminder_policies_timing", "timing IN ('working_time','any_time')");
+                    });
+            });
 
         modelBuilder.Entity("Domain.Entities.ApplicationRole", b =>
             {
@@ -356,61 +427,6 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
-        modelBuilder.Entity("Domain.Entities.AuditAlert", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uuid")
-                    .HasColumnName("id");
-
-                b.Property<short>("Attempts")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("smallint")
-                    .HasDefaultValue((short)0)
-                    .HasColumnName("attempts");
-
-                b.Property<Guid>("AuditLogId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("audit_log_id");
-
-                b.Property<DateTime>("CreatedAtUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("created_at_utc");
-
-                b.Property<string>("LastError")
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)")
-                    .HasColumnName("last_error");
-
-                b.Property<Guid>("RecipientUserId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("recipient_user_id");
-
-                b.Property<DateTime?>("SentAtUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("sent_at_utc");
-
-                b.Property<string>("Status")
-                    .IsRequired()
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)")
-                    .HasColumnName("status");
-
-                b.HasKey("Id")
-                    .HasName("pk_audit_alerts");
-
-                b.HasIndex("RecipientUserId")
-                    .HasDatabaseName("ix_audit_alerts_recipient_user_id");
-
-                b.HasIndex("Status", "CreatedAtUtc")
-                    .HasDatabaseName("ix_audit_alerts_status")
-                    .HasFilter("status <> 'sent'");
-
-                b.ToTable("audit_alerts", "lawms", t =>
-                    {
-                        t.HasCheckConstraint("ck_audit_alerts_status", "status IN ('queued','sent','failed')");
-                    });
-            });
-
         modelBuilder.Entity("Domain.Entities.AuditEventRecipient", b =>
             {
                 b.Property<Guid>("Id")
@@ -701,6 +717,123 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Domain.Entities.EmailDelivery", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<short>("Attempts")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)0)
+                    .HasColumnName("attempts");
+
+                b.Property<DateTime?>("ClaimedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("claimed_at_utc");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<string>("DedupeKey")
+                    .HasMaxLength(260)
+                    .HasColumnType("character varying(260)")
+                    .HasColumnName("dedupe_key");
+
+                b.Property<Guid?>("EventId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("event_id");
+
+                b.Property<string>("HtmlBody")
+                    .HasColumnType("text")
+                    .HasColumnName("html_body");
+
+                b.Property<string>("Language")
+                    .IsRequired()
+                    .HasMaxLength(2)
+                    .HasColumnType("character varying(2)")
+                    .HasColumnName("language");
+
+                b.Property<string>("LastError")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("last_error");
+
+                b.Property<DateTime>("NextAttemptAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("next_attempt_at_utc");
+
+                b.Property<Guid?>("RecipientUserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("recipient_user_id");
+
+                b.Property<Guid?>("ResentById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("resent_by_id");
+
+                b.Property<DateTime?>("SentAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("sent_at_utc");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(12)
+                    .HasColumnType("character varying(12)")
+                    .HasColumnName("status");
+
+                b.Property<string>("Subject")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("subject");
+
+                b.Property<string>("ToAddress")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("to_address");
+
+                b.Property<string>("Type")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("type");
+
+                b.HasKey("Id")
+                    .HasName("pk_email_deliveries");
+
+                b.HasIndex("EventId")
+                    .HasDatabaseName("ix_email_deliveries_event_id");
+
+                b.HasIndex("NextAttemptAtUtc")
+                    .HasDatabaseName("ix_email_deliveries_due")
+                    .HasFilter("status IN ('queued','retrying')");
+
+                b.HasIndex("ResentById")
+                    .HasDatabaseName("ix_email_deliveries_resent_by_id");
+
+                b.HasIndex("DedupeKey", "CreatedAtUtc")
+                    .HasDatabaseName("ix_email_deliveries_dedupe_key")
+                    .HasFilter("dedupe_key IS NOT NULL");
+
+                b.HasIndex("RecipientUserId", "CreatedAtUtc")
+                    .IsDescending(false, true)
+                    .HasDatabaseName("ix_email_deliveries_recipient");
+
+                b.HasIndex("Status", "CreatedAtUtc")
+                    .IsDescending(false, true)
+                    .HasDatabaseName("ix_email_deliveries_status_created");
+
+                b.ToTable("email_deliveries", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_email_deliveries_language", "language IN ('ar','en')");
+
+                        t.HasCheckConstraint("ck_email_deliveries_status", "status IN ('queued','sending','retrying','sent','failed')");
+                    });
+            });
+
         modelBuilder.Entity("Domain.Entities.JobTitle", b =>
             {
                 b.Property<Guid>("Id")
@@ -887,6 +1020,385 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Domain.Entities.NonWorkingDay", b =>
+            {
+                b.Property<DateOnly>("Date")
+                    .HasColumnType("date")
+                    .HasColumnName("date");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<Guid>("CreatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("created_by_id");
+
+                b.Property<string>("LabelAr")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("label_ar");
+
+                b.Property<string>("LabelEn")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("label_en");
+
+                b.HasKey("Date")
+                    .HasName("pk_non_working_days");
+
+                b.HasIndex("CreatedById")
+                    .HasDatabaseName("ix_non_working_days_created_by_id");
+
+                b.ToTable("non_working_days", "lawms");
+            });
+
+        modelBuilder.Entity("Domain.Entities.Notification", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("ActorUserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("actor_user_id");
+
+                b.Property<string>("Body")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("body");
+
+                b.Property<string>("Category")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("category");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<string>("DedupeKey")
+                    .HasMaxLength(260)
+                    .HasColumnType("character varying(260)")
+                    .HasColumnName("dedupe_key");
+
+                b.Property<DateTime?>("DeletedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("deleted_at_utc");
+
+                b.Property<Guid?>("EventId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("event_id");
+
+                b.Property<bool>("IsHighPriority")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("is_high_priority");
+
+                b.Property<string>("Link")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("link");
+
+                b.Property<DateTime?>("ReadAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("read_at_utc");
+
+                b.Property<Guid>("RecipientUserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("recipient_user_id");
+
+                b.Property<string>("SubjectId")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("subject_id");
+
+                b.Property<string>("SubjectKind")
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("subject_kind");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("title");
+
+                b.Property<string>("Type")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("type");
+
+                b.HasKey("Id")
+                    .HasName("pk_notifications");
+
+                b.HasIndex("ActorUserId")
+                    .HasDatabaseName("ix_notifications_actor_user_id");
+
+                b.HasIndex("EventId")
+                    .HasDatabaseName("ix_notifications_event_id");
+
+                b.HasIndex("RecipientUserId")
+                    .HasDatabaseName("ix_notifications_recipient_unread")
+                    .HasFilter("read_at_utc IS NULL AND deleted_at_utc IS NULL");
+
+                b.HasIndex("DedupeKey", "CreatedAtUtc")
+                    .HasDatabaseName("ix_notifications_dedupe_key")
+                    .HasFilter("dedupe_key IS NOT NULL");
+
+                b.HasIndex("RecipientUserId", "CreatedAtUtc")
+                    .IsDescending(false, true)
+                    .HasDatabaseName("ix_notifications_recipient_created")
+                    .HasFilter("deleted_at_utc IS NULL");
+
+                b.HasIndex("RecipientUserId", "Link")
+                    .HasDatabaseName("ix_notifications_recipient_link")
+                    .HasFilter("read_at_utc IS NULL");
+
+                b.ToTable("notifications", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_notifications_link", "link IS NULL OR link LIKE '/%'");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.NotificationEvent", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("ActorUserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("actor_user_id");
+
+                b.Property<short>("Attempts")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)0)
+                    .HasColumnName("attempts");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<string>("DedupeKey")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("dedupe_key");
+
+                b.Property<string>("LastError")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("last_error");
+
+                b.Property<string>("Payload")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("payload");
+
+                b.Property<DateTime?>("ProcessedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("processed_at_utc");
+
+                b.Property<int?>("RecipientCount")
+                    .HasColumnType("integer")
+                    .HasColumnName("recipient_count");
+
+                b.Property<string>("Type")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("type");
+
+                b.HasKey("Id")
+                    .HasName("pk_notification_events");
+
+                b.HasIndex("ActorUserId")
+                    .HasDatabaseName("ix_notification_events_actor_user_id");
+
+                b.HasIndex("CreatedAtUtc")
+                    .HasDatabaseName("ix_notification_events_pending")
+                    .HasFilter("processed_at_utc IS NULL");
+
+                b.ToTable("notification_events", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_notification_events_payload_size", "octet_length(payload::text) <= 8192");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.NotificationTypeSetting", b =>
+            {
+                b.Property<string>("Type")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("type");
+
+                b.Property<string>("Channel")
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("channel");
+
+                b.Property<bool>("IsEnabled")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_enabled");
+
+                b.Property<bool>("IsLocked")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("is_locked");
+
+                b.Property<DateTime>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<Guid>("UpdatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("updated_by_id");
+
+                b.HasKey("Type", "Channel")
+                    .HasName("pk_notification_type_settings");
+
+                b.HasIndex("UpdatedById")
+                    .HasDatabaseName("ix_notification_type_settings_updated_by_id");
+
+                b.ToTable("notification_type_settings", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_notification_type_settings_channel", "channel IN ('in_app','email')");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.PendingAction", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("AssignedByUserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("assigned_by_user_id");
+
+                b.Property<Guid>("AssigneeUserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("assignee_user_id");
+
+                b.Property<DateOnly?>("DueDate")
+                    .HasColumnType("date")
+                    .HasColumnName("due_date");
+
+                b.Property<short>("EscalationLevel")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)0)
+                    .HasColumnName("escalation_level");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("kind");
+
+                b.Property<DateTime?>("LastEscalatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("last_escalated_at_utc");
+
+                b.Property<DateTime?>("LastRemindedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("last_reminded_at_utc");
+
+                b.Property<string>("Link")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("link");
+
+                b.Property<DateTime>("OpenedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("opened_at_utc");
+
+                b.Property<string>("Outcome")
+                    .HasMaxLength(12)
+                    .HasColumnType("character varying(12)")
+                    .HasColumnName("outcome");
+
+                b.Property<string>("Priority")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("priority");
+
+                b.Property<DateTime?>("PriorityChangedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("priority_changed_at_utc");
+
+                b.Property<string>("Reference")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("reference");
+
+                b.Property<short>("ReminderCount")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)0)
+                    .HasColumnName("reminder_count");
+
+                b.Property<DateTime?>("ResolvedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("resolved_at_utc");
+
+                b.Property<string>("SubjectId")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("subject_id");
+
+                b.Property<string>("TitleAr")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("title_ar");
+
+                b.Property<string>("TitleEn")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("title_en");
+
+                b.HasKey("Id")
+                    .HasName("pk_pending_actions");
+
+                b.HasIndex("AssignedByUserId")
+                    .HasDatabaseName("ix_pending_actions_assigned_by_user_id");
+
+                b.HasIndex("AssigneeUserId")
+                    .HasDatabaseName("ix_pending_actions_assignee_open")
+                    .HasFilter("resolved_at_utc IS NULL");
+
+                b.HasIndex("Priority", "OpenedAtUtc")
+                    .HasDatabaseName("ix_pending_actions_open_priority")
+                    .HasFilter("resolved_at_utc IS NULL");
+
+                b.HasIndex("Kind", "SubjectId", "AssigneeUserId")
+                    .IsUnique()
+                    .HasDatabaseName("ux_pending_actions_open")
+                    .HasFilter("resolved_at_utc IS NULL");
+
+                b.ToTable("pending_actions", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_pending_actions_link", "link LIKE '/%'");
+
+                        t.HasCheckConstraint("ck_pending_actions_outcome", "outcome IS NULL OR outcome IN ('acted','reassigned','cancelled')");
+
+                        t.HasCheckConstraint("ck_pending_actions_priority", "priority IN ('low','medium','high','urgent')");
+                    });
+            });
+
         modelBuilder.Entity("Domain.Entities.RefreshToken", b =>
             {
                 b.Property<Guid>("Id")
@@ -989,6 +1501,78 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ix_user_availability_updated_by_id");
 
                 b.ToTable("user_availability", "lawms");
+            });
+
+        modelBuilder.Entity("Domain.Entities.UserNotificationPreference", b =>
+            {
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
+                b.Property<string>("Type")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("type");
+
+                b.Property<string>("Channel")
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("channel");
+
+                b.Property<bool>("IsEnabled")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_enabled");
+
+                b.Property<DateTime>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<Guid>("UpdatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("updated_by_id");
+
+                b.HasKey("UserId", "Type", "Channel")
+                    .HasName("pk_user_notification_preferences");
+
+                b.HasIndex("UpdatedById")
+                    .HasDatabaseName("ix_user_notification_preferences_updated_by_id");
+
+                b.HasIndex("Type", "Channel")
+                    .HasDatabaseName("ix_user_notification_preferences_type");
+
+                b.ToTable("user_notification_preferences", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_user_notification_preferences_channel", "channel IN ('in_app','email')");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.UserNotificationSettings", b =>
+            {
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
+                b.Property<bool>("PauseAllEmail")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("pause_all_email");
+
+                b.Property<DateTime>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<Guid>("UpdatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("updated_by_id");
+
+                b.HasKey("UserId")
+                    .HasName("pk_user_notification_settings");
+
+                b.HasIndex("UpdatedById")
+                    .HasDatabaseName("ix_user_notification_settings_updated_by_id");
+
+                b.ToTable("user_notification_settings", "lawms");
             });
 
         modelBuilder.Entity("Domain.Entities.UserPermissionOverride", b =>
@@ -1183,6 +1767,43 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Domain.Entities.WorkingTimeSettings", b =>
+            {
+                b.Property<short>("Id")
+                    .HasColumnType("smallint")
+                    .HasColumnName("id");
+
+                b.Property<string>("TimeZone")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("time_zone");
+
+                b.Property<DateTime>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<Guid>("UpdatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("updated_by_id");
+
+                b.Property<string>("Week")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("week");
+
+                b.HasKey("Id")
+                    .HasName("pk_working_time_settings");
+
+                b.HasIndex("UpdatedById")
+                    .HasDatabaseName("ix_working_time_settings_updated_by_id");
+
+                b.ToTable("working_time_settings", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_working_time_settings_single_row", "id = 1");
+                    });
+            });
+
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
             {
                 var id = b.Property<int>("Id")
@@ -1301,6 +1922,16 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("user_tokens", "lawms");
             });
 
+        modelBuilder.Entity("Domain.Entities.ActionReminderPolicy", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UpdatedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_action_reminder_policies_updated_by");
+            });
+
         modelBuilder.Entity("Domain.Entities.ApplicationRoleClaim", b =>
             {
                 b.HasOne("Domain.Entities.ApplicationRole", null)
@@ -1324,16 +1955,6 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("JobTitleId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .HasConstraintName("fk_users_job_titles");
-            });
-
-        modelBuilder.Entity("Domain.Entities.AuditAlert", b =>
-            {
-                b.HasOne("Domain.Entities.ApplicationUser", null)
-                    .WithMany()
-                    .HasForeignKey("RecipientUserId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired()
-                    .HasConstraintName("fk_audit_alerts_recipient");
             });
 
         modelBuilder.Entity("Domain.Entities.AuditEventRecipient", b =>
@@ -1395,6 +2016,27 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("fk_audit_supervisions_supervisor");
             });
 
+        modelBuilder.Entity("Domain.Entities.EmailDelivery", b =>
+            {
+                b.HasOne("Domain.Entities.NotificationEvent", null)
+                    .WithMany()
+                    .HasForeignKey("EventId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_email_deliveries_event");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("RecipientUserId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_email_deliveries_recipient");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("ResentById")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_email_deliveries_resent_by");
+            });
+
         modelBuilder.Entity("Domain.Entities.JobTitleRole", b =>
             {
                 b.HasOne("Domain.Entities.JobTitle", null)
@@ -1410,6 +2052,73 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired()
                     .HasConstraintName("fk_job_title_roles_roles");
+            });
+
+        modelBuilder.Entity("Domain.Entities.NonWorkingDay", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("CreatedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_non_working_days_created_by");
+            });
+
+        modelBuilder.Entity("Domain.Entities.Notification", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("ActorUserId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_notifications_actor");
+
+                b.HasOne("Domain.Entities.NotificationEvent", null)
+                    .WithMany()
+                    .HasForeignKey("EventId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_notifications_event");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("RecipientUserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_notifications_recipient");
+            });
+
+        modelBuilder.Entity("Domain.Entities.NotificationEvent", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("ActorUserId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_notification_events_actor");
+            });
+
+        modelBuilder.Entity("Domain.Entities.NotificationTypeSetting", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UpdatedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_notification_type_settings_updated_by");
+            });
+
+        modelBuilder.Entity("Domain.Entities.PendingAction", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("AssignedByUserId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_pending_actions_assigned_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("AssigneeUserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_pending_actions_assignee");
             });
 
         modelBuilder.Entity("Domain.Entities.RefreshToken", b =>
@@ -1443,6 +2152,40 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired()
                     .HasConstraintName("fk_user_availability_users");
+            });
+
+        modelBuilder.Entity("Domain.Entities.UserNotificationPreference", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UpdatedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_user_notification_preferences_updated_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_user_notification_preferences_user");
+            });
+
+        modelBuilder.Entity("Domain.Entities.UserNotificationSettings", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UpdatedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_user_notification_settings_updated_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_user_notification_settings_user");
             });
 
         modelBuilder.Entity("Domain.Entities.UserPermissionOverride", b =>
@@ -1480,6 +2223,16 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired()
                     .HasConstraintName("fk_user_sessions_users");
+            });
+
+        modelBuilder.Entity("Domain.Entities.WorkingTimeSettings", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UpdatedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_working_time_settings_updated_by");
             });
 
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>

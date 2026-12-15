@@ -52,6 +52,12 @@ public enum AuditAction
     AuditSupervisionChanged,
     AuditExported,
     AuditPurged,
+
+    // Feature 04: notifications
+    NotificationPreferencesChanged,
+    UserNotificationPreferencesChanged,
+    NotificationSettingsChanged,
+    EmailDeliveryResent,
 }
 
 public static class AuditActions

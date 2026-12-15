@@ -3,6 +3,7 @@ using Application.DTOs.Admin;
 using Application.DTOs.Auths;
 using Application.Interfaces;
 using Domain.Errors;
+using Infrastructure.Notifications;
 using Infrastructure.Persistence;
 
 namespace Infrastructure.Services;
@@ -12,6 +13,7 @@ internal sealed class PermissionAdminService(
     IEffectivePermissionService effective,
     IUserSecurityService security,
     IAuditService audit,
+    AccessNotifications access,
     ICurrentUser currentUser,
     AdminSupport support) : IPermissionAdminService
 {
@@ -116,6 +118,7 @@ internal sealed class PermissionAdminService(
             return result.Error;
 
         await security.InvalidateTokensAsync(userId, ct);
+        access.PermissionExceptionChanged(userId, request.Permission, request.IsGranted ? "granted" : "denied");
         await audit.LogAsync(request.IsGranted ? AuditAction.OverrideGranted : AuditAction.OverrideDenied, AuditOutcome.Success,
             "User", userId.ToString(), $"{request.Permission} {(request.IsGranted ? "granted" : "denied")} for the user: {request.Reason}",
             newValues: new { request.Permission, request.IsGranted, request.Reason, request.ExpiresAt }, ct: ct);
@@ -139,6 +142,7 @@ internal sealed class PermissionAdminService(
             return result;
 
         await security.InvalidateTokensAsync(userId, ct);
+        access.PermissionExceptionChanged(userId, item.Permission, "removed");
         await audit.LogAsync(AuditAction.OverrideRevoked, AuditOutcome.Success, "User", userId.ToString(),
             $"Override {item.Permission} ({(item.IsGranted ? "grant" : "deny")}) revoked.",
             oldValues: new { item.Permission, item.IsGranted, item.Reason }, ct: ct);

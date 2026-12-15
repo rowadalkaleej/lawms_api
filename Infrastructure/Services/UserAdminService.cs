@@ -8,6 +8,8 @@ using Application.Interfaces;
 using Domain.Errors;
 using Infrastructure.Authentication;
 using Infrastructure.Email;
+using Application.Abstractions.Notifications;
+using Infrastructure.Notifications;
 using Infrastructure.Persistence;
 
 namespace Infrastructure.Services;
@@ -23,6 +25,8 @@ internal sealed class UserAdminService(
     IOptions<FrontendOptions> frontend,
     AdminSupport support,
     UserRoleStore roleStore,
+    AccessNotifications access,
+    INotificationPublisher notifications,
     TimeProvider time,
     ILogger<UserAdminService> logger) : IUserAdminService
 {
@@ -201,6 +205,9 @@ internal sealed class UserAdminService(
         if (!plan.IsEmpty)
             await security.InvalidateTokensAsync(userId, ct);
 
+        await access.JobTitleChangedAsync(userId, newTitle.Id, ct);
+        if (!plan.IsEmpty)
+            await access.RolesChangedAsync(userId, plan.Add, plan.Remove, ct);
         var oldCode = oldTitleId is null ? null : await db.JobTitles.Where(t => t.Id == oldTitleId).Select(t => t.Code).FirstOrDefaultAsync(ct);
         await audit.LogAsync(AuditAction.UserUpdated, AuditOutcome.Success, UserEntity, userId.ToString(),
             $"User {user.Email} updated.", old, Snapshot(user), ct: ct);
@@ -290,6 +297,8 @@ internal sealed class UserAdminService(
         await userManager.UpdateAsync(user);
         stampCache.Evict(userId);
         await security.RevokeAllSessionsAsync(userId, SessionRevokeReason.AdminReset, ct: ct);
+        notifications.Publish(new NotificationRequest(NotificationTypes.PasswordResetByAdmin, RecipientSpec.User(userId),
+            currentUser.IsAuthenticated ? currentUser.UserId : null, new NotificationSubject("user", userId.ToString())));
 
         await audit.LogAsync(AuditAction.PasswordResetByAdmin, AuditOutcome.Success, UserEntity, userId.ToString(),
             $"Password of {user.Email} reset by an administrator; all sessions revoked.", ct: ct);
@@ -357,6 +366,7 @@ internal sealed class UserAdminService(
         var before = current.Select(c => c.RoleId).ToList();
         var after = before.Except(toRemove).Concat(toAdd).ToList();
         var names = await RoleNamesAsync(before.Concat(after), ct);
+        await access.RolesChangedAsync(userId, toAdd, toRemove, ct);
         await audit.LogAsync(AuditAction.RolesChanged, AuditOutcome.Success, UserEntity, userId.ToString(),
             "User roles changed.",
             new { Roles = before.Select(id => names[id]).Order(StringComparer.Ordinal) },

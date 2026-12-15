@@ -12,6 +12,9 @@ public sealed class RateLimitOptions
     public int RefreshPerIpPerMinute { get; init; } = 30;    // R19
     public int PhotoUploadsPerUserPerHour { get; init; } = 10; // feature 02, P7
     public int AuditExportsPerUserPer10Minutes { get; init; } = 5; // feature 03, 05-api §6
+    public int NotificationReadsPerUserPerMinute { get; init; } = 120; // feature 04, 05-api §8
+    public int NotificationWritesPerUserPerMinute { get; init; } = 60;
+    public int EmailResendsPerUserPerMinute { get; init; } = 10;
 }
 
 public static class RateLimitPolicies
@@ -20,6 +23,9 @@ public static class RateLimitPolicies
     public const string Refresh = "auth-refresh";
     public const string PhotoUpload = "photo-upload";
     public const string AuditExport = "audit-export";
+    public const string NotificationRead = "notification-read";
+    public const string NotificationWrite = "notification-write";
+    public const string EmailResend = "email-resend";
 
     /// <summary>Per-IP limits (R19). Per-account limits live in the auth service, which knows the account.</summary>
     public static IServiceCollection AddAuthRateLimits(this IServiceCollection services, IConfiguration configuration)
@@ -56,9 +62,22 @@ public static class RateLimitPolicies
                     Window = TimeSpan.FromMinutes(10),
                     QueueLimit = 0,
                 }));
+            options.AddPolicy(NotificationRead, http => PerUser(http, "notif-read", limits.NotificationReadsPerUserPerMinute));
+            options.AddPolicy(NotificationWrite, http => PerUser(http, "notif-write", limits.NotificationWritesPerUserPerMinute));
+            options.AddPolicy(EmailResend, http => PerUser(http, "email-resend", limits.EmailResendsPerUserPerMinute));
         });
         return services;
     }
+
+    private static RateLimitPartition<string> PerUser(HttpContext http, string prefix, int permitsPerMinute) =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            prefix + ":" + (http.User.FindFirst("sub")?.Value ?? http.Connection.RemoteIpAddress?.ToString() ?? "unknown"),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = permitsPerMinute,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            });
 
     private static RateLimitPartition<string> PerIp(HttpContext http, int permitsPerMinute) =>
         RateLimitPartition.GetFixedWindowLimiter(

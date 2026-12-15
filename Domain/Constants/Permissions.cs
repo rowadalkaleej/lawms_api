@@ -146,6 +146,14 @@ public static class Permissions
         public const string Manage = "configuration.manage";
     }
 
+    /// <summary>Feature 04: notification settings, other users' preferences, email delivery log.</summary>
+    public static class Notifications
+    {
+        public const string Configure = "notifications.configure";
+        public const string ManageUserPreferences = "notifications.manage_user_preferences";
+        public const string ViewDeliveries = "notifications.view_deliveries";
+    }
+
     /// <summary>Every permission key declared above.</summary>
     public static IReadOnlyList<string> All { get; } = typeof(Permissions)
         .GetNestedTypes(BindingFlags.Public | BindingFlags.Static)

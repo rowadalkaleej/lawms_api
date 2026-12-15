@@ -73,6 +73,11 @@ public static class AuditEventCatalog
         S(AuditAction.AuditSupervisionChanged, AuditModules.Audit, "Audit supervisors changed", "تغيير مشرفي التدقيق"),
         S(AuditAction.AuditExported, AuditModules.Audit, "Audit log exported", "تصدير سجل التدقيق"),
         S(AuditAction.AuditPurged, AuditModules.Audit, "Old audit entries removed", "حذف سجلات التدقيق القديمة"),
+
+        N(AuditAction.NotificationPreferencesChanged, AuditModules.Notifications, "Notification preferences changed", "تغيير تفضيلات الإشعارات"),
+        S(AuditAction.UserNotificationPreferencesChanged, AuditModules.Notifications, "User's notification preferences changed", "تغيير تفضيلات إشعارات مستخدم"),
+        S(AuditAction.NotificationSettingsChanged, AuditModules.Notifications, "Notification settings changed", "تغيير إعدادات الإشعارات", critical: true),
+        N(AuditAction.EmailDeliveryResent, AuditModules.Notifications, "Email resent", "إعادة إرسال بريد"),
     ];
 
     private static readonly Dictionary<AuditAction, AuditEventDefinition> ByAction = All.ToDictionary(e => e.Action);

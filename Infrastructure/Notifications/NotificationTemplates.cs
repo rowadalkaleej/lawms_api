@@ -1,0 +1,266 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+
+namespace Infrastructure.Notifications;
+
+/// <summary>One item of an action-required list (09 §10), carried in the event parameters as JSON.</summary>
+internal sealed record ActionListItem(
+    string Reference, string TitleEn, string TitleAr, string Priority, string Link, int WaitingMinutes, DateOnly? Due, bool Escalated);
+
+/// <summary>What a template produces for one recipient (A5).</summary>
+internal sealed record RenderedNotification(string Title, string? Body, string? Link, string EmailSubject, string EmailHtml);
+
+/// <summary>Values every template can use, filled by the dispatcher.</summary>
+internal sealed record TemplateContext(
+    NotificationTypeDefinition Type,
+    bool Arabic,
+    IReadOnlyDictionary<string, string> P,
+    string? ActorEn,
+    string? ActorAr,
+    string? SubjectLink,
+    string? SubjectReference,
+    DateTime OccurredAtUtc,
+    string AppOrigin);
+
+/// <summary>
+/// Bilingual texts of every notification type (03-design §4, 09 §10). Plain C# (A6): short, compile-checked,
+/// HTML-encoded in the email. Mails carry no secrets and no old / new values (N9).
+/// </summary>
+internal static class NotificationTemplates
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly TimeZoneInfo Riyadh = TimeZoneInfo.FindSystemTimeZoneById("Asia/Riyadh");
+
+    public static RenderedNotification Render(TemplateContext c)
+    {
+        var (title, body, link, items) = Texts(c);
+        var brand = c.Arabic ? "رواد القانونية" : "Rowad Legal";
+        var subject = $"[{brand}] {title}";
+        var html = EmailLayout.Build(c, title, body, link, items);
+        return new RenderedNotification(title, body, link, subject, html);
+    }
+
+    private static string Get(TemplateContext c, string key, string fallback = "") =>
+        c.P.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v : fallback;
+
+    private static string L(TemplateContext c, string key) => Get(c, key + (c.Arabic ? "Ar" : "En"), Get(c, key + "En"));
+
+    private static string Actor(TemplateContext c) =>
+        (c.Arabic ? c.ActorAr : c.ActorEn) is { Length: > 0 } name ? name : (c.Arabic ? "مدير النظام" : "An administrator");
+
+    public static string When(DateTime utc, bool arabic) =>
+        TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), Riyadh)
+            .ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + (arabic ? " (الرياض)" : " (Riyadh)");
+
+    private static (string Title, string? Body, string? Link, IReadOnlyList<ActionListItem>? Items) Texts(TemplateContext c)
+    {
+        var ar = c.Arabic;
+        var when = When(c.OccurredAtUtc, ar);
+        switch (c.Type.Key)
+        {
+            case NotificationTypes.PasswordChanged:
+                return (ar ? "تم تغيير كلمة المرور" : "Your password was changed",
+                    ar ? $"تم تغيير كلمة مرور حسابك في {when}. إذا لم تقم بذلك فتواصل مع مدير النظام فورًا."
+                       : $"The password of your account was changed on {when}. If this was not you, contact your administrator right away.",
+                    "/profile", null);
+            case NotificationTypes.PasswordResetByAdmin:
+                return (ar ? "أعاد مدير النظام تعيين كلمة المرور" : "Your password was reset by an administrator",
+                    ar ? $"أعاد {Actor(c)} تعيين كلمة مرورك في {when}. ادخل بكلمة المرور المؤقتة التي أُعطيت لك واختر كلمة جديدة."
+                       : $"{Actor(c)} reset your password on {when}. Sign in with the temporary password you were given and choose a new one.",
+                    "/profile", null);
+            case NotificationTypes.NewSignIn:
+                {
+                    var device = Get(c, "device", ar ? "متصفح غير معروف" : "an unknown browser");
+                    var ip = Get(c, "ip", "-");
+                    return (ar ? "تسجيل دخول جديد إلى حسابك" : "New sign-in to your account",
+                        ar ? $"تم الدخول إلى حسابك من {device} (IP {ip}) في {when}. إذا لم تكن أنت فغيّر كلمة المرور."
+                           : $"Your account was used from {device} (IP {ip}) on {when}. If this was not you, change your password.",
+                        "/profile", null);
+                }
+            case NotificationTypes.SuspiciousSession:
+                return (ar ? "أُنهيت جميع جلساتك لحمايتك" : "All your sessions were ended for your safety",
+                    ar ? $"استُخدم رمز دخول قديم مرة أخرى في {when}، لذا أنهينا كل جلساتك. ادخل من جديد، وغيّر كلمة المرور إذا لم تتوقع ذلك."
+                       : $"An old sign-in token was used again on {when}, so we ended all your sessions. Sign in again, and change your password if you did not expect this.",
+                    "/profile", null);
+            case NotificationTypes.AccountLocked:
+                {
+                    var minutes = Get(c, "minutes", "15");
+                    return (ar ? "تم قفل حسابك" : "Your account was locked",
+                        ar ? $"قُفل حسابك في {when} بعد عدة محاولات دخول فاشلة. يُفتح تلقائيًا بعد {minutes} دقيقة، أو أعد تعيين كلمة المرور."
+                           : $"Your account was locked on {when} after several failed sign-ins. It unlocks by itself after {minutes} minutes, or you can reset your password.",
+                        "/auth/forgot-password", null);
+                }
+            case NotificationTypes.RolesChanged:
+                {
+                    var added = L(c, "added");
+                    var removed = L(c, "removed");
+                    var parts = new List<string>();
+                    if (added.Length > 0) parts.Add(ar ? $"أُضيف: {added}" : $"Added: {added}");
+                    if (removed.Length > 0) parts.Add(ar ? $"أُزيل: {removed}" : $"Removed: {removed}");
+                    var detail = parts.Count > 0 ? " " + string.Join(ar ? "، " : "; ", parts) + "." : string.Empty;
+                    return (ar ? "تغيّرت أدوارك" : "Your roles changed",
+                        ar ? $"غيّر {Actor(c)} أدوارك.{detail}" : $"{Actor(c)} changed your roles.{detail}",
+                        "/profile", null);
+                }
+            case NotificationTypes.PermissionExceptionChanged:
+                {
+                    var permission = L(c, "permission");
+                    var kind = Get(c, "kind");
+                    var verbEn = kind switch { "granted" => "granted you", "denied" => "denied you", _ => "removed your exception for" };
+                    var verbAr = kind switch { "granted" => "منحك", "denied" => "حجب عنك", _ => "ألغى استثناءك في" };
+                    return (ar ? "تغيّرت استثناءات صلاحياتك" : "Your permission exceptions changed",
+                        ar ? $"{Actor(c)} {verbAr} صلاحية «{permission}»." : $"{Actor(c)} {verbEn} the permission \"{permission}\".",
+                        "/profile", null);
+                }
+            case NotificationTypes.JobTitleChanged:
+                {
+                    var title = L(c, "title");
+                    return (ar ? "تغيّر مسماك الوظيفي" : "Your job title changed",
+                        ar ? (title.Length > 0 ? $"مسماك الوظيفي الآن «{title}»، وتغيّرت أدوارك تبعًا له." : "أُزيل مسماك الوظيفي.")
+                           : (title.Length > 0 ? $"Your job title is now \"{title}\", and your roles follow it." : "Your job title was removed."),
+                        "/profile", null);
+                }
+            case NotificationTypes.AvailabilityChangedByOther:
+                {
+                    var available = Get(c, "isAvailable") == "true";
+                    var from = Get(c, "availableFrom");
+                    var text = available
+                        ? (ar ? $"حدّدك {Actor(c)} متاحًا." : $"{Actor(c)} marked you available.")
+                        : (ar ? $"حدّدك {Actor(c)} غير متاح" + (from.Length > 0 ? $" حتى {from}." : ".")
+                              : $"{Actor(c)} marked you not available" + (from.Length > 0 ? $" until {from}." : "."));
+                    return (ar ? "تغيّرت حالة توفرك" : "Your availability was changed", text, "/profile", null);
+                }
+            case NotificationTypes.AvailableAgain:
+                return (ar ? "أصبحت متاحًا مجددًا" : "You are available again",
+                    ar ? "وصل التاريخ الذي حددته، فأصبحت متاحًا لاستلام العمل." : "The date you set has come: you are available for work again.",
+                    "/profile", null);
+            case NotificationTypes.AuditAlert:
+                {
+                    var eventLabel = L(c, "event");
+                    var outcome = Get(c, "outcome") == "Failure" ? (ar ? "فشل" : "Failure") : (ar ? "نجاح" : "Success");
+                    var by = Get(c, "actorEmail", ar ? "النظام" : "System");
+                    var record = Get(c, "record", "-");
+                    return (ar ? $"تنبيه تدقيق: {eventLabel}" : $"Audit alert: {eventLabel}",
+                        ar ? $"المستخدم: {by} · النتيجة: {outcome} · السجل: {record} · الوقت: {when}"
+                           : $"By: {by} · Outcome: {outcome} · Record: {record} · When: {when}",
+                        c.SubjectLink, null);
+                }
+            case NotificationTypes.SupervisionAssigned:
+                {
+                    var count = Get(c, "count", "1");
+                    return (ar ? "أصبحت مشرفًا على موظفين" : "You supervise new employees",
+                        ar ? $"عيّنك {Actor(c)} مشرف تدقيق على {count} موظف إضافي. يمكنك متابعة نشاطهم."
+                           : $"{Actor(c)} made you audit supervisor of {count} more employee(s). You can follow their activity.",
+                        "/audit/supervised", null);
+                }
+            case NotificationTypes.ActionReminder:
+                {
+                    var items = Items(c);
+                    var n = Get(c, "total", items.Count.ToString(CultureInfo.InvariantCulture));
+                    var escalated = items.Any(i => i.Escalated);
+                    return (ar ? $"{n} عناصر بانتظار إجرائك" : $"{n} item(s) need your action",
+                        (ar ? "لم تتخذ إجراءً بعد في هذه العناصر عالية الأولوية. افتح كلًّا منها واتخذ الإجراء."
+                            : "You have not acted on these high-priority items yet. Open each one and take action.")
+                        + (escalated ? (ar ? " بعضها صُعّد إلى المسؤولين." : " Some were escalated to your supervisors.") : string.Empty)
+                        + " " + Refs(items),
+                        "/notifications?tab=actions", items);
+                }
+            case NotificationTypes.ActionEscalation:
+                {
+                    var items = Items(c);
+                    var name = L(c, "assignee");
+                    var n = Get(c, "total", items.Count.ToString(CultureInfo.InvariantCulture));
+                    return (ar ? $"تصعيد: لدى {name} {n} عناصر متأخرة" : $"Escalation: {name} has {n} item(s) waiting",
+                        (ar ? $"لم يتخذ {name} إجراءً في هذه العناصر عالية الأولوية في الوقت المحدد. "
+                            : $"{name} has not acted on these high-priority items in time. ") + Refs(items),
+                        "/notifications?tab=actions", items);
+                }
+            default:
+                return (ar ? c.Type.NameAr : c.Type.NameEn, null, c.SubjectLink, null);
+        }
+    }
+
+    private static List<ActionListItem> Items(TemplateContext c) =>
+        c.P.TryGetValue("items", out var json) ? JsonSerializer.Deserialize<List<ActionListItem>>(json, Json) ?? [] : [];
+
+    private static string Refs(IReadOnlyList<ActionListItem> items) =>
+        string.Join(", ", items.Take(3).Select(i => i.Reference)) + (items.Count > 3 ? " …" : string.Empty);
+
+    public static string SerializeItems(IReadOnlyList<ActionListItem> items) => JsonSerializer.Serialize(items, Json);
+}
+
+/// <summary>Branded HTML shell of every notification email (03-design §7.1), RTL for Arabic.</summary>
+internal static class EmailLayout
+{
+    private static readonly HtmlEncoder Html = HtmlEncoder.Default;
+
+    public static string Build(TemplateContext c, string title, string? body, string? link, IReadOnlyList<ActionListItem>? items)
+    {
+        var ar = c.Arabic;
+        var dir = ar ? "rtl" : "ltr";
+        var align = ar ? "right" : "left";
+        var font = ar ? "'DIN Next LT Arabic',Tahoma,Arial,sans-serif" : "'DIN Next LT Arabic',Segoe UI,Arial,sans-serif";
+        var brand = ar ? "رواد القانونية" : "Rowad Legal";
+        var sb = new StringBuilder();
+        sb.Append($"<!DOCTYPE html><html lang=\"{(ar ? "ar" : "en")}\" dir=\"{dir}\"><head><meta charset=\"utf-8\"><title>{E(title)}</title></head>");
+        sb.Append($"<body style=\"margin:0;padding:0;background:#EEF4FC;font-family:{font};direction:{dir};text-align:{align};color:#1F2A44\">");
+        sb.Append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#EEF4FC;padding:24px 0\"><tr><td align=\"center\">");
+        sb.Append("<table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:600px;width:100%;background:#ffffff;border-radius:14px;overflow:hidden\">");
+        sb.Append($"<tr><td style=\"background:#264089;padding:18px 24px;color:#ffffff;font-size:20px;font-weight:bold;border-bottom:4px solid #F68C1F\">{E(brand)}</td></tr>");
+        sb.Append($"<tr><td style=\"padding:24px\"><h1 style=\"margin:0 0 12px;font-size:20px;color:#264089\">{E(title)}</h1>");
+        if (body is { Length: > 0 })
+            sb.Append($"<p style=\"margin:0 0 16px;font-size:15px;line-height:1.7\">{E(body)}</p>");
+
+        if (items is { Count: > 0 })
+        {
+            sb.Append("<table role=\"presentation\" width=\"100%\" cellpadding=\"8\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:14px;margin:0 0 16px\">");
+            sb.Append($"<tr style=\"background:#F3F6FB;color:#264089\"><th align=\"{align}\">{(ar ? "المرجع" : "Reference")}</th><th align=\"{align}\">{(ar ? "العنوان" : "Title")}</th><th align=\"{align}\">{(ar ? "الأولوية" : "Priority")}</th><th align=\"{align}\">{(ar ? "ينتظر منذ" : "Waiting")}</th><th align=\"{align}\">{(ar ? "الاستحقاق" : "Due")}</th><th></th></tr>");
+            foreach (var i in items)
+            {
+                var color = i.Priority == Priorities.Urgent ? "#C8372D" : i.Priority == Priorities.High ? "#D9861C" : "#3F7FD0";
+                var label = PriorityLabel(i.Priority, ar);
+                sb.Append("<tr style=\"border-bottom:1px solid #E3E8F0\">");
+                sb.Append($"<td>{E(i.Reference)}</td><td>{E(ar ? i.TitleAr : i.TitleEn)}</td>");
+                sb.Append($"<td><span style=\"color:#ffffff;background:{color};border-radius:10px;padding:2px 8px;font-size:12px\">{E(label)}</span></td>");
+                sb.Append($"<td>{E(Waiting(i.WaitingMinutes, ar))}</td><td>{E(i.Due?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "-")}</td>");
+                sb.Append($"<td><a href=\"{E(c.AppOrigin + i.Link)}\" style=\"color:#264089\">{(ar ? "فتح" : "Open")}</a></td></tr>");
+            }
+            sb.Append("</table>");
+        }
+
+        if (link is { Length: > 0 })
+            sb.Append($"<p style=\"margin:8px 0 0\"><a href=\"{E(c.AppOrigin + link)}\" style=\"display:inline-block;background:#F68C1F;color:#ffffff;text-decoration:none;padding:10px 20px;border-radius:20px;font-weight:bold\">{(ar ? "فتح في رواد القانونية" : "Open in Rowad Legal")}</a></p>");
+
+        var mandatory = c.Type.IsMandatory(NotificationChannel.Email);
+        var footer = mandatory
+            ? (c.Type.Category == NotificationCategories.ActionRequired
+                ? (ar ? "يُرسل هذا التذكير دائمًا حتى تتخذ الإجراء." : "This reminder is always sent until you act.")
+                : (ar ? "رسالة الأمان هذه تُرسل دائمًا." : "This security email is always sent."))
+            : (ar ? "وصلك هذا البريد بحسب تفضيلات الإشعارات لديك." : "You get this email because of your notification preferences.");
+        sb.Append($"</td></tr><tr><td style=\"padding:14px 24px;background:#F3F6FB;font-size:12px;color:#5B6680\">{E(footer)}");
+        if (!mandatory)
+            sb.Append($" <a href=\"{E(c.AppOrigin + "/notifications/preferences")}\" style=\"color:#264089\">{(ar ? "غيّر الرسائل التي تصلك" : "Change which emails you get")}</a>");
+        sb.Append("</td></tr></table></td></tr></table></body></html>");
+        return sb.ToString();
+    }
+
+    public static string PriorityLabel(string priority, bool ar) => priority switch
+    {
+        Priorities.Urgent => ar ? "عاجلة" : "Urgent",
+        Priorities.High => ar ? "عالية" : "High",
+        Priorities.Medium => ar ? "متوسطة" : "Medium",
+        _ => ar ? "منخفضة" : "Low",
+    };
+
+    private static string Waiting(int minutes, bool ar)
+    {
+        var hours = minutes / 60;
+        if (hours < 1)
+            return ar ? $"{minutes} دقيقة" : $"{minutes} min";
+        return hours < 48 ? (ar ? $"{hours} ساعة" : $"{hours} h") : (ar ? $"{hours / 24} يوم" : $"{hours / 24} days");
+    }
+
+    private static string E(string value) => Html.Encode(value);
+}

@@ -35,8 +35,11 @@ public static class DependencyInjection
         var connectionString = configuration.GetConnectionString("DefaultConnection")
             ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is not configured.");
 
-        services.AddDbContext<ApplicationDbContext>(options => options.UseNpgsql(connectionString, npgsql =>
-            npgsql.MigrationsHistoryTable("__ef_migrations_history", ApplicationDbContext.Schema)));
+        services.AddSingleton<Notifications.OutboxSignal>();
+        services.AddSingleton<Notifications.OutboxInterceptor>();
+        services.AddDbContext<ApplicationDbContext>((sp, options) => options
+            .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", ApplicationDbContext.Schema))
+            .AddInterceptors(sp.GetRequiredService<Notifications.OutboxInterceptor>()));
         services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<ApplicationDbContext>());
         return services;
     }
@@ -110,7 +113,6 @@ public static class DependencyInjection
         services.AddScoped<IAvailabilityReader>(sp => sp.GetRequiredService<AvailabilityService>());
         services.AddScoped<ILookupService, LookupService>();
         services.AddSingleton<AuditSettingsCache>();
-        services.AddSingleton<AuditAlertQueue>();
         services.AddScoped<IAuditQueryService, AuditQueryService>();
         services.AddScoped<IAuditSettingsService, AuditSettingsService>();
         services.AddScoped<AuditPurger>();
@@ -119,7 +121,11 @@ public static class DependencyInjection
         services.AddScoped<IPermissionAdminService, PermissionAdminService>();
 
         services.AddOptions<FrontendOptions>().BindConfiguration(FrontendOptions.SectionName)
-            .ValidateDataAnnotations().ValidateOnStart();
+            .ValidateDataAnnotations()
+            .Validate(o => string.IsNullOrWhiteSpace(o.AppUrl)
+                || (Uri.TryCreate(o.AppUrl, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp)),
+                "Frontend:AppUrl must be empty or an absolute http(s) URL.")
+            .ValidateOnStart();
         services.AddOptions<EmailOptions>().BindConfiguration(EmailOptions.SectionName)
             .ValidateDataAnnotations().ValidateOnStart();
         var provider = configuration[$"{EmailOptions.SectionName}:Provider"] ?? EmailOptions.ProviderSmtp;
@@ -128,10 +134,44 @@ public static class DependencyInjection
         else
             services.AddSingleton<IEmailSender, SmtpEmailSender>();
 
+        services.AddNotifications(configuration);
+
         services.AddHostedService<SessionCleanupService>();
         services.AddHostedService<DailyMaintenanceService>();
-        if (configuration.GetValue("Audit:AlertsEnabled", true))
-            services.AddHostedService<AuditAlertSender>();
+        return services;
+    }
+
+    /// <summary>Feature 04: notification pipeline, preferences, email worker, action reminders, live hub.</summary>
+    private static IServiceCollection AddNotifications(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<Notifications.NotificationOptions>().BindConfiguration(Notifications.NotificationOptions.SectionName);
+        services.AddSignalR();
+        services.AddSingleton<Microsoft.AspNetCore.SignalR.IUserIdProvider, Notifications.SubjectUserIdProvider>();
+        services.AddSingleton<Notifications.HubConnectionRegistry>();
+        services.AddSingleton<Notifications.INotificationRealtime, Notifications.NotificationRealtime>();
+        services.AddSingleton<Notifications.NotificationSettingsCache>();
+
+        services.AddScoped<Application.Abstractions.Notifications.INotificationPublisher, Notifications.NotificationPublisher>();
+        services.AddScoped<Application.Abstractions.Notifications.IPendingActionTracker, Notifications.PendingActionTracker>();
+        services.AddScoped<Notifications.RecipientResolver>();
+        services.AddScoped<Notifications.AccessNotifications>();
+        services.AddScoped<Notifications.NotificationDispatchProcessor>();
+        services.AddScoped<Notifications.EmailDeliveryProcessor>();
+        services.AddScoped<Notifications.WorkingTimeStore>();
+        services.AddScoped<Notifications.ActionPolicyStore>();
+        services.AddScoped<Notifications.ActionReminderProcessor>();
+        services.AddScoped<Notifications.NotificationRetention>();
+        services.AddScoped<INotificationInbox, Notifications.NotificationInboxService>();
+        services.AddScoped<INotificationPreferenceService, Notifications.NotificationPreferenceService>();
+        services.AddScoped<INotificationSettingsService, Notifications.NotificationSettingsService>();
+        services.AddScoped<IEmailDeliveryService, Notifications.EmailDeliveryService>();
+
+        if (configuration.GetValue($"{Notifications.NotificationOptions.SectionName}:WorkersEnabled", true))
+        {
+            services.AddHostedService<Notifications.NotificationDispatcher>();
+            services.AddHostedService<Notifications.EmailDeliveryWorker>();
+            services.AddHostedService<Notifications.ActionReminderWorker>();
+        }
         return services;
     }
 
@@ -176,6 +216,15 @@ public static class DependencyInjection
                 o.Events = new JwtBearerEvents
                 {
                     OnTokenValidated = PermissionStampValidator.ValidateAsync,
+                    // Browsers cannot send headers on a WebSocket: the token comes in the query, on the hub path only (05-api §7).
+                    OnMessageReceived = context =>
+                    {
+                        if (context.HttpContext.Request.Path.StartsWithSegments(Notifications.NotificationsHub.Route)
+                            && context.Request.Query["access_token"] is { Count: 1 } token
+                            && !string.IsNullOrEmpty(token[0]))
+                            context.Token = token[0];
+                        return Task.CompletedTask;
+                    },
                     OnChallenge = context =>
                     {
                         if (context.AuthenticateFailure?.Message == PermissionStampValidator.FailureMessage)

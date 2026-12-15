@@ -42,6 +42,7 @@ public static class DefaultRoles
                 P.Audit.Read, P.Audit.Configure, P.Audit.Export,
                 P.JobTitles.Read, P.JobTitles.Manage, P.Availability.Manage,
                 P.Dashboard.View, P.ManagementReports.View, P.ReportTemplates.Manage, P.Configuration.Manage,
+                P.Notifications.Configure, P.Notifications.ManageUserPreferences, P.Notifications.ViewDeliveries,
             ]),
         new(Manager, "Department Manager", "مدير الإدارة",
             "Runs the department; final approver; sees everything not restricted.",

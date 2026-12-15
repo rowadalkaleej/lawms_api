@@ -29,7 +29,16 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<AuditEventRecipient> AuditEventRecipients => Set<AuditEventRecipient>();
     public DbSet<AuditRetention> AuditRetention => Set<AuditRetention>();
     public DbSet<AuditSupervision> AuditSupervisions => Set<AuditSupervision>();
-    public DbSet<AuditAlert> AuditAlerts => Set<AuditAlert>();
+    public DbSet<NotificationEvent> NotificationEvents => Set<NotificationEvent>();
+    public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<EmailDelivery> EmailDeliveries => Set<EmailDelivery>();
+    public DbSet<NotificationTypeSetting> NotificationTypeSettings => Set<NotificationTypeSetting>();
+    public DbSet<UserNotificationPreference> UserNotificationPreferences => Set<UserNotificationPreference>();
+    public DbSet<UserNotificationSettings> UserNotificationSettings => Set<UserNotificationSettings>();
+    public DbSet<PendingAction> PendingActions => Set<PendingAction>();
+    public DbSet<ActionReminderPolicy> ActionReminderPolicies => Set<ActionReminderPolicy>();
+    public DbSet<WorkingTimeSettings> WorkingTimeSettings => Set<WorkingTimeSettings>();
+    public DbSet<NonWorkingDay> NonWorkingDays => Set<NonWorkingDay>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
