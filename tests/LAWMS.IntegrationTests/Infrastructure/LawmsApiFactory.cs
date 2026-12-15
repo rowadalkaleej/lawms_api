@@ -97,6 +97,7 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         ("Storage:AttachmentsMinFreePercent", "0"),
         ("Antivirus:Mode", "Required"),           // tests swap in FakeVirusScanner
         ("Attachments:MaintenanceEnabled", "false"),
+        ("Tasks:JobEnabled", "false"),   // tests call ITaskJobRunner directly
     ];
 
     /// <summary>Attachment files of this test run (feature 05); a fresh temp folder per run.</summary>

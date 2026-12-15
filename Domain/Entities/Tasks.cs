@@ -219,7 +219,7 @@ public sealed class WorkTask
         return (added, removed);
     }
 
-    // ── checklist (03-design §9) ──
+    // ── checklist (03-design §9): row-level changes, the task row (and its version) is not touched (A13) ──
 
     public Result<TaskChecklistItem> AddChecklistLine(string text, DateTime nowUtc)
     {
@@ -229,7 +229,6 @@ public sealed class WorkTask
         var position = _checklist.Count == 0 ? (short)0 : (short)(_checklist.Max(c => c.Position) + 1);
         var item = TaskChecklistItem.Create(Id, position, text);
         _checklist.Add(item);
-        Touch(nowUtc);
         return item;
     }
 
@@ -241,7 +240,6 @@ public sealed class WorkTask
         if (item is null) return TaskErrors.ChecklistItemNotFound;
         if (!ValidLine(text)) return TaskErrors.ChecklistTooLong;
         item.Rename(text);
-        Touch(nowUtc);
         return item;
     }
 
@@ -252,7 +250,6 @@ public sealed class WorkTask
         var item = _checklist.FirstOrDefault(c => c.Id == itemId);
         if (item is null) return TaskErrors.ChecklistItemNotFound;
         item.Tick(done, by, nowUtc);
-        Touch(nowUtc);
         return item;
     }
 
@@ -263,7 +260,6 @@ public sealed class WorkTask
         var item = _checklist.FirstOrDefault(c => c.Id == itemId);
         if (item is null) return TaskErrors.ChecklistItemNotFound;
         _checklist.Remove(item);
-        Touch(nowUtc);
         return item;
     }
 
@@ -275,7 +271,6 @@ public sealed class WorkTask
             return TaskErrors.ChecklistItemNotFound;
         for (short i = 0; i < itemIds.Count; i++)
             _checklist.First(c => c.Id == itemIds[i]).MoveTo(i);
-        Touch(nowUtc);
         return Result.Success();
     }
 

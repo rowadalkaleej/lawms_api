@@ -248,6 +248,102 @@ internal static class NotificationTemplates
                 return (ar ? $"حُذف {Wi(c)}" : $"{Wi(c)} was deleted",
                     ar ? $"حذف {Actor(c)} {Wi(c)} نهائيًا مع ملفاته." : $"{Actor(c)} permanently deleted {Wi(c)} and its files.",
                     null, null);
+            // ── feature 06: tasks and calendar ──
+            case NotificationTypes.TaskAssigned:
+                return (ar ? $"أُسندت إليك {Tk(c)}" : $"You were given {Tk(c)}",
+                    ar ? $"أسند إليك {Actor(c)} {Tk(c)}.{Due(c)}" : $"{Actor(c)} assigned {Tk(c)} to you.{Due(c)}", c.SubjectLink, null);
+            case NotificationTypes.TaskUnassigned:
+                return (ar ? $"لم تعد {Tk(c)} مسندة إليك" : $"{Tk(c)} is no longer yours",
+                    ar ? $"أسند {Actor(c)} {Tk(c)} إلى شخص آخر." : $"{Actor(c)} gave {Tk(c)} to someone else.", c.SubjectLink, null);
+            case NotificationTypes.TaskReviewRequested:
+                return (ar ? $"مراجعة {Tk(c)}" : $"Review {Tk(c)}",
+                    ar ? $"أرسل {Actor(c)} {Tk(c)} للمراجعة. يكفي قرار مراجع واحد." : $"{Actor(c)} sent {Tk(c)} for review. One reviewer's decision is enough.",
+                    c.SubjectLink, null);
+            case NotificationTypes.TaskReviewDecided:
+                {
+                    var approved = Get(c, "decision") == ReviewDecisions.Approve;
+                    return (ar ? (approved ? $"اعتُمدت {Tk(c)}" : $"مطلوب تعديلات على {Tk(c)}") : (approved ? $"{Tk(c)} was approved" : $"Changes requested on {Tk(c)}"),
+                        ar ? (approved ? $"اعتمد {Actor(c)} {Tk(c)}." : $"طلب {Actor(c)} تعديلات على {Tk(c)}. افتحها لقراءة الملاحظة.")
+                           : (approved ? $"{Actor(c)} approved {Tk(c)}." : $"{Actor(c)} asked for changes on {Tk(c)}. Open it to read the note."),
+                        c.SubjectLink, null);
+                }
+            case NotificationTypes.TaskStatusChanged:
+                {
+                    var status = TaskStatuses.All.FirstOrDefault(x => x.Key == Get(c, "status"));
+                    var label = status is null ? Get(c, "status") : (ar ? status.NameAr : status.NameEn);
+                    return (ar ? $"{Tk(c)}: {label}" : $"{Tk(c)}: {label}",
+                        ar ? $"غيّر {Actor(c)} حالة {Tk(c)} إلى «{label}»." : $"{Actor(c)} changed the status of {Tk(c)} to \"{label}\".", c.SubjectLink, null);
+                }
+            case NotificationTypes.TaskDeadlineChanged:
+                return (ar ? $"تغيّر موعد {Tk(c)}" : $"Due date of {Tk(c)} changed",
+                    Get(c, "due").Length > 0
+                        ? (ar ? $"غيّر {Actor(c)} موعد استحقاق {Tk(c)} إلى {Get(c, "due")}." : $"{Actor(c)} changed the due date of {Tk(c)} to {Get(c, "due")}.")
+                        : (ar ? $"أزال {Actor(c)} موعد استحقاق {Tk(c)}." : $"{Actor(c)} removed the due date of {Tk(c)}."),
+                    c.SubjectLink, null);
+            case NotificationTypes.TaskDueSoon:
+                return (ar ? $"{Tk(c)} تستحق قريبًا" : $"{Tk(c)} is due soon",
+                    ar ? $"موعد استحقاق {Tk(c)} هو {Get(c, "due")}." : $"{Tk(c)} is due on {Get(c, "due")}.", c.SubjectLink, null);
+            case NotificationTypes.TaskOverdue:
+                return (ar ? $"{Tk(c)} متأخرة" : $"{Tk(c)} is overdue",
+                    ar ? $"كان موعد استحقاق {Tk(c)} {Get(c, "due")}. حدّث حالتها أو اطلب تمديد الموعد."
+                       : $"{Tk(c)} was due on {Get(c, "due")}. Update it or ask for a new due date.", c.SubjectLink, null);
+            case NotificationTypes.TaskMentioned:
+                return (ar ? $"أشار إليك {Actor(c)} في {Tk(c)}" : $"{Actor(c)} mentioned you on {Tk(c)}",
+                    ar ? $"أشار إليك {Actor(c)} في تعليق على {Tk(c)}." : $"{Actor(c)} mentioned you in a comment on {Tk(c)}.", c.SubjectLink, null);
+            case NotificationTypes.TaskParticipantAdded:
+                return (ar ? $"أُضفت مشاركًا في {Tk(c)}" : $"You were added to {Tk(c)}",
+                    ar ? $"أضافك {Actor(c)} مشاركًا في {Tk(c)}." : $"{Actor(c)} added you to {Tk(c)} as a participant.", c.SubjectLink, null);
+            case NotificationTypes.TaskAttachmentAdded:
+                {
+                    var count = Get(c, "count", "1");
+                    return (ar ? $"ملفات جديدة في {Tk(c)}" : $"New files on {Tk(c)}",
+                        ar ? $"أضاف {Actor(c)} {count} ملف إلى {Tk(c)}." : $"{Actor(c)} added {count} file(s) to {Tk(c)}.", c.SubjectLink, null);
+                }
+            case NotificationTypes.TaskReleased:
+                return (ar ? $"ظهرت {Tk(c)} للمكلَّف" : $"{Tk(c)} is now visible",
+                    ar ? $"حلّ تاريخ بدء {Tk(c)} المجدولة فأصبحت ظاهرة للمكلَّف بها." : $"The start date of scheduled {Tk(c)} came; its people can see it now.",
+                    c.SubjectLink, null);
+            case NotificationTypes.TaskReleaseFailed:
+                {
+                    var inactive = Get(c, "reason") == "assignee_inactive";
+                    return (ar ? $"تعذّر إظهار {Tk(c)} كما خُطط" : $"{Tk(c)} could not be released as planned",
+                        inactive
+                            ? (ar ? $"المكلَّف بـ {Tk(c)} لم يعد نشطًا، فظهرت المهمة دون مكلَّف. اختر من يتولاها."
+                                  : $"The assignee of {Tk(c)} is no longer active, so it was released unassigned. Choose who takes it.")
+                            : (ar ? $"بعض أشخاص {Tk(c)} لم يعودوا ضمن الموضوع السري، فبقيت مجدولة. عدّل أشخاصها."
+                                  : $"Some people of {Tk(c)} are no longer on its confidential work item, so it stays scheduled. Change its people."),
+                        c.SubjectLink, null);
+                }
+            case NotificationTypes.TaskSeriesStopped:
+                return (ar ? "توقّف تكرار مهمة" : "A repeating task stopped",
+                    ar ? $"توقّف إنشاء نسخ جديدة من {Tk(c)}. افتحها لمعرفة السبب." : $"New copies of {Tk(c)} are no longer created. Open it to see why.",
+                    c.SubjectLink, null);
+            case NotificationTypes.CalendarEventInvited:
+                {
+                    var change = Get(c, "change", "created");
+                    var at = Get(c, "date") + (Get(c, "time").Length > 0 ? " " + Get(c, "time") : "");
+                    return change switch
+                    {
+                        "cancelled" => (ar ? $"أُلغي {Ev(c)}" : $"{Ev(c)} was cancelled",
+                            ar ? $"ألغى {Actor(c)} {Ev(c)} المقرر في {at}." : $"{Actor(c)} cancelled {Ev(c)} on {at}.", c.SubjectLink, null),
+                        "time" => (ar ? $"تغيّر موعد {Ev(c)}" : $"{Ev(c)} moved",
+                            ar ? $"غيّر {Actor(c)} موعد {Ev(c)} إلى {at}." : $"{Actor(c)} moved {Ev(c)} to {at}.", c.SubjectLink, null),
+                        _ => (ar ? $"دعوة: {Ev(c)}" : $"Invitation: {Ev(c)}",
+                            ar ? $"دعاك {Actor(c)} إلى {Ev(c)} في {at}." : $"{Actor(c)} invited you to {Ev(c)} on {at}.", c.SubjectLink, null),
+                    };
+                }
+            case NotificationTypes.LegalDateVerifyRequested:
+                return (ar ? "تحقق من موعد نظامي" : "Verify a legal date",
+                    ar ? $"طلب {Actor(c)} أن تتحقق من {Ev(c)} بتاريخ {Get(c, "date")} قبل الاعتماد عليه."
+                       : $"{Actor(c)} asks you to verify {Ev(c)} on {Get(c, "date")} before anyone relies on it.", c.SubjectLink, null);
+            case NotificationTypes.LegalDateDecided:
+                {
+                    var verified = Get(c, "decision") == "verified";
+                    return (ar ? (verified ? "تم التحقق من الموعد النظامي" : "رُفض الموعد النظامي") : (verified ? "Legal date verified" : "Legal date rejected"),
+                        ar ? (verified ? $"تحقق {Actor(c)} من {Ev(c)}." : $"رفض {Actor(c)} {Ev(c)}. صحّحه ثم أعد إرساله.")
+                           : (verified ? $"{Actor(c)} verified {Ev(c)}." : $"{Actor(c)} rejected {Ev(c)}. Correct it and send it again."),
+                        c.SubjectLink, null);
+                }
             default:
                 return (ar ? c.Type.NameAr : c.Type.NameEn, null, c.SubjectLink, null);
         }
@@ -264,6 +360,30 @@ internal static class NotificationTemplates
         if (Get(c, "conf") == Confidentiality.Internal && title.Length > 0)
             return $"{reference} · {title}";
         return c.Arabic ? $"موضوع عمل سري ({reference})" : $"a confidential work item ({reference})";
+    }
+
+    /// <summary>Tasks follow their item (Q27): "TSK-… · title" when internal, else "a confidential task (TSK-…)".</summary>
+    private static string Tk(TemplateContext c)
+    {
+        var reference = Get(c, "ref", c.SubjectReference ?? "-");
+        var title = Get(c, "title");
+        if (Get(c, "conf") == Confidentiality.Internal && title.Length > 0)
+            return c.Arabic ? $"المهمة {reference} · {title}" : $"task {reference} · {title}";
+        return c.Arabic ? $"مهمة سرية ({reference})" : $"a confidential task ({reference})";
+    }
+
+    private static string Due(TemplateContext c) =>
+        Get(c, "due") is { Length: > 0 } d ? (c.Arabic ? $" موعد الاستحقاق {d}." : $" Due {d}.") : string.Empty;
+
+    /// <summary>Calendar events: the title only for events without a confidential item.</summary>
+    private static string Ev(TemplateContext c)
+    {
+        var kind = Get(c, "type") == CalendarEventTypes.LegalDate ? (c.Arabic ? "موعد نظامي" : "legal date")
+            : Get(c, "type") == CalendarEventTypes.FollowUp ? (c.Arabic ? "متابعة" : "follow-up") : (c.Arabic ? "اجتماع" : "meeting");
+        var title = Get(c, "title");
+        if (Get(c, "conf") == Confidentiality.Internal && title.Length > 0)
+            return c.Arabic ? $"{kind} «{title}»" : $"{kind} \"{title}\"";
+        return c.Arabic ? $"{kind} سري" : $"a confidential {kind}";
     }
 
     private static List<ActionListItem> Items(TemplateContext c) =>

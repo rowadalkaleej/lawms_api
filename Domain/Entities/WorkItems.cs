@@ -132,6 +132,20 @@ public sealed class WorkItem
         return (added, removed);
     }
 
+    /// <summary>
+    /// Adds people as members for a task or event of the item (feature 06, T4). Viewers and the creator are raised to
+    /// member. Returns who was added or raised.
+    /// </summary>
+    public IReadOnlyList<Guid> AddMembers(IEnumerable<Guid> userIds, Guid actor, DateTime nowUtc)
+    {
+        var added = new List<Guid>();
+        foreach (var userId in userIds.Distinct())
+            if (Put(userId, WorkItemRoles.Member, actor, nowUtc))
+                added.Add(userId);
+        if (added.Count > 0) Touch(nowUtc);
+        return added;
+    }
+
     /// <summary>Removes the creator's access (Q4: allowed on restricted items, with a reason, audited).</summary>
     public bool RemoveCreatorAccess(DateTime nowUtc)
     {

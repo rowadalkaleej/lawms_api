@@ -24,6 +24,7 @@ internal sealed class WorkItemService(
     AppCalendar calendar,
     IAvailabilityReader availability,
     IEnumerable<IWorkItemCloseGuard> closeGuards,
+    IEnumerable<IWorkItemLifecycleHook> hooks,
     INotificationPublisher publisher,
     IPendingActionTracker tracker,
     IAuditService audit,
@@ -175,7 +176,10 @@ internal sealed class WorkItemService(
         if (resolveStart is { } outcome)
             await tracker.ResolveAllAsync(WorkItemPendingKinds.Start, item.Id.ToString(), outcome, ct);
         if (item.Status == WorkItemStatuses.Cancelled)
+        {
             await CloseUpdateRequestsAsync(item, WorkItemUpdateRequest.ClosedCancelled, PendingActionOutcome.Cancelled, ct);
+            await FinishedAsync(item, reason!.Trim(), ct);
+        }
 
         return await SaveStatusAsync(item, from, reason, ct);
     }
@@ -201,7 +205,7 @@ internal sealed class WorkItemService(
         foreach (var guard in closeGuards)
             blocking.AddRange(await guard.BlockingWorkAsync(item.Id, ct));
         if (blocking.Count > 0 && !ValidText(request.ExceptionReason, WorkItemLimits.ReasonMin, WorkItemLimits.ReasonMax))
-            return WorkItemErrors.ExceptionRequired;
+            return WorkItemErrors.ExceptionRequiredFor(blocking);
         var exception = blocking.Count > 0 ? request.ExceptionReason!.Trim() : null;
 
         var settings = await settingsStore.GetAsync(ct);
@@ -216,6 +220,7 @@ internal sealed class WorkItemService(
             NotifyStatus(item);
             await tracker.ResolveAllAsync(WorkItemPendingKinds.Start, item.Id.ToString(), PendingActionOutcome.Acted, ct);
             await CloseUpdateRequestsAsync(item, WorkItemUpdateRequest.ClosedCancelled, PendingActionOutcome.Cancelled, ct);
+            await FinishedAsync(item, exception ?? item.Outcome ?? "", ct);
             var saved = await SaveStatusAsync(item, from, null, ct);
             return saved.IsFailure ? saved.Error : new CloseWorkItemResponse(item.Status, item.Version);
         }
@@ -256,6 +261,7 @@ internal sealed class WorkItemService(
         await tracker.ResolveAsync(WorkItemPendingKinds.ClosureApproval, item.Id.ToString(), Me, PendingActionOutcome.Acted, ct);
         await tracker.ResolveAllAsync(WorkItemPendingKinds.Start, item.Id.ToString(), PendingActionOutcome.Acted, ct);
         await CloseUpdateRequestsAsync(item, WorkItemUpdateRequest.ClosedCancelled, PendingActionOutcome.Cancelled, ct);
+        await FinishedAsync(item, closure.ExceptionReason ?? closure.Outcome, ct);
 
         return await CommitAsync(() => audit.LogAsync(AuditAction.WorkItemClosureDecided, AuditOutcome.Success, WorkItemTexts.EntityName,
             item.Id.ToString(), $"Approved closing work item {item.Reference}.",
@@ -355,6 +361,15 @@ internal sealed class WorkItemService(
         if (newcomers.Any(u => !readers.Contains(u)))
             return WorkItemErrors.PersonInvalid;
 
+        var staying = new HashSet<Guid>(members.Concat(viewers)) { item.OwnerId };
+        if (!removeCreator) staying.Add(item.CreatedById);
+        var leaving = item.People.Select(p => p.UserId).Where(u => !staying.Contains(u)).ToList();
+        var blockingTasks = new List<string>();
+        foreach (var hook in hooks)
+            blockingTasks.AddRange(await hook.BlockingPeopleRemovalAsync(item, leaving, ct));
+        if (blockingTasks.Count > 0)
+            return WorkItemErrors.PersonHasOpenTasks([.. blockingTasks.Distinct()]);
+
         var rolesBefore = item.People.ToDictionary(p => p.UserId, p => p.Role);
         var (added, removed) = item.SetPeople(members, viewers, Me, Now);
         var creatorRemoved = removeCreator && item.RemoveCreatorAccess(Now);
@@ -398,16 +413,35 @@ internal sealed class WorkItemService(
             return WorkItemErrors.ReasonRequired;
 
         var from = item.Confidentiality;
+        // Q5 (feature 06): raising adds the people of open tasks and events as members.
+        var toAdd = new List<Guid>();
+        if (!lowering)
+            foreach (var hook in hooks)
+                toAdd.AddRange(await hook.PeopleToAddOnRaiseAsync(item, request.Confidentiality, ct));
+        toAdd = [.. toAdd.Distinct()];
+        if (item.People.Count + toAdd.Count > WorkItemLimits.MaxPeople)
+            return WorkItemErrors.TooManyPeople;
         var changed = item.ChangeConfidentiality(request.Confidentiality, Now);
         if (changed.IsFailure) return changed.Error;
         var reason = string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim();
         Activity(item, WorkItemActivityKinds.ConfidentialityChanged, new { from, to = item.Confidentiality, reason });
+        var addedMembers = item.AddMembers(toAdd, Me, Now);
+        if (addedMembers.Count > 0)
+        {
+            Activity(item, WorkItemActivityKinds.AddedAsMemberForTask, new
+            {
+                people = addedMembers.Select(u => new { userId = u, role = WorkItemRoles.Member }), reason = "confidentiality_raised",
+            });
+            Notify(item, NotificationTypes.WorkItemPeopleAdded, [.. addedMembers], ("role", WorkItemRoles.Member));
+        }
+        foreach (var hook in hooks)
+            await hook.OnChangedAsync(item, ct);
         Notify(item, NotificationTypes.WorkItemConfidentialityChanged, [item.OwnerId, .. item.PeopleWithRole(WorkItemRoles.Member)]);
         await RetitlePendingAsync(item, ct);
 
         var saved = await CommitAsync(() => audit.LogAsync(AuditAction.WorkItemConfidentialityChanged, AuditOutcome.Success, WorkItemTexts.EntityName,
             item.Id.ToString(), $"Confidentiality of work item {item.Reference}: {from} → {item.Confidentiality}.",
-            oldValues: new { Confidentiality = from }, newValues: new { item.Confidentiality, Reason = reason }, ct: ct));
+            oldValues: new { Confidentiality = from }, newValues: new { item.Confidentiality, Reason = reason, AddedMembers = addedMembers }, ct: ct));
         return saved.IsFailure ? saved.Error : new VersionResponse(item.Version, []);
     }
 
@@ -537,6 +571,8 @@ internal sealed class WorkItemService(
         if (archived.IsFailure) return archived.Error;
 
         Activity(item, WorkItemActivityKinds.Archived, new { reason });
+        foreach (var hook in hooks)
+            await hook.OnChangedAsync(item, ct);
         Notify(item, NotificationTypes.WorkItemArchived, [item.OwnerId, .. item.PeopleWithRole(WorkItemRoles.Member)]);
         var saved = await CommitAsync(() => audit.LogAsync(AuditAction.WorkItemArchived, AuditOutcome.Success, WorkItemTexts.EntityName,
             item.Id.ToString(), $"Archived work item {item.Reference}.", newValues: new { item.Reference, item.Status, Reason = reason }, ct: ct));
@@ -602,8 +638,16 @@ internal sealed class WorkItemService(
         var comments = await db.WorkItemComments.CountAsync(c => c.WorkItemId == item.Id, ct);
         var updates = await db.WorkItemUpdates.CountAsync(u => u.WorkItemId == item.Id, ct);
         var categoryCode = await db.LookupItems.Where(l => l.Id == item.CategoryId).Select(l => l.Code).FirstOrDefaultAsync(ct);
+        var moduleSummary = new Dictionary<string, object>();
+        var moduleKeys = new List<string>();
+        foreach (var hook in hooks)
+        {
+            foreach (var (k, v) in await hook.DeleteSummaryAsync(item.Id, ct)) moduleSummary[k] = v;
+            moduleKeys.AddRange(await hook.StorageKeysAsync(item.Id, ct));
+        }
         var summary = JsonSerializer.Serialize(new
         {
+            modules = moduleSummary,
             people = item.People.Count,
             comments,
             updates,
@@ -623,6 +667,8 @@ internal sealed class WorkItemService(
             db.ChangeTracker.Clear();
             await db.PendingActions.Where(p => p.SubjectId == subjectId && p.Kind.StartsWith("work_item.")).ExecuteDeleteAsync(ct);
             await db.Notifications.Where(n => n.SubjectKind == WorkItemTexts.SubjectKind && n.SubjectId == subjectId).ExecuteDeleteAsync(ct);
+            foreach (var hook in hooks)
+                await hook.OnDeletingAsync(id, ct);
             var removed = await db.WorkItems.Where(w => w.Id == id && w.ArchivedAtUtc != null).ExecuteDeleteAsync(ct);
             if (removed == 0)
                 return WorkItemErrors.NotFound;   // deleted or restored meanwhile
@@ -647,12 +693,23 @@ internal sealed class WorkItemService(
             try { files.Delete(a.StorageKey); }
             catch (IOException e) { failed++; logger.LogWarning(e, "Could not delete file {Key} of a deleted work item; the job will retry", a.StorageKey); }
         }
+        foreach (var key in moduleKeys)
+        {
+            try { files.Delete(key); }
+            catch (IOException e) { failed++; logger.LogWarning(e, "Could not delete task file {Key} of a deleted work item", key); }
+        }
         if (attachments.Count > 0 && failed == 0)
         {
             tombstone.MarkFilesPurged(Now);
             await db.SaveChangesAsync(ct);
         }
         return Result.Success();
+    }
+
+    private async Task FinishedAsync(WorkItem item, string reason, CancellationToken ct)
+    {
+        foreach (var hook in hooks)
+            await hook.OnFinishedAsync(item, reason, ct);
     }
 
     private Task RejectDeleteAsync(WorkItem item, string why, CancellationToken ct) =>

@@ -82,6 +82,8 @@ public static class WorkItemPolicy
         if (CanAttach(s, v)) a.Add(WorkItemActions.Attach);
         if (WorkItemStatuses.IsFinished(s.Status) && v.Has(Constants.Permissions.WorkItems.Archive))
             a.Add(WorkItemActions.Archive);
+        if (editable && v.Has(Constants.Permissions.Tasks.Create) && (s.ViewerRole is WorkItemRoles.Owner or WorkItemRoles.Member || v.Manages))
+            a.Add(WorkItemActions.AddTask);   // feature 06 (Q7)
         return a;
     }
 }

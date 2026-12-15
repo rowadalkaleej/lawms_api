@@ -15,6 +15,15 @@ public static class WorkItemErrors
     public static readonly Error ApproverRequired = Error.BadRequest("WorkItem.ApproverRequired", "Choose who approves closing this work item.");
     public static readonly Error ApproverInvalid = Error.BadRequest("WorkItem.ApproverInvalid",
         "The approver must be an active user who can approve, can open this work item, and is not you.");
+    /// <summary>Feature 06 Q6: people with open tasks can't leave a confidential / restricted item.</summary>
+    public static Error PersonHasOpenTasks(IReadOnlyList<string> tasks) =>
+        Error.Conflict("WorkItem.PersonHasOpenTasks", "Some people still have open tasks on this work item. Reassign or finish them first.")
+            with { Metadata = new Dictionary<string, object?> { ["tasks"] = tasks } };
+
+    /// <summary>Open work remains (feature 06): the references travel in <c>blocking</c>.</summary>
+    public static Error ExceptionRequiredFor(IReadOnlyList<string> blocking) =>
+        ExceptionRequired with { Metadata = new Dictionary<string, object?> { ["blocking"] = blocking } };
+
     public static readonly Error ExceptionRequired = Error.BadRequest("WorkItem.ExceptionRequired",
         "Open work remains. Give the reason for closing anyway.");
     public static readonly Error ClosurePending = Error.Conflict("WorkItem.ClosurePending", "A closure request is already waiting for a decision.");
