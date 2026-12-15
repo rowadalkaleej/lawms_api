@@ -7,8 +7,13 @@ public sealed class CapturingEmailSender : IEmailSender
 {
     private readonly ConcurrentQueue<EmailMessage> _sent = new();
 
+    /// <summary>Addresses whose mail fails like a broken SMTP server (feature 04 retry tests).</summary>
+    public ConcurrentDictionary<string, bool> FailingAddresses { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     public Task SendAsync(EmailMessage message, CancellationToken ct = default)
     {
+        if (FailingAddresses.ContainsKey(message.To))
+            throw new InvalidOperationException("SMTP 451 temporary failure (test)");
         _sent.Enqueue(message);
         return Task.CompletedTask;
     }

@@ -1,20 +1,33 @@
-using System.Net;
-using System.Net.Mail;
 using Application.Abstractions.Email;
+using MailKit.Net.Smtp;
+using MailKit.Security;
+using MimeKit;
 
 namespace Infrastructure.Email;
 
+/// <summary>
+/// SMTP through MailKit (feature 04, Q13: <c>System.Net.Mail.SmtpClient</c> is not recommended for new code).
+/// Port 465 uses TLS on connect; other ports use STARTTLS when <c>EnableSsl</c> is on. Same settings as before.
+/// </summary>
 internal sealed class SmtpEmailSender(IOptions<EmailOptions> options) : IEmailSender
 {
     public async Task SendAsync(EmailMessage message, CancellationToken ct = default)
     {
         var smtp = options.Value.Smtp;
-        using var client = new SmtpClient(smtp.Host, smtp.Port) { EnableSsl = smtp.EnableSsl };
-        if (!string.IsNullOrEmpty(smtp.UserName))
-            client.Credentials = new NetworkCredential(smtp.UserName, smtp.Password);
+        var mail = new MimeMessage();
+        mail.From.Add(MailboxAddress.Parse(smtp.From));
+        mail.To.Add(MailboxAddress.Parse(message.To));
+        mail.Subject = message.Subject;
+        mail.Body = new BodyBuilder { HtmlBody = message.HtmlBody }.ToMessageBody();
 
-        using var mail = new MailMessage(smtp.From, message.To, message.Subject, message.HtmlBody) { IsBodyHtml = true };
-        await client.SendMailAsync(mail, ct);
+        using var client = new SmtpClient();
+        var security = !smtp.EnableSsl ? SecureSocketOptions.None
+            : smtp.Port == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls;
+        await client.ConnectAsync(smtp.Host, smtp.Port, security, ct);
+        if (!string.IsNullOrEmpty(smtp.UserName))
+            await client.AuthenticateAsync(smtp.UserName, smtp.Password ?? string.Empty, ct);
+        await client.SendAsync(new MailKit.SendRequest(mail), ct);
+        await client.DisconnectAsync(true, ct);
     }
 }
 
