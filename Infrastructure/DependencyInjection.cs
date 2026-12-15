@@ -8,10 +8,12 @@ using Infrastructure.Email;
 using Infrastructure.Images;
 using Infrastructure.Persistence;
 using Infrastructure.Services;
+using Infrastructure.Storage;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Infrastructure;
@@ -87,6 +89,17 @@ public static class DependencyInjection
         services.AddScoped<IUserProfileService, UserProfileService>();
         services.AddSingleton<IImageProcessor, SkiaImageProcessor>();
         services.AddScoped<IUserPhotoService, UserPhotoService>();
+        services.AddOptions<PhotoStorageOptions>().BindConfiguration(PhotoStorageOptions.SectionName)
+            .PostConfigure<IHostEnvironment>((o, env) =>
+            {
+                if (string.IsNullOrWhiteSpace(o.PhotosPath) && env.IsDevelopment())
+                    o.PhotosPath = Path.Combine(env.ContentRootPath, "App_Data", "photos");
+            })
+            .ValidateDataAnnotations().ValidateOnStart();
+        services.AddSingleton<LocalPhotoFileStore>();
+        services.AddSingleton<IPhotoFileStore>(sp => sp.GetRequiredService<LocalPhotoFileStore>());
+        services.AddScoped<LegacyPhotoMover>();
+        services.AddScoped<PhotoFileCleanup>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddSingleton<IAttemptThrottle, AttemptThrottle>();
         services.AddScoped<AdminSupport>();

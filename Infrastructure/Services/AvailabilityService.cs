@@ -123,7 +123,8 @@ internal sealed class AvailabilityService(
 
 /// <summary>
 /// Daily jobs of feature 03 at <c>Audit:PurgeHourLocal</c> (Riyadh, default 02:00): availability rows that have
-/// passed are deleted (03-design §5) and audit rows past their module's retention are purged (§7.6).
+/// passed are deleted (03-design §5), stale picture files are removed (feature 02 rev 1, §3.6) and audit rows past
+/// their module's retention are purged (§7.6).
 /// </summary>
 internal sealed class DailyMaintenanceService(
     IServiceScopeFactory scopes,
@@ -166,6 +167,18 @@ internal sealed class DailyMaintenanceService(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Availability cleanup failed; it will run again tomorrow");
+        }
+
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var removed = await scope.ServiceProvider.GetRequiredService<Storage.PhotoFileCleanup>().RunAsync(ct);
+            if (removed > 0)
+                logger.LogInformation("Photo clean-up removed {Count} files", removed);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Photo clean-up failed; it will run again tomorrow");
         }
 
         try

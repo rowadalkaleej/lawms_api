@@ -48,6 +48,7 @@ JWT key, or when any `/api` endpoint is neither anonymous, permission-gated nor 
 | `Email` | `Provider` (`Smtp` / `LogOnly`), `Smtp:Host`, `Port`, `EnableSsl`, `From`, `UserName`, `Password`\* | |
 | `Frontend:ResetPasswordUrl` | absolute URL | reset and welcome links |
 | `ForwardedHeaders:KnownProxies` | IP list | the reverse proxy in front of the API |
+| `Storage:PhotosPath` | folder path | profile picture files; required outside Development (default there: `API/App_Data/photos`) |
 
 In production pass secrets as environment variables, e.g. `JwtSettings__Key`, `RefreshTokens__HashKey`.
 
@@ -58,6 +59,10 @@ In production pass secrets as environment variables, e.g. `JwtSettings__Key`, `R
 - HTTPS only; HSTS is sent outside Development. Add the proxy address to `ForwardedHeaders:KnownProxies`.
 - Per-account login / reset limits and the permission-stamp cache are in memory: run one instance,
   or move them to a shared store before scaling out.
+- Profile pictures are files in `Storage:PhotosPath` (`{userId}/{version}_{master|320|96}.webp`). Keep the folder
+  **outside** the web root, give the API user write access only to it, and **back it up together with the
+  database** (a restore needs both). With more than one API server it must be a shared folder. The API refuses
+  to start if it cannot write there, and moves pictures still stored in the database to files at startup.
 
 ### Rotating the JWT signing key (R3)
 

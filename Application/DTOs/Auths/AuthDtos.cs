@@ -56,5 +56,5 @@ public sealed record SessionItem(
 /// <summary>Answer to an upload: the new version to put in image URLs (feature 02, 05-api).</summary>
 public sealed record PhotoVersionResponse(string PhotoVersion);
 
-/// <summary>A picture ready to send: bytes, media type and its version (ETag).</summary>
-public sealed record UserPhotoContent(byte[] Content, string ContentType, string Version);
+/// <summary>A picture file ready to stream: content, media type and its ETag (version + size).</summary>
+public sealed record UserPhotoContent(Stream Content, string ContentType, string ETag);

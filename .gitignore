@@ -485,3 +485,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Development picture files (feature 02 revision 1, Storage:PhotosPath default)
+API/App_Data/

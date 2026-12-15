@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261214204556_AddEmployeesAndConfiguration";
+    public override string LastMigrationId => "20261215053421_MovePhotosToFiles";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1065,11 +1065,6 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("user_id");
 
-                b.Property<byte[]>("Content")
-                    .IsRequired()
-                    .HasColumnType("bytea")
-                    .HasColumnName("content");
-
                 b.Property<string>("ContentType")
                     .IsRequired()
                     .ValueGeneratedOnAdd()
@@ -1085,6 +1080,10 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.Property<short>("Height")
                     .HasColumnType("smallint")
                     .HasColumnName("height");
+
+                b.Property<byte[]>("LegacyContent")
+                    .HasColumnType("bytea")
+                    .HasColumnName("content");
 
                 b.Property<string>("Sha256")
                     .IsRequired()

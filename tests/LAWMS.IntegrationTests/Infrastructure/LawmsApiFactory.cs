@@ -80,7 +80,12 @@ public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLife
         ("Database:SeedDefaultRoles", "false"),
         ("Audit:MaintenanceEnabled", "false"),   // tests call the purge / cleanup directly
         ("Audit:AlertRetryDelayMs", "10"),
+        ("Storage:PhotosPath", PhotosPath),
     ];
+
+    /// <summary>Picture files of this test run (feature 02 revision 1); a fresh temp folder per run.</summary>
+    public static readonly string PhotosPath =
+        Path.Combine(Path.GetTempPath(), "lawms-test-photos-" + Guid.NewGuid().ToString("N")[..12]);
 
     /// <summary>Test-only signing key (≥ 256 bit). Real keys come from secrets.</summary>
     public const string JwtKey = "test-jwt-signing-key-0123456789-abcdefghijklmnop";

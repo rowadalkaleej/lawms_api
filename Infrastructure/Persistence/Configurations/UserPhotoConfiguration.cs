@@ -1,6 +1,6 @@
 namespace Infrastructure.Persistence.Configurations;
 
-/// <summary>lawms.user_photos (feature 02, 04-schema §1). Bytes live here so user queries never load them.</summary>
+/// <summary>lawms.user_photos (feature 02, 04-schema §1; revision 1: the picture files are on disk, not here).</summary>
 internal sealed class UserPhotoConfiguration : IEntityTypeConfiguration<UserPhoto>
 {
     public void Configure(EntityTypeBuilder<UserPhoto> b)
@@ -10,7 +10,8 @@ internal sealed class UserPhotoConfiguration : IEntityTypeConfiguration<UserPhot
 
         b.HasKey(x => x.UserId).HasName("pk_user_photos");
         b.Property(x => x.UserId).HasColumnName("user_id").ValueGeneratedNever();
-        b.Property(x => x.Content).HasColumnName("content").IsRequired();
+        // Bytes before revision 1; null once moved to files (09-revision §3.7). Dropped in a later release.
+        b.Property(x => x.LegacyContent).HasColumnName("content");
         b.Property(x => x.ContentType).HasColumnName("content_type").HasMaxLength(32).IsRequired().HasDefaultValue("image/webp");
         b.Property(x => x.SizeBytes).HasColumnName("size_bytes");
         b.Property(x => x.Width).HasColumnName("width");

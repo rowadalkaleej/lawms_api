@@ -23,7 +23,7 @@ internal sealed class UserEndpoints : IEndpoint
         group.MapGet("/{id:guid}", GetUserAsync).WithMetadata(new HasPermissionAttribute(Permissions.Users.Read))
             .WithSummary("One user.").Produces<UserDetail>().ProducesProblem(404);
         group.MapGet("/{id:guid}/photo", GetPhotoAsync).WithMetadata(new AnyAuthenticatedUserAttribute())
-            .WithSummary("A user's profile picture (WebP). Any signed-in user; 404 when none or inactive.")
+            .WithSummary("A user's profile picture (WebP); ?size=96, 320 (default) or 1080 picks the smallest stored size at least that big. Any signed-in user; 404 when none or inactive.")
             .Produces(200, contentType: "image/webp").Produces(304).ProducesProblem(404);
         group.MapPost("/", CreateUserAsync)
             .WithMetadata(new HasPermissionAttribute(Permissions.Users.Create), new HasPermissionAttribute(Permissions.Roles.AssignToUser))
@@ -161,9 +161,9 @@ internal sealed class UserEndpoints : IEndpoint
     }
 
     private static async Task<IResult> GetPhotoAsync(
-        Guid id, HttpContext http, [FromServices] IQueryHandler<GetUserPhotoQuery, UserPhotoContent> handler, CancellationToken ct)
+        Guid id, int? size, HttpContext http, [FromServices] IQueryHandler<GetUserPhotoQuery, UserPhotoContent> handler, CancellationToken ct)
     {
-        var result = await handler.HandleAsync(new GetUserPhotoQuery(id), ct);
+        var result = await handler.HandleAsync(new GetUserPhotoQuery(id, size), ct);
         if (result.IsFailure)
             return result.ToProblem();
 
@@ -171,6 +171,6 @@ internal sealed class UserEndpoints : IEndpoint
         // Clients ask with ?v=<version>, so a new picture is a new URL and this answer never goes stale.
         http.Response.Headers.CacheControl = "private, max-age=31536000, immutable";
         http.Response.Headers.ContentDisposition = "inline";
-        return Results.File(photo.Content, photo.ContentType, entityTag: new EntityTagHeaderValue($"\"{photo.Version}\""));
+        return Results.File(photo.Content, photo.ContentType, entityTag: new EntityTagHeaderValue($"\"{photo.ETag}\""));
     }
 }
