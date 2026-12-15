@@ -15,6 +15,7 @@ namespace LAWMS.PerformanceTests;
 /// p95 budgets: list ≤ 150 ms, counts ≤ 100 ms, board ≤ 200 ms, detail ≤ 80 ms, calendar month ≤ 150 ms.
 /// Plans go to <c>TestResults/task-plans.txt</c> (or LAWMS_TASK_PLANS_PATH) for the PR.
 /// </summary>
+[Collection(LoadTestCollection.Name)]
 public sealed class TaskLoadTests(PerformanceApiFactory factory) : IClassFixture<PerformanceApiFactory>
 {
     private const int Items = 50_000;
@@ -65,8 +66,8 @@ public sealed class TaskLoadTests(PerformanceApiFactory factory) : IClassFixture
             results.Add((name, times[(int)Math.Ceiling(Runs * 0.95) - 1], budgetMs));
         }
 
-        string[] scopes = ["mine", "created", "review", "my_items", "participating", "overdue"];
-        await MeasureAsync("list (employee, scopes, page 1-4)", 150, asEmployee, i => $"/api/tasks?scope={scopes[i % 6]}&page={1 + i % 4}&pageSize=25");
+        foreach (var scope in new[] { "mine", "created", "review", "my_items", "participating", "overdue" })
+            await MeasureAsync($"list (employee, {scope}, page 1-4)", 150, asEmployee, i => $"/api/tasks?scope={scope}&page={1 + i % 4}&pageSize=25");
         await MeasureAsync("list (leader, everyone + filters)", 150, asLeader,
             i => $"/api/tasks?scope=all&priority=high,urgent&status=todo,in_progress&sort=due&page={1 + i % 4}&pageSize=25");
         await MeasureAsync("list search (leader)", 150, asLeader, i => $"/api/tasks?scope=all&q=draft%20{i * 37}&pageSize=25");
@@ -205,4 +206,14 @@ public sealed class TaskLoadTests(PerformanceApiFactory factory) : IClassFixture
         ANALYZE lawms.tasks; ANALYZE lawms.task_participants; ANALYZE lawms.task_checklist_items; ANALYZE lawms.calendar_events;
         ANALYZE lawms.calendar_event_people;
         """;
+}
+
+/// <summary>
+/// The load tests run one after the other: each seeds its own database and measures p95, and running them at the same time on
+/// a CI runner made them measure each other (CI failure 2026-12-15).
+/// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class LoadTestCollection
+{
+    public const string Name = "load-tests";
 }

@@ -58,6 +58,7 @@ public sealed class PlanRecorder : DbCommandInterceptor
 /// p95 of in-process request time (includes routing, auth, JSON) must stay under the server budget.
 /// Plans are written to <c>TestResults/work-item-plans.txt</c> (or LAWMS_PLANS_PATH) for the PR.
 /// </summary>
+[Collection(LoadTestCollection.Name)]
 public sealed class WorkItemLoadTests(PerformanceApiFactory factory) : IClassFixture<PerformanceApiFactory>
 {
     private const int Items = 50_000;
