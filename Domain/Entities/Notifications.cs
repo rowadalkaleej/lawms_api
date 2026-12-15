@@ -77,7 +77,7 @@ public sealed class Notification
         Category = type.Category,
         Title = Clip(title, 200)!,
         Body = Clip(body, 1000),
-        Link = link is { Length: > 0 } && link.StartsWith('/') ? Clip(link, 300) : null,
+        Link = IsInAppPath(link) ? Clip(link, 300) : null,
         SubjectKind = subjectKind,
         SubjectId = subjectId,
         ActorUserId = actorUserId,
@@ -94,6 +94,11 @@ public sealed class Notification
     public void MarkUnread() => ReadAtUtc = null;
 
     public void Delete(DateTime nowUtc) => DeletedAtUtc ??= nowUtc;
+
+    /// <summary>Only paths inside the app: no scheme, no protocol-relative "//host" or "/\\host", no control characters.</summary>
+    public static bool IsInAppPath(string? link) =>
+        link is { Length: > 0 } && link[0] == '/' && (link.Length == 1 || (link[1] != '/' && link[1] != '\\'))
+        && !link.Any(char.IsControl);
 
     private static string? Clip(string? value, int max) => value is null || value.Length <= max ? value : value[..max];
 }
@@ -149,6 +154,9 @@ public sealed class EmailDelivery
         CreatedAtUtc = nowUtc,
         NextAttemptAtUtc = nowUtc,
     };
+
+    /// <summary>The recipient changed their email after this was queued: send to the current address only (R6).</summary>
+    public void Readdress(string toAddress) => ToAddress = toAddress;
 
     public void MarkSent(DateTime nowUtc)
     {

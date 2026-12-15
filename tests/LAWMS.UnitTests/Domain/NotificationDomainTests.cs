@@ -222,4 +222,16 @@ public sealed class ActionReminderScheduleTests
         done.Resolve(PendingAction.OutcomeActed, Local(2, 10));
         ActionReminderSchedule.Next(done, ActionReminderPolicy.Default(Priorities.Urgent), Calendar, Local(15, 10)).Any.Should().BeFalse();
     }
+
+    [Theory]
+    [InlineData("/tasks/1", true)]
+    [InlineData("/", true)]
+    [InlineData("//evil.example", false)]
+    [InlineData("/\\evil.example", false)]
+    [InlineData("https://evil.example", false)]
+    [InlineData("/a\nb", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Only_in_app_paths_are_kept_as_links(string? link, bool kept) =>
+        Notification.IsInAppPath(link).Should().Be(kept);
 }

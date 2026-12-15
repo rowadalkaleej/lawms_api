@@ -67,6 +67,8 @@ internal sealed class EmailDeliveryProcessor(
                 await db.SaveChangesAsync(ct);
                 return;
             }
+            if (!string.Equals(user.Email, delivery.ToAddress, StringComparison.OrdinalIgnoreCase))
+                delivery.Readdress(user.Email!);
         }
 
         try

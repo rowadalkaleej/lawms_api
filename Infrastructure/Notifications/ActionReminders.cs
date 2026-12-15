@@ -10,7 +10,7 @@ internal sealed class WorkingTimeStore(ApplicationDbContext db)
 {
     public async Task<(WorkingTimeSettings? Row, IReadOnlyList<NonWorkingDay> Days)> LoadAsync(CancellationToken ct)
     {
-        var row = await db.WorkingTimeSettings.AsNoTracking().FirstOrDefaultAsync(ct);
+        var row = await db.WorkingTimeSettings.AsNoTracking().FirstOrDefaultAsync(w => w.Id == 1, ct);
         var days = await db.NonWorkingDays.AsNoTracking().OrderBy(d => d.Date).ToListAsync(ct);
         return (row, days);
     }

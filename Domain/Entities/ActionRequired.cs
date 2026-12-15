@@ -39,7 +39,9 @@ public sealed class PendingAction
         Reference = reference,
         TitleEn = titleEn,
         TitleAr = titleAr,
-        Link = link.StartsWith('/') ? link : "/" + link,
+        Link = Notification.IsInAppPath(link.StartsWith('/') ? link : "/" + link)
+            ? (link.StartsWith('/') ? link : "/" + link)
+            : throw new ArgumentException("The link must be a path inside the app.", nameof(link)),
         AssigneeUserId = assigneeUserId,
         AssignedByUserId = assignedByUserId,
         Priority = Priorities.IsValid(priority) ? priority : throw new ArgumentException($"Unknown priority '{priority}'.", nameof(priority)),

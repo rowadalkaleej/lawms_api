@@ -138,6 +138,23 @@ public sealed class NotificationPipelineTests(LawmsApiFactory factory)
     }
 
     [Fact]
+    public async Task A_queued_email_goes_to_the_current_address_after_an_email_change()
+    {
+        var user = await _data.CreateUserAsync();
+        var old = "old." + Guid.NewGuid().ToString("N")[..8] + "@example.test";
+        var delivery = EmailDelivery.Create(user.Id, null, NotificationTypes.RolesChanged, old, "en", "Test subject", "<p>x</p>", null,
+            DateTime.UtcNow.AddMinutes(-1));
+        await _data.ExecuteAsync(async db => { db.EmailDeliveries.Add(delivery); await db.SaveChangesAsync(); });
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<EmailDeliveryProcessor>().RunOnceAsync(CancellationToken.None);
+
+        (await factory.Emails.WaitForAsync(user.Email!)).Should().ContainSingle(m => m.Subject == "Test subject");
+        factory.Emails.To(old).Should().BeEmpty();
+        (await _data.QueryAsync(db => db.EmailDeliveries.AsNoTracking().SingleAsync(d => d.Id == delivery.Id))).ToAddress.Should().Be(user.Email);
+    }
+
+    [Fact]
     public async Task Deactivating_a_user_closes_their_live_connection()
     {
         var adminToken = await AdminTokenAsync();

@@ -548,7 +548,7 @@ internal sealed class NotificationSettingsService(
             return WorkingTimeErrors.WeekInvalid;
 
         var before = await GetWorkingTimeAsync(ct);
-        var row = await db.WorkingTimeSettings.FirstOrDefaultAsync(ct);
+        var row = await db.WorkingTimeSettings.FirstOrDefaultAsync(w => w.Id == 1, ct);
         if (row is null)
             db.WorkingTimeSettings.Add(WorkingTimeSettings.Create(request.TimeZone, week, currentUser.UserId, Now));
         else
