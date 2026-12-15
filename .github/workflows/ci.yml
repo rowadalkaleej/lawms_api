@@ -22,7 +22,8 @@ jobs:
         run: dotnet build LAWMS.slnx --no-restore -c Release
       - name: Test
         # Integration tests start PostgreSQL with Testcontainers (Docker is available on GitHub runners).
-        run: dotnet test --solution LAWMS.slnx --no-build -c Release
+        # One test project at a time: the load tests measure p95 and must not share the runner's CPU with the integration tests.
+        run: dotnet test --solution LAWMS.slnx --no-build -c Release --max-parallel-test-modules 1
         env:
           # Work item load test (feature 05, 10-performance §5): p95 table and EXPLAIN plans for review.
           LAWMS_PLANS_PATH: ${{ github.workspace }}/perf/work-item-plans.txt
