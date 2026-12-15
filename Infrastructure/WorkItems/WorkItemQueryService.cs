@@ -402,3 +402,45 @@ internal sealed class WorkItemSettingsService(
         return await GetAsync(ct);
     }
 }
+
+/// <summary>Tombstones of deleted records (11 §5): newest first, filtered by kind, dates and reference / title.</summary>
+internal sealed class DeletedRecordQueryService(ApplicationDbContext db) : IDeletedRecordQueryService
+{
+    public async Task<PagedResult<DeletedRecordItem>> ListAsync(DeletedRecordQuery query, CancellationToken ct = default)
+    {
+        var page = Math.Max(1, query.Page);
+        var size = Math.Clamp(query.PageSize, 1, 100);
+        var q = db.DeletedRecords.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(query.Kind)) q = q.Where(d => d.RecordKind == query.Kind);
+        if (query.From is { } from) q = q.Where(d => d.DeletedAtUtc >= from.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+        if (query.To is { } to) q = q.Where(d => d.DeletedAtUtc < to.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+        if (!string.IsNullOrWhiteSpace(query.Q))
+        {
+            var text = query.Q.Trim().ToLowerInvariant();
+            if (text.Length > 100) text = text[..100];
+            q = q.Where(d => d.Reference.ToLower().Contains(text) || (d.Title != null && d.Title.ToLower().Contains(text)));
+        }
+        var total = await q.CountAsync(ct);
+        var rows = await q.OrderByDescending(d => d.DeletedAtUtc).Skip((page - 1) * size).Take(size).ToListAsync(ct);
+        var refs = await People.RefsAsync(db, [.. rows.Select(r => r.DeletedById).Distinct()], ct);
+        return new PagedResult<DeletedRecordItem>([.. rows.Select(r => new DeletedRecordItem(r.Id, r.RecordKind, r.Reference, r.Title,
+            r.Confidentiality, r.DeletedAtUtc, refs.GetValueOrDefault(r.DeletedById), r.DeleteReason, r.FilesPurgedAtUtc is not null))],
+            page, size, total);
+    }
+
+    public async Task<Result<DeletedRecordDetail>> GetAsync(Guid id, CancellationToken ct = default)
+    {
+        var r = await db.DeletedRecords.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id, ct);
+        if (r is null) return Error.NotFound("DeletedRecord.NotFound", "The deleted record was not found.");
+        var ids = new List<Guid> { r.ArchivedById, r.DeletedById };
+        if (r.CreatedById is { } c) ids.Add(c);
+        var refs = await People.RefsAsync(db, [.. ids.Distinct()], ct);
+        var summary = new DeletedRecordSummary(
+            DeletedRecordFiles.Int(r.Summary, "people"), DeletedRecordFiles.Int(r.Summary, "comments"), DeletedRecordFiles.Int(r.Summary, "updates"),
+            DeletedRecordFiles.Int(r.Summary, "attachments"), DeletedRecordFiles.Long(r.Summary, "bytes"),
+            [.. DeletedRecordFiles.Files(r.Summary).Select(f => new DeletedFile(f.Sha256, f.Size))]);
+        return new DeletedRecordDetail(r.Id, r.RecordKind, r.RecordId, r.Reference, r.Title, r.Confidentiality, r.CategoryCode,
+            r.CreatedAtUtc, r.CreatedById is { } by ? refs.GetValueOrDefault(by) : null, r.ArchivedAtUtc, refs.GetValueOrDefault(r.ArchivedById),
+            r.ArchiveReason, r.DeletedAtUtc, refs.GetValueOrDefault(r.DeletedById), r.DeleteReason, r.FilesPurgedAtUtc, summary);
+    }
+}

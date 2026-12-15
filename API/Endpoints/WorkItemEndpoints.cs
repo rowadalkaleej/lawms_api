@@ -67,11 +67,34 @@ internal sealed class WorkItemEndpoints : IEndpoint
         item.MapPost("/comments", AddCommentAsync).WithSummary("Comment, with mentions.").Produces<CommentItem>(201).ProducesProblem(400);
         item.MapPut("/comments/{commentId:guid}", EditCommentAsync).WithSummary("Edit my comment.").Produces<CommentItem>().ProducesProblem(403);
         item.MapDelete("/comments/{commentId:guid}", DeleteCommentAsync).WithSummary("Delete my comment.").Produces(204).ProducesProblem(403);
+        item.MapPost("/archive", (Guid id, [FromBody] ReasonRequest body, ICommandHandler<ArchiveWorkItemCommand, VersionResponse> h,
+                CancellationToken ct) => ArchiveAsync(id, true, body, h, ct))
+            .WithMetadata(new HasPermissionAttribute(Permissions.WorkItems.Archive))
+            .WithSummary("Archive a closed or cancelled item (read-only afterwards).").Produces<VersionResponse>().ProducesProblem(400).ProducesProblem(409);
+        item.MapPost("/unarchive", (Guid id, [FromBody] ReasonRequest body, ICommandHandler<ArchiveWorkItemCommand, VersionResponse> h,
+                CancellationToken ct) => ArchiveAsync(id, false, body, h, ct))
+            .WithMetadata(new HasPermissionAttribute(Permissions.WorkItems.Archive))
+            .WithSummary("Restore from the archive, back to its status.").Produces<VersionResponse>().ProducesProblem(400).ProducesProblem(409);
+        g.MapDelete("/{id:guid}", DeleteAsync).WithMetadata(read, new HasPermissionAttribute(Permissions.WorkItems.Delete))
+            .RequireRateLimiting(RateLimitPolicies.WorkItemDelete)
+            .WithSummary("Permanently delete an archived item after the waiting period: reason, typed reference and password.")
+            .Produces(204).ProducesProblem(400).ProducesProblem(404).ProducesProblem(409).ProducesProblem(423);
         item.MapGet("/mentionable", MentionableAsync).WithSummary("People who can see the item (for mentions).")
             .Produces<IReadOnlyList<PersonOption>>().ProducesProblem(404);
     }
 
     private static IResult Ok<T>(Result<T> r) => r.IsSuccess ? Results.Ok(r.Value) : r.ToProblem();
+
+    private static async Task<IResult> ArchiveAsync(Guid id, bool archive, ReasonRequest body,
+        ICommandHandler<ArchiveWorkItemCommand, VersionResponse> h, CancellationToken ct) =>
+        Ok(await h.HandleAsync(new ArchiveWorkItemCommand(id, archive, body.Reason, body.Version), ct));
+
+    private static async Task<IResult> DeleteAsync(Guid id, [FromBody] DeleteWorkItemRequest body, ICommandHandler<DeleteWorkItemCommand> h,
+        CancellationToken ct)
+    {
+        var r = await h.HandleAsync(new DeleteWorkItemCommand(id, body), ct);
+        return r.IsSuccess ? Results.NoContent() : r.ToProblem();
+    }
 
     private static async Task<IResult> MetaAsync(IQueryHandler<GetWorkItemMetaQuery, WorkItemMeta> h, CancellationToken ct) =>
         Ok(await h.HandleAsync(new GetWorkItemMetaQuery(), ct));
@@ -225,5 +248,28 @@ internal sealed class WorkItemSettingsEndpoints : IEndpoint
             var r = await h.HandleAsync(new UpdateWorkItemSettingsCommand(request), ct);
             return r.IsSuccess ? Results.Ok(r.Value) : r.ToProblem();
         }).WithSummary("Change work item settings.").Produces<WorkItemSettingsDto>().ProducesProblem(400);
+    }
+}
+
+/// <summary>/api/admin/deleted-records (11 §5): tombstones for holders of work_items.delete or audit.read.</summary>
+internal sealed class DeletedRecordEndpoints : IEndpoint
+{
+    public void MapEndpoint(IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/api/admin/deleted-records").WithTags("Deleted records").RequireAuthorization()
+            .WithMetadata(new HasAnyPermissionAttribute(Permissions.WorkItems.Delete, Permissions.Audit.Read));
+        g.MapGet("/", async (IQueryHandler<ListDeletedRecordsQuery, PagedResult<DeletedRecordItem>> h, CancellationToken ct, string? kind = null,
+                DateOnly? from = null, DateOnly? to = null, string? q = null, int? page = null, int? pageSize = null) =>
+            {
+                var r = await h.HandleAsync(new ListDeletedRecordsQuery(new DeletedRecordQuery(kind, from, to, q, page ?? 1, pageSize ?? 25)), ct);
+                return r.IsSuccess ? Results.Ok(r.Value) : r.ToProblem();
+            })
+            .WithSummary("Deleted records, newest first.").Produces<PagedResult<DeletedRecordItem>>();
+        g.MapGet("/{id:guid}", async (Guid id, IQueryHandler<GetDeletedRecordQuery, DeletedRecordDetail> h, CancellationToken ct) =>
+            {
+                var r = await h.HandleAsync(new GetDeletedRecordQuery(id), ct);
+                return r.IsSuccess ? Results.Ok(r.Value) : r.ToProblem();
+            })
+            .WithSummary("One deleted record: dates, people, reasons and counts (no content).").Produces<DeletedRecordDetail>().ProducesProblem(404);
     }
 }

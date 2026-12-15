@@ -411,3 +411,55 @@ internal sealed class UpdateWorkItemSettingsCommandHandler(IWorkItemSettingsServ
     public Task<Result<WorkItemSettingsDto>> HandleAsync(UpdateWorkItemSettingsCommand command, CancellationToken ct = default) =>
         s.UpdateAsync(command.Request, ct);
 }
+
+// ── archive and delete (11) ──
+
+public sealed record ArchiveWorkItemCommand(Guid Id, bool Archive, string? Reason, uint Version) : ICommand<VersionResponse>;
+
+internal sealed class ArchiveWorkItemCommandValidator : AbstractValidator<ArchiveWorkItemCommand>
+{
+    public ArchiveWorkItemCommandValidator() =>
+        RuleFor(x => x.Reason).Must(r => WorkItemRules.Text(r, WorkItemLimits.ReasonMin, WorkItemLimits.ReasonMax))
+            .WithMessage("Give a reason (3 to 1,000 characters).");
+}
+
+internal sealed class ArchiveWorkItemCommandHandler(IWorkItemService s) : ICommandHandler<ArchiveWorkItemCommand, VersionResponse>
+{
+    public Task<Result<VersionResponse>> HandleAsync(ArchiveWorkItemCommand c, CancellationToken ct = default) => c.Archive
+        ? s.ArchiveAsync(c.Id, new ReasonRequest(c.Reason, c.Version), ct)
+        : s.UnarchiveAsync(c.Id, new ReasonRequest(c.Reason, c.Version), ct);
+}
+
+/// <summary>The password is only passed to the step-up check; the logging decorator logs command names, never values.</summary>
+public sealed record DeleteWorkItemCommand(Guid Id, DeleteWorkItemRequest Request) : ICommand;
+
+internal sealed class DeleteWorkItemCommandValidator : AbstractValidator<DeleteWorkItemCommand>
+{
+    public DeleteWorkItemCommandValidator()
+    {
+        RuleFor(x => x.Request.Reason).Must(r => WorkItemRules.Text(r, WorkItemLimits.ReasonMin, WorkItemLimits.ReasonMax))
+            .WithMessage("Give a reason (3 to 1,000 characters).");
+        RuleFor(x => x.Request.ConfirmReference).NotEmpty().MaximumLength(30).WithMessage("Type the work item's reference to confirm.");
+        RuleFor(x => x.Request.Password).NotEmpty().MaximumLength(256).WithMessage("Enter your password.");
+    }
+}
+
+internal sealed class DeleteWorkItemCommandHandler(IWorkItemService s) : ICommandHandler<DeleteWorkItemCommand>
+{
+    public Task<Result> HandleAsync(DeleteWorkItemCommand c, CancellationToken ct = default) => s.DeleteAsync(c.Id, c.Request, ct);
+}
+
+public sealed record ListDeletedRecordsQuery(DeletedRecordQuery Query) : IQuery<PagedResult<DeletedRecordItem>>;
+
+internal sealed class ListDeletedRecordsQueryHandler(IDeletedRecordQueryService q) : IQueryHandler<ListDeletedRecordsQuery, PagedResult<DeletedRecordItem>>
+{
+    public async Task<Result<PagedResult<DeletedRecordItem>>> HandleAsync(ListDeletedRecordsQuery query, CancellationToken ct = default) =>
+        await q.ListAsync(query.Query, ct);
+}
+
+public sealed record GetDeletedRecordQuery(Guid Id) : IQuery<DeletedRecordDetail>;
+
+internal sealed class GetDeletedRecordQueryHandler(IDeletedRecordQueryService q) : IQueryHandler<GetDeletedRecordQuery, DeletedRecordDetail>
+{
+    public Task<Result<DeletedRecordDetail>> HandleAsync(GetDeletedRecordQuery query, CancellationToken ct = default) => q.GetAsync(query.Id, ct);
+}

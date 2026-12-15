@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Application.Abstractions.Authentication;
+using Application.Abstractions.Files;
 using Application.Abstractions.Notifications;
 using Application.DTOs.WorkItems;
 using Application.Interfaces;
@@ -25,6 +27,10 @@ internal sealed class WorkItemService(
     INotificationPublisher publisher,
     IPendingActionTracker tracker,
     IAuditService audit,
+    IPasswordConfirmation passwords,
+    IEnumerable<IDeleteGuard> deleteGuards,
+    IAttachmentFileStore files,
+    ILogger<WorkItemService> logger,
     TimeProvider time) : IWorkItemService
 {
     private Guid Me => currentUser.UserId;
@@ -516,6 +522,142 @@ internal sealed class WorkItemService(
 
     private WorkItemState State(WorkItem item, Guid? pendingApprover = null) =>
         new(item.Status, item.Confidentiality, item.IsArchived, item.OwnerId, item.RoleOf(Me), pendingApprover, false, false);
+
+    // ── archive and delete (11) ──
+
+    public async Task<Result<VersionResponse>> ArchiveAsync(Guid id, ReasonRequest request, CancellationToken ct = default)
+    {
+        if (!ValidText(request.Reason, WorkItemLimits.ReasonMin, WorkItemLimits.ReasonMax))
+            return WorkItemErrors.ReasonRequired;
+        var (item, error) = await LoadVisibleAsync(id, request.Version, ct);
+        if (item is null) return error!;
+        if (request.Version != item.Version) return WorkItemErrors.Concurrency;
+        var reason = request.Reason!.Trim();
+        var archived = item.Archive(reason, Me, Now);
+        if (archived.IsFailure) return archived.Error;
+
+        Activity(item, WorkItemActivityKinds.Archived, new { reason });
+        Notify(item, NotificationTypes.WorkItemArchived, [item.OwnerId, .. item.PeopleWithRole(WorkItemRoles.Member)]);
+        var saved = await CommitAsync(() => audit.LogAsync(AuditAction.WorkItemArchived, AuditOutcome.Success, WorkItemTexts.EntityName,
+            item.Id.ToString(), $"Archived work item {item.Reference}.", newValues: new { item.Reference, item.Status, Reason = reason }, ct: ct));
+        return saved.IsFailure ? saved.Error : new VersionResponse(item.Version, []);
+    }
+
+    public async Task<Result<VersionResponse>> UnarchiveAsync(Guid id, ReasonRequest request, CancellationToken ct = default)
+    {
+        if (!ValidText(request.Reason, WorkItemLimits.ReasonMin, WorkItemLimits.ReasonMax))
+            return WorkItemErrors.ReasonRequired;
+        var (item, error) = await LoadVisibleAsync(id, request.Version, ct);
+        if (item is null) return error!;
+        if (request.Version != item.Version) return WorkItemErrors.Concurrency;
+        var reason = request.Reason!.Trim();
+        var restored = item.Unarchive(Now);
+        if (restored.IsFailure) return restored.Error;
+
+        Activity(item, WorkItemActivityKinds.Unarchived, new { reason });
+        Notify(item, NotificationTypes.WorkItemUnarchived, [item.OwnerId, .. item.PeopleWithRole(WorkItemRoles.Member)]);
+        var saved = await CommitAsync(() => audit.LogAsync(AuditAction.WorkItemUnarchived, AuditOutcome.Success, WorkItemTexts.EntityName,
+            item.Id.ToString(), $"Restored work item {item.Reference} from the archive.", newValues: new { item.Reference, item.Status, Reason = reason },
+            ct: ct));
+        return saved.IsFailure ? saved.Error : new VersionResponse(item.Version, []);
+    }
+
+    /// <summary>
+    /// Permanent delete (11 §6): archived long enough, typed reference, password step-up, guards; then one transaction that
+    /// writes the tombstone, removes the item (children cascade), its pending actions and in-app notifications, and audits.
+    /// Files are deleted after commit; the maintenance job finishes any that failed.
+    /// </summary>
+    public async Task<Result> DeleteAsync(Guid id, DeleteWorkItemRequest request, CancellationToken ct = default)
+    {
+        if (!ValidText(request.Reason, WorkItemLimits.ReasonMin, WorkItemLimits.ReasonMax))
+            return WorkItemErrors.ReasonRequired;
+        var (item, error) = await LoadVisibleAsync(id, null, ct);
+        if (item is null) return error!;
+        if (!item.IsArchived) return WorkItemErrors.NotArchived;
+        var settings = await settingsStore.GetAsync(ct);
+        if (Now < item.ArchivedAtUtc!.Value.AddDays(settings.DeleteAfterArchiveDays))
+            return WorkItemErrors.DeleteTooEarly(item.DeleteAvailableFrom(settings.DeleteAfterArchiveDays)!.Value);
+
+        if (!string.Equals(request.ConfirmReference?.Trim(), item.Reference, StringComparison.OrdinalIgnoreCase))
+        {
+            await RejectDeleteAsync(item, "reference_mismatch", ct);
+            return WorkItemErrors.ConfirmMismatch;
+        }
+        var check = await passwords.ConfirmAsync(Me, request.Password ?? "", ct);
+        if (check != PasswordConfirmationResult.Confirmed)
+        {
+            await RejectDeleteAsync(item, check == PasswordConfirmationResult.LockedOut ? "locked_out" : "wrong_password", ct);
+            return check == PasswordConfirmationResult.LockedOut ? AuthErrors.LockedOut(null) : WorkItemErrors.PasswordIncorrect;
+        }
+        var blockers = new List<string>();
+        foreach (var guard in deleteGuards.Where(g => g.RecordKind == WorkItemTexts.SubjectKind))
+            blockers.AddRange(await guard.BlockersAsync(item.Id, ct));
+        if (blockers.Count > 0) return WorkItemErrors.DeleteBlocked(blockers);
+
+        // Everything the tombstone and the messages need, read before the rows go.
+        var reason = request.Reason!.Trim();
+        var subjectId = item.Id.ToString();
+        var attachments = await db.WorkItemAttachments.AsNoTracking().Where(a => a.WorkItemId == item.Id && a.PurgedAtUtc == null)
+            .Select(a => new { a.Sha256, a.SizeBytes, a.StorageKey }).ToListAsync(ct);
+        var comments = await db.WorkItemComments.CountAsync(c => c.WorkItemId == item.Id, ct);
+        var updates = await db.WorkItemUpdates.CountAsync(u => u.WorkItemId == item.Id, ct);
+        var categoryCode = await db.LookupItems.Where(l => l.Id == item.CategoryId).Select(l => l.Code).FirstOrDefaultAsync(ct);
+        var summary = JsonSerializer.Serialize(new
+        {
+            people = item.People.Count,
+            comments,
+            updates,
+            attachments = attachments.Count,
+            bytes = attachments.Sum(a => a.SizeBytes),
+            files = attachments.Select(a => new { sha256 = a.Sha256, size = a.SizeBytes, key = a.StorageKey }),
+        });
+        var tombstone = DeletedRecord.ForWorkItem(item, categoryCode, summary, Me, reason, Now, attachments.Count > 0);
+        var recipients = new List<Guid> { item.OwnerId };
+        recipients.AddRange(item.PeopleWithRole(WorkItemRoles.Member));
+        var parameters = WorkItemTexts.Params(item);
+        var reference = item.Reference;
+        var confidentiality = item.Confidentiality;
+
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            db.ChangeTracker.Clear();
+            await db.PendingActions.Where(p => p.SubjectId == subjectId && p.Kind.StartsWith("work_item.")).ExecuteDeleteAsync(ct);
+            await db.Notifications.Where(n => n.SubjectKind == WorkItemTexts.SubjectKind && n.SubjectId == subjectId).ExecuteDeleteAsync(ct);
+            var removed = await db.WorkItems.Where(w => w.Id == id && w.ArchivedAtUtc != null).ExecuteDeleteAsync(ct);
+            if (removed == 0)
+                return WorkItemErrors.NotFound;   // deleted or restored meanwhile
+            db.DeletedRecords.Add(tombstone);
+            // No subject: the item is gone, so the message links nowhere and the subject filter can't drop it.
+            publisher.Publish(new NotificationRequest(NotificationTypes.WorkItemDeleted, RecipientSpec.Users(recipients.Distinct().ToList()), Me,
+                null, parameters));
+            await audit.LogAsync(AuditAction.WorkItemDeleted, AuditOutcome.Success, WorkItemTexts.EntityName, subjectId,
+                $"Permanently deleted work item {reference}.",
+                newValues: new
+                {
+                    Reference = reference, Confidentiality = confidentiality, Reason = reason, TombstoneId = tombstone.Id,
+                    People = recipients.Count, Comments = comments, Updates = updates, Attachments = attachments.Count,
+                    Bytes = attachments.Sum(a => a.SizeBytes),
+                }, ct: ct);
+            await tx.CommitAsync(ct);
+        }
+
+        var failed = 0;
+        foreach (var a in attachments)
+        {
+            try { files.Delete(a.StorageKey); }
+            catch (IOException e) { failed++; logger.LogWarning(e, "Could not delete file {Key} of a deleted work item; the job will retry", a.StorageKey); }
+        }
+        if (attachments.Count > 0 && failed == 0)
+        {
+            tombstone.MarkFilesPurged(Now);
+            await db.SaveChangesAsync(ct);
+        }
+        return Result.Success();
+    }
+
+    private Task RejectDeleteAsync(WorkItem item, string why, CancellationToken ct) =>
+        audit.LogAsync(AuditAction.WorkItemDeleteRejected, AuditOutcome.Failure, WorkItemTexts.EntityName, item.Id.ToString(),
+            $"Refused to delete work item {item.Reference}.", newValues: new { item.Reference }, failureReason: why, ct: ct);
 
     /// <summary>Loads the item with its people; missing and not visible give the same 404 (W10).</summary>
     private async Task<(WorkItem? Item, Error? Error)> LoadVisibleAsync(Guid id, uint? version, CancellationToken ct)

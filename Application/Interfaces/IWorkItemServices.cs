@@ -55,6 +55,25 @@ public interface IWorkItemService
     Task<Result<CommentItem>> AddCommentAsync(Guid id, CommentRequest request, CancellationToken ct = default);
     Task<Result<CommentItem>> EditCommentAsync(Guid id, Guid commentId, CommentRequest request, CancellationToken ct = default);
     Task<Result> DeleteCommentAsync(Guid id, Guid commentId, CancellationToken ct = default);
+    Task<Result<VersionResponse>> ArchiveAsync(Guid id, ReasonRequest request, CancellationToken ct = default);
+    Task<Result<VersionResponse>> UnarchiveAsync(Guid id, ReasonRequest request, CancellationToken ct = default);
+    Task<Result> DeleteAsync(Guid id, DeleteWorkItemRequest request, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Lets a later module block a permanent delete (11 D12), e.g. a document under legal hold. Returns the reasons, or none.
+/// </summary>
+public interface IDeleteGuard
+{
+    string RecordKind { get; }
+    Task<IReadOnlyList<string>> BlockersAsync(Guid recordId, CancellationToken ct = default);
+}
+
+/// <summary>Tombstones of permanently deleted records (11 §4), for holders of work_items.delete or audit.read.</summary>
+public interface IDeletedRecordQueryService
+{
+    Task<PagedResult<DeletedRecordItem>> ListAsync(DeletedRecordQuery query, CancellationToken ct = default);
+    Task<Result<DeletedRecordDetail>> GetAsync(Guid id, CancellationToken ct = default);
 }
 
 /// <summary>Reads (projections, AsNoTracking). Every query goes through <see cref="IWorkItemAccess"/>.</summary>

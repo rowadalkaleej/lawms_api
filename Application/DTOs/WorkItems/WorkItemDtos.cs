@@ -149,3 +149,23 @@ public sealed class UploadSession
     public List<UploadRejection> Rejected { get; } = [];
     public List<(string FileName, string? Signature)> Infected { get; } = [];
 }
+
+// ── archive and delete (11) ──
+
+/// <summary>DELETE /work-items/{id}: reason, the typed reference and the user's password (step-up, D8).</summary>
+public sealed record DeleteWorkItemRequest(string? Reason, string? ConfirmReference, string? Password);
+
+public sealed record DeletedFile(string Sha256, long Size);
+
+public sealed record DeletedRecordSummary(int People, int Comments, int Updates, int Attachments, long Bytes, IReadOnlyList<DeletedFile> Files);
+
+public sealed record DeletedRecordItem(
+    Guid Id, string RecordKind, string Reference, string? Title, string Confidentiality, DateTime DeletedAt, UserReference? DeletedBy,
+    string DeleteReason, bool FilesPurged);
+
+public sealed record DeletedRecordDetail(
+    Guid Id, string RecordKind, Guid RecordId, string Reference, string? Title, string Confidentiality, string? CategoryCode,
+    DateTime CreatedAt, UserReference? CreatedBy, DateTime ArchivedAt, UserReference? ArchivedBy, string ArchiveReason,
+    DateTime DeletedAt, UserReference? DeletedBy, string DeleteReason, DateTime? FilesPurgedAt, DeletedRecordSummary Summary);
+
+public sealed record DeletedRecordQuery(string? Kind, DateOnly? From, DateOnly? To, string? Q, int Page = 1, int PageSize = 25);

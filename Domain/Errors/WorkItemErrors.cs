@@ -34,7 +34,7 @@ public static class WorkItemErrors
     public static readonly Error ArchiveNotAllowed = Error.Conflict("WorkItem.ArchiveNotAllowed", "Only closed or cancelled work items can be archived.");
     public static readonly Error NotArchived = Error.Conflict("WorkItem.NotArchived", "Archive the work item before deleting it.");
     public static readonly Error ConfirmMismatch = Error.BadRequest("WorkItem.ConfirmMismatch", "Type the work item's reference exactly to confirm.");
-    public static readonly Error PasswordIncorrect = Error.Unauthorized("WorkItem.PasswordIncorrect", "The password is not correct.");
+    public static readonly Error PasswordIncorrect = Error.BadRequest("WorkItem.PasswordIncorrect", "The password is not correct.");
 
     public static Error DeleteTooEarly(DateOnly availableFrom) =>
         Error.Conflict("WorkItem.DeleteTooEarly", $"This work item can be deleted from {availableFrom:yyyy-MM-dd}.")

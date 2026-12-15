@@ -39,6 +39,27 @@ internal sealed class AttachmentMaintenance(
         return rows.Count;
     }
 
+    /// <summary>Deleted work items (11 D9): delete the files listed in the tombstone that are still on disk, then mark it done.</summary>
+    public async Task<int> PurgeDeletedRecordFilesAsync(CancellationToken ct)
+    {
+        var rows = await db.DeletedRecords.Where(d => d.FilesPurgedAtUtc == null).OrderBy(d => d.DeletedAtUtc).Take(200).ToListAsync(ct);
+        var done = 0;
+        foreach (var record in rows)
+        {
+            var ok = true;
+            foreach (var key in DeletedRecordFiles.Keys(record.Summary))
+            {
+                try { files.Delete(key); }
+                catch (IOException e) { ok = false; logger.LogWarning(e, "Could not delete file {Key} of deleted record {Id}", key, record.Id); }
+            }
+            if (!ok) continue;
+            record.MarkFilesPurged(Now);
+            done++;
+        }
+        await db.SaveChangesAsync(ct);
+        return done;
+    }
+
     /// <summary>Files without a row (a save failed after the move) and quarantine left-overs, older than an hour.</summary>
     public async Task<int> DeleteOrphansAsync(CancellationToken ct)
     {
@@ -135,6 +156,7 @@ internal sealed class AttachmentMaintenanceService(IServiceScopeFactory scopes, 
                 await jobs.RescanPendingAsync(stoppingToken);
                 await jobs.DeleteOrphansAsync(stoppingToken);
                 await jobs.PurgeRemovedAsync(stoppingToken);
+                await jobs.PurgeDeletedRecordFilesAsync(stoppingToken);
                 await jobs.CheckIntegrityAsync(configuration.GetValue("Attachments:IntegritySamplePerHour", 20), stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -142,5 +164,35 @@ internal sealed class AttachmentMaintenanceService(IServiceScopeFactory scopes, 
                 logger.LogWarning(ex, "Attachment maintenance failed; it will run again in an hour");
             }
         }
+    }
+}
+
+/// <summary>Reads the tombstone summary JSON (11 §4). Storage keys stay server-side: the API shows hashes and sizes only.</summary>
+internal static class DeletedRecordFiles
+{
+    public static IEnumerable<string> Keys(string summary) =>
+        Files(summary).Select(f => f.Key).Where(k => !string.IsNullOrEmpty(k))!;
+
+    public static IReadOnlyList<(string Sha256, long Size, string? Key)> Files(string summary)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(summary);
+        if (!doc.RootElement.TryGetProperty("files", out var list) || list.ValueKind != System.Text.Json.JsonValueKind.Array)
+            return [];
+        return [.. list.EnumerateArray().Select(f => (
+            f.TryGetProperty("sha256", out var h) ? h.GetString() ?? "" : "",
+            f.TryGetProperty("size", out var s) ? s.GetInt64() : 0L,
+            f.TryGetProperty("key", out var k) ? k.GetString() : null))];
+    }
+
+    public static int Int(string summary, string name)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(summary);
+        return doc.RootElement.TryGetProperty(name, out var v) && v.TryGetInt32(out var n) ? n : 0;
+    }
+
+    public static long Long(string summary, string name)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(summary);
+        return doc.RootElement.TryGetProperty(name, out var v) && v.TryGetInt64(out var n) ? n : 0;
     }
 }

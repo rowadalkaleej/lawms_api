@@ -104,6 +104,7 @@ public static class DependencyInjection
         services.AddScoped<LegacyPhotoMover>();
         services.AddScoped<PhotoFileCleanup>();
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IPasswordConfirmation, Authentication.PasswordConfirmation>();
         services.AddSingleton<IAttemptThrottle, AttemptThrottle>();
         services.AddScoped<AdminSupport>();
         services.AddScoped<UserRoleStore>();
@@ -153,6 +154,7 @@ public static class DependencyInjection
         services.AddScoped<Application.Abstractions.Notifications.INotificationSubjectAccess, WorkItems.WorkItemNotificationSubjectAccess>();
         services.AddScoped<IWorkItemService, WorkItems.WorkItemService>();
         services.AddScoped<IWorkItemQueryService, WorkItems.WorkItemQueryService>();
+        services.AddScoped<IDeletedRecordQueryService, WorkItems.DeletedRecordQueryService>();
         services.AddScoped<IPeopleQueryService, WorkItems.PeopleQueryService>();
         services.AddScoped<IWorkItemSettingsService, WorkItems.WorkItemSettingsService>();
 

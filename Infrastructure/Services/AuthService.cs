@@ -31,6 +31,7 @@ internal sealed class AuthService(
     IOptions<FrontendOptions> frontend,
     IAttemptThrottle throttle,
     INotificationPublisher notifications,
+    IPasswordConfirmation passwords,
     TimeProvider time,
     ILogger<AuthService> logger) : IAuthService
 {
@@ -69,23 +70,9 @@ internal sealed class AuthService(
 
         if (!await userManager.CheckPasswordAsync(user, password))
         {
-            await userManager.AccessFailedAsync(user);
-            if (await userManager.IsLockedOutAsync(user))
-            {
-                // Lockout revokes every session (R12, R20).
-                await security.RevokeAllSessionsAsync(user.Id, SessionRevokeReason.LockedOut, ct: ct);
-                var minutes = (int)Math.Ceiling(userManager.Options.Lockout.DefaultLockoutTimeSpan.TotalMinutes);
-                Notify(NotificationTypes.AccountLocked, user.Id,
-                    new() { ["minutes"] = minutes.ToString(System.Globalization.CultureInfo.InvariantCulture) });
-                await audit.LogAsync(AuditAction.LockedOut, AuditOutcome.Failure, UserEntity, user.Id.ToString(),
-                    "Account locked after repeated failed sign-ins.", failureReason: "Auth.LockedOut",
-                    actorUserId: user.Id, ct: ct);
-            }
-            else
-            {
+            if (!await passwords.RegisterFailureAsync(user, ct))
                 await audit.LogAsync(AuditAction.LoginFailed, AuditOutcome.Failure, UserEntity, user.Id.ToString(),
                     "Wrong password.", failureReason: AuthErrors.InvalidCredentials.Code, actorUserId: user.Id, ct: ct);
-            }
             return AuthErrors.InvalidCredentials;
         }
 
