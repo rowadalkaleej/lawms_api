@@ -83,6 +83,29 @@ public enum AuditAction
 
     // Feature 01 revision 09: refresh grace window
     TokenRefreshedGrace,
+
+    // Feature 06: tasks and calendar
+    TaskCreated,
+    TaskUpdated,
+    TaskStatusChanged,
+    TaskAssigned,
+    TaskReviewDecided,
+    TaskDeadlineChanged,
+    TaskReleased,
+    TaskSeriesChanged,
+    TaskSettingsChanged,
+    TaskAttachmentAdded,
+    TaskAttachmentRemoved,
+    TaskAttachmentRestored,
+    TaskArchived,
+    TaskUnarchived,
+    TaskDeleted,
+    TaskDeleteRejected,
+    CalendarEventCreated,
+    CalendarEventChanged,
+    CalendarEventCancelled,
+    LegalDateVerified,
+    LegalDateRejected,
 }
 
 public static class AuditActions

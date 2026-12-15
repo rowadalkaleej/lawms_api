@@ -591,5 +591,28 @@ public sealed class DeletedRecord
         FilesPurgedAtUtc = hasFiles ? null : nowUtc,
     };
 
+    /// <summary>Tombstone of a standalone task (feature 06, 03-design §17). Standalone tasks are always internal.</summary>
+    public static DeletedRecord ForTask(WorkTask task, string? typeCode, string summaryJson, Guid deletedBy, string reason,
+        DateTime nowUtc, bool hasFiles) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        RecordKind = "task",
+        RecordId = task.Id,
+        Reference = task.Reference,
+        Title = task.Title,
+        Confidentiality = Constants.Confidentiality.Internal,
+        CategoryCode = typeCode,
+        CreatedAtUtc = task.CreatedAtUtc,
+        CreatedById = task.CreatedById,
+        ArchivedAtUtc = task.ArchivedAtUtc ?? nowUtc,
+        ArchivedById = task.ArchivedById ?? deletedBy,
+        ArchiveReason = task.ArchiveReason ?? string.Empty,
+        DeletedAtUtc = nowUtc,
+        DeletedById = deletedBy,
+        DeleteReason = reason.Trim(),
+        Summary = summaryJson,
+        FilesPurgedAtUtc = hasFiles ? null : nowUtc,
+    };
+
     public void MarkFilesPurged(DateTime nowUtc) => FilesPurgedAtUtc = nowUtc;
 }

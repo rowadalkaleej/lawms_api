@@ -80,6 +80,8 @@ public static class Permissions
         public const string Assign = "tasks.assign";
         public const string ExtendDeadline = "tasks.extend_deadline";
         public const string Evaluate = "tasks.evaluate";
+        public const string Archive = "tasks.archive";
+        public const string Delete = "tasks.delete";
     }
 
     public static class Inbox

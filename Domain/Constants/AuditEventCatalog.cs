@@ -100,6 +100,28 @@ public static class AuditEventCatalog
         S(AuditAction.WorkItemUnarchived, AuditModules.WorkItems, "Work item restored from archive", "استعادة موضوع عمل من الأرشيف"),
         S(AuditAction.WorkItemDeleted, AuditModules.WorkItems, "Work item permanently deleted", "حذف موضوع عمل نهائيًا", critical: true),
         S(AuditAction.WorkItemDeleteRejected, AuditModules.WorkItems, "Work item delete refused", "رفض حذف موضوع عمل"),
+
+        N(AuditAction.TaskCreated, AuditModules.Tasks, "Task created", "إنشاء مهمة"),
+        N(AuditAction.TaskUpdated, AuditModules.Tasks, "Task updated", "تعديل مهمة"),
+        N(AuditAction.TaskStatusChanged, AuditModules.Tasks, "Task status changed", "تغيير حالة مهمة"),
+        N(AuditAction.TaskAssigned, AuditModules.Tasks, "Task assigned", "إسناد مهمة"),
+        N(AuditAction.TaskReviewDecided, AuditModules.Tasks, "Task review decided", "البت في مراجعة مهمة"),
+        N(AuditAction.TaskDeadlineChanged, AuditModules.Tasks, "Task due date changed", "تغيير موعد استحقاق مهمة"),
+        N(AuditAction.TaskReleased, AuditModules.Tasks, "Scheduled task released", "إظهار مهمة مجدولة"),
+        N(AuditAction.TaskSeriesChanged, AuditModules.Tasks, "Repeating task changed", "تغيير مهمة متكررة"),
+        N(AuditAction.TaskSettingsChanged, AuditModules.Tasks, "Task settings changed", "تغيير إعدادات المهام"),
+        N(AuditAction.TaskAttachmentAdded, AuditModules.Tasks, "Task attachment added", "إضافة مرفق إلى مهمة"),
+        N(AuditAction.TaskAttachmentRemoved, AuditModules.Tasks, "Task attachment removed", "إزالة مرفق من مهمة"),
+        N(AuditAction.TaskAttachmentRestored, AuditModules.Tasks, "Task attachment restored", "استعادة مرفق مهمة"),
+        S(AuditAction.TaskArchived, AuditModules.Tasks, "Task archived", "أرشفة مهمة"),
+        S(AuditAction.TaskUnarchived, AuditModules.Tasks, "Task restored from archive", "استعادة مهمة من الأرشيف"),
+        S(AuditAction.TaskDeleted, AuditModules.Tasks, "Task permanently deleted", "حذف مهمة نهائيًا", critical: true),
+        S(AuditAction.TaskDeleteRejected, AuditModules.Tasks, "Task delete refused", "رفض حذف مهمة"),
+        N(AuditAction.CalendarEventCreated, AuditModules.Tasks, "Calendar event created", "إنشاء حدث في التقويم"),
+        N(AuditAction.CalendarEventChanged, AuditModules.Tasks, "Calendar event changed", "تعديل حدث في التقويم"),
+        N(AuditAction.CalendarEventCancelled, AuditModules.Tasks, "Calendar event cancelled", "إلغاء حدث في التقويم"),
+        N(AuditAction.LegalDateVerified, AuditModules.Tasks, "Legal date verified", "التحقق من موعد نظامي"),
+        N(AuditAction.LegalDateRejected, AuditModules.Tasks, "Legal date returned for correction", "إعادة موعد نظامي للتصحيح"),
     ];
 
     private static readonly Dictionary<AuditAction, AuditEventDefinition> ByAction = All.ToDictionary(e => e.Action);
