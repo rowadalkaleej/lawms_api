@@ -122,6 +122,9 @@ internal sealed class TaskWorkItemHooks(
             .Where(a => a.PurgedAtUtc == null && db.Tasks.Any(t => t.Id == a.TaskId && t.WorkItemId == workItemId))
             .Select(a => a.StorageKey).ToListAsync(ct);
 
+    /// <summary>Tasks block removal instead (Q6), so nothing to do after it.</summary>
+    public Task OnPeopleRemovedAsync(WorkItem item, IReadOnlyCollection<Guid> removed, CancellationToken ct = default) => Task.CompletedTask;
+
     private async Task StopSeriesAsync(WorkItem item, string reason, CancellationToken ct)
     {
         var series = await db.TaskSeries.Where(s => s.WorkItemId == item.Id && s.Active).ToListAsync(ct);

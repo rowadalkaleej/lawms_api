@@ -314,7 +314,8 @@ internal sealed class TaskAttachmentService(
         var settings = await settingsStore.GetAsync(ct);
         var facts = new TaskFacts(task.Status, task.IsArchived || item?.IsArchived == true, task.IsStandalone, task.IsSubtask, false,
             task.CreatedById, task.AssigneeId, item?.OwnerId, item?.IsOnItem(Me) == true, task.IsParticipant(Me), task.IsInReviewGroup(Me),
-            task.RequiresReview, settings.AttachmentsEnabled, item is not null && WorkItemStatuses.IsFinished(item.Status));
+            task.RequiresReview, settings.AttachmentsEnabled, item is not null && WorkItemStatuses.IsFinished(item.Status),
+            await Routings.TaskDelegation.IsActiveDelegateAsync(db, task.Id, Me, ct));
         return new Ctx(task, item, facts, settings);
     }
 

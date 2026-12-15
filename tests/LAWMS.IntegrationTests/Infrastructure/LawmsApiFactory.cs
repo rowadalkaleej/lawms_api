@@ -86,6 +86,7 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         ("RateLimits:RefreshPerIpPerMinute", "10000"),
         ("RateLimits:WorkItemWritesPerUserPerMinute", "10000"),
         ("RateLimits:TaskWritesPerUserPerMinute", "10000"),
+        ("RateLimits:RoutingWritesPerUserPerMinute", "10000"),
         ("RateLimits:WorkItemDeletesPerUserPerHour", "10000"),
         // Tests build their own roles; DefaultRoleSeederTests cover the startup seed.
         ("Database:SeedDefaultRoles", "false"),
@@ -99,6 +100,7 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         ("Antivirus:Mode", "Required"),           // tests swap in FakeVirusScanner
         ("Attachments:MaintenanceEnabled", "false"),
         ("Tasks:JobEnabled", "false"),   // tests call ITaskJobRunner directly
+        ("Routing:JobEnabled", "false"), // tests call IRoutingJobRunner directly
     ];
 
     /// <summary>Attachment files of this test run (feature 05); a fresh temp folder per run.</summary>

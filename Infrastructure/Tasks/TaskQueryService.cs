@@ -317,6 +317,7 @@ internal sealed class TaskQueryService(
             .Select(p => p.TaskId).ToListAsync(ct);
         var seriesIds = rows.Where(r => r.SeriesId is not null).Select(r => r.SeriesId!.Value).Distinct().ToList();
         var activeSeries = await db.TaskSeries.AsNoTracking().Where(s => seriesIds.Contains(s.Id) && s.Active).Select(s => s.Id).ToListAsync(ct);
+        var delegated = (await Routings.TaskDelegation.DelegatedToAsync(db, ids, me, ct)).ToHashSet();
         var settings = await itemSettings.GetAsync(ct);
         return rows.ToDictionary(r => r.Id, r =>
         {
@@ -325,7 +326,7 @@ internal sealed class TaskQueryService(
                 r.SeriesId is { } s && activeSeries.Contains(s), r.CreatedById, r.AssigneeId, item?.OwnerId,
                 r.WorkItemId is { } w && onItems.Contains(w), participating.Contains(r.Id),
                 r.Status == TaskStatuses.InReview && reviewing.Contains(r.Id), r.RequiresReview, settings.AttachmentsEnabled,
-                item is not null && WorkItemStatuses.IsFinished(item.Status));
+                item is not null && WorkItemStatuses.IsFinished(item.Status), delegated.Contains(r.Id));
         });
     }
 

@@ -112,10 +112,16 @@ internal sealed class NotificationInboxService(
         return Result.Success();
     }
 
-    public async Task<IReadOnlyList<PendingActionItem>> MyActionsAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<PendingActionItem>> MyActionsAsync(IReadOnlyList<string>? kinds = null, CancellationToken ct = default)
     {
         var arabic = await db.Users.Where(u => u.Id == Me).Select(u => u.PreferredLanguage).FirstOrDefaultAsync(ct) != Languages.English;
-        var rows = await db.PendingActions.AsNoTracking().Where(a => a.AssigneeUserId == Me && a.ResolvedAtUtc == null).ToListAsync(ct);
+        var q = db.PendingActions.AsNoTracking().Where(a => a.AssigneeUserId == Me && a.ResolvedAtUtc == null);
+        if (kinds is { Count: > 0 })
+        {
+            var list = kinds.ToList();
+            q = q.Where(a => list.Contains(a.Kind));
+        }
+        var rows = await q.ToListAsync(ct);
         var calendar = await workingTime.CalendarAsync(ct);
         var by = await People.RefsAsync(db, rows.Where(r => r.AssignedByUserId != null).Select(r => r.AssignedByUserId!.Value), ct);
         var now = Now;

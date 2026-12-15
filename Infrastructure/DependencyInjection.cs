@@ -138,6 +138,7 @@ public static class DependencyInjection
         services.AddNotifications(configuration);
         services.AddWorkItems();
         services.AddTasks();
+        services.AddRouting();
 
         services.AddHostedService<SessionCleanupService>();
         services.AddHostedService<DailyMaintenanceService>();
@@ -212,6 +213,29 @@ public static class DependencyInjection
         services.AddScoped<ICalendarSource, Tasks.EventCalendarSource>();
         services.AddScoped<ICalendarQueryService, Tasks.CalendarQueryService>();
         services.AddScoped<ICalendarEventService, Tasks.CalendarEventService>();
+        return services;
+    }
+
+    /// <summary>
+    /// Feature 07: inbox and routing. The record hooks are registered after the task hooks (R9): on item close the tasks are
+    /// cancelled first, then the routings of the item and its tasks.
+    /// </summary>
+    private static IServiceCollection AddRouting(this IServiceCollection services)
+    {
+        services.AddScoped<Routings.RoutingSubjects>();
+        services.AddScoped<Routings.RoutingReferenceGenerator>();
+        services.AddScoped<Routings.RoutingSettingsStore>();
+        services.AddSingleton<Routings.RoutingCountsCache>();
+        services.AddScoped<Routings.RoutingEffects>();
+        services.AddScoped<IRoutingService, Routings.RoutingService>();
+        services.AddScoped<IRoutingQueryService, Routings.RoutingQueryService>();
+        services.AddScoped<IRoutingSettingsService, Routings.RoutingSettingsService>();
+        services.AddScoped<Application.Abstractions.Notifications.INotificationSubjectAccess, Routings.RoutingNotificationSubjectAccess>();
+        services.AddScoped<Routings.RoutingRecordHooks>();
+        services.AddScoped<IWorkItemLifecycleHook>(sp => sp.GetRequiredService<Routings.RoutingRecordHooks>());
+        services.AddScoped<ITaskLifecycleHook>(sp => sp.GetRequiredService<Routings.RoutingRecordHooks>());
+        services.AddScoped<IRoutingJobRunner, Routings.RoutingJobRunner>();
+        services.AddHostedService<Routings.RoutingOverdueJob>();
         return services;
     }
 

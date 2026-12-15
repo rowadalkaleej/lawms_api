@@ -20,6 +20,7 @@ public sealed class RateLimitOptions
     public int AttachmentDownloadsPerUserPerMinute { get; init; } = 60;   // feature 05, 09 F15
     public int WorkItemDeletesPerUserPerHour { get; init; } = 10;         // feature 05, 11 §5
     public int TaskWritesPerUserPerMinute { get; init; } = 60;            // feature 06: board drags, checklist ticks
+    public int RoutingWritesPerUserPerMinute { get; init; } = 60;         // feature 07, 05-api §4 (a send counts once)
 }
 
 public static class RateLimitPolicies
@@ -36,6 +37,7 @@ public static class RateLimitPolicies
     public const string AttachmentDownload = "attachment-download";
     public const string WorkItemDelete = "work-item-delete";
     public const string TaskWrite = "task-write";
+    public const string RoutingWrite = "routing-write";
 
     /// <summary>Per-IP limits (R19). Per-account limits live in the auth service, which knows the account.</summary>
     public static IServiceCollection AddAuthRateLimits(this IServiceCollection services, IConfiguration configuration)
@@ -80,6 +82,7 @@ public static class RateLimitPolicies
             options.AddPolicy(AttachmentDownload, http => PerUser(http, "att-download", limits.AttachmentDownloadsPerUserPerMinute));
             options.AddPolicy(WorkItemDelete, http => PerUser(http, "wi-delete", limits.WorkItemDeletesPerUserPerHour, 60));
             options.AddPolicy(TaskWrite, http => PerUser(http, "task-write", limits.TaskWritesPerUserPerMinute));
+            options.AddPolicy(RoutingWrite, http => PerUser(http, "routing-write", limits.RoutingWritesPerUserPerMinute));
         });
         return services;
     }

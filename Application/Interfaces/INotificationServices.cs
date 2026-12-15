@@ -12,7 +12,8 @@ public interface INotificationInbox
     Task<Result> MarkAllReadAsync(string? category, CancellationToken ct = default);
     Task<ReadByLinkResponse> ReadByLinkAsync(string link, CancellationToken ct = default);
     Task<Result> DeleteAsync(Guid id, CancellationToken ct = default);
-    Task<IReadOnlyList<PendingActionItem>> MyActionsAsync(CancellationToken ct = default);
+    /// <param name="kinds">Optional filter (feature 07 C7: the inbox reviews tab asks for task.review and work_item.closure_approval).</param>
+    Task<IReadOnlyList<PendingActionItem>> MyActionsAsync(IReadOnlyList<string>? kinds = null, CancellationToken ct = default);
 }
 
 /// <summary>Preferences of the caller (userId null) or of another user (admin, Q9) (05-api §2, §4).</summary>
