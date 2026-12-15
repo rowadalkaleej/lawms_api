@@ -32,7 +32,7 @@ public sealed record SetAvailabilityRequest(bool IsAvailable, DateOnly? Availabl
 
 public sealed record AvailabilityDto(bool IsAvailable, DateOnly? AvailableFrom, DateTime? UpdatedAt, UserReference? UpdatedBy);
 
-public sealed record UnavailableUserItem(Guid UserId, string FullNameEn, string FullNameAr, DateOnly? AvailableFrom);
+public sealed record UnavailableUserItem(Guid UserId, string FullNameEn, string FullNameAr, DateOnly? AvailableFrom, string? Gender = null, string? PhotoVersion = null);
 
 // ── Configuration lists (05-api §4) ──
 public sealed record LookupItemDto(Guid Id, string Code, string NameEn, string NameAr, string? Color, int SortOrder, bool IsSystem, bool IsActive);
@@ -57,7 +57,7 @@ public sealed record AuditQueryParameters(
     string? Outcome = null, string? EntityName = null, string? EntityId = null, string? Search = null,
     int Page = 1, int PageSize = 50, Guid? EmployeeId = null);
 
-public sealed record AuditActor(Guid Id, string? NameEn, string? NameAr, string? Email);
+public sealed record AuditActor(Guid Id, string? NameEn, string? NameAr, string? Email, string? Gender = null, string? PhotoVersion = null);
 
 public sealed record AuditLogItem(
     Guid Id, DateTime Timestamp, AuditActor? User, string? Module, string Action, string ActionLabelEn, string ActionLabelAr,

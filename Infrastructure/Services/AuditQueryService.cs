@@ -48,7 +48,7 @@ internal sealed class AuditQueryService(
                 join u in db.Users on s.EmployeeUserId equals u.Id
                 where s.SupervisorUserId == me
                 orderby u.FirstNameEn, u.LastNameEn
-                select new UserReference(u.Id, u.FirstNameEn + " " + u.LastNameEn, u.FirstNameAr + " " + u.LastNameAr))
+                select new UserReference(u.Id, u.FirstNameEn + " " + u.LastNameEn, u.FirstNameAr + " " + u.LastNameAr, Genders.ToApi(u.Gender), db.UserPhotos.Where(p => p.UserId == u.Id).Select(p => p.Version).FirstOrDefault()))
             .AsNoTracking().ToListAsync(ct);
     }
 
@@ -176,18 +176,31 @@ internal sealed class AuditQueryService(
         _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
     };
 
-    private async Task<Dictionary<Guid, (string En, string Ar)>> NamesAsync(IEnumerable<AuditLog> rows, CancellationToken ct)
+    private sealed record ActorInfo(string En, string Ar, Gender? Gender, string? PhotoVersion);
+
+    private async Task<Dictionary<Guid, ActorInfo>> NamesAsync(IEnumerable<AuditLog> rows, CancellationToken ct)
     {
         var ids = rows.Where(r => r.UserId != null).Select(r => r.UserId!.Value).Distinct().ToList();
-        return await db.Users.AsNoTracking().Where(u => ids.Contains(u.Id))
-            .ToDictionaryAsync(u => u.Id, u => (u.FirstNameEn + " " + u.LastNameEn, u.FirstNameAr + " " + u.LastNameAr), ct);
+        var list = await db.Users.AsNoTracking().Where(u => ids.Contains(u.Id))
+            .Select(u => new
+            {
+                u.Id,
+                En = u.FirstNameEn + " " + u.LastNameEn,
+                Ar = u.FirstNameAr + " " + u.LastNameAr,
+                u.Gender,
+                Photo = db.UserPhotos.Where(p => p.UserId == u.Id).Select(p => p.Version).FirstOrDefault(),
+            })
+            .ToListAsync(ct);
+        return list.ToDictionary(x => x.Id, x => new ActorInfo(x.En, x.Ar, x.Gender, x.Photo));
     }
 
-    private static AuditLogItem ToItem(AuditLog a, Dictionary<Guid, (string En, string Ar)> names, bool blank)
+    private static AuditLogItem ToItem(AuditLog a, Dictionary<Guid, ActorInfo> names, bool blank)
     {
         var d = AuditEventCatalog.Get(a.Action);
         AuditActor? user = a.UserId is { } id
-            ? new AuditActor(id, names.TryGetValue(id, out var n) ? n.En : a.UserName, names.TryGetValue(id, out var m) ? m.Ar : null, a.UserEmail)
+            ? names.TryGetValue(id, out var n)
+                ? new AuditActor(id, n.En, n.Ar, a.UserEmail, Genders.ToApi(n.Gender), n.PhotoVersion)
+                : new AuditActor(id, a.UserName, null, a.UserEmail)
             : null;
         return new AuditLogItem(a.Id, a.TimestampUtc, user, a.Module, a.Action.ToString(), d.NameEn, d.NameAr, a.Outcome.ToString(),
             a.EntityName, a.EntityId, a.Description, blank ? null : a.IpAddress);

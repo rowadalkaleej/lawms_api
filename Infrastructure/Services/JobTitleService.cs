@@ -208,7 +208,7 @@ internal sealed partial class JobTitleService(
             return JobTitleErrors.NotFound;
         var users = await db.Users.AsNoTracking().Where(u => u.JobTitleId == id)
             .OrderBy(u => u.FirstNameEn).ThenBy(u => u.LastNameEn)
-            .Select(u => new UserReference(u.Id, u.FirstNameEn + " " + u.LastNameEn, u.FirstNameAr + " " + u.LastNameAr))
+            .Select(u => new UserReference(u.Id, u.FirstNameEn + " " + u.LastNameEn, u.FirstNameAr + " " + u.LastNameAr, Genders.ToApi(u.Gender), db.UserPhotos.Where(p => p.UserId == u.Id).Select(p => p.Version).FirstOrDefault()))
             .ToListAsync(ct);
         return users;
     }
@@ -226,7 +226,7 @@ internal sealed partial class JobTitleService(
             return JobTitleErrors.RoleInvalid;
 
         var holders = await db.Users.AsNoTracking().Where(u => u.JobTitleId == id)
-            .Select(u => new UserReference(u.Id, u.FirstNameEn + " " + u.LastNameEn, u.FirstNameAr + " " + u.LastNameAr))
+            .Select(u => new UserReference(u.Id, u.FirstNameEn + " " + u.LastNameEn, u.FirstNameAr + " " + u.LastNameAr, Genders.ToApi(u.Gender), db.UserPhotos.Where(p => p.UserId == u.Id).Select(p => p.Version).FirstOrDefault()))
             .ToListAsync(ct);
         var rows = await roleStore.RowsOfAsync([.. holders.Select(h => h.Id)], ct);
         var plans = holders.Select(h => new HolderPlan(h, JobTitleRoleSync.Plan(rows[h.Id], wanted)))

@@ -206,9 +206,20 @@ internal sealed class AuditSettingsService(
         return Result.Success();
     }
 
-    private async Task<Dictionary<Guid, UserReference>> UserRefsAsync(List<Guid> ids, CancellationToken ct) =>
-        await db.Users.AsNoTracking().Where(u => ids.Contains(u.Id))
-            .ToDictionaryAsync(u => u.Id, u => new UserReference(u.Id, u.FirstNameEn + " " + u.LastNameEn, u.FirstNameAr + " " + u.LastNameAr), ct);
+    private async Task<Dictionary<Guid, UserReference>> UserRefsAsync(List<Guid> ids, CancellationToken ct)
+    {
+        var rows = await db.Users.AsNoTracking().Where(u => ids.Contains(u.Id))
+            .Select(u => new
+            {
+                u.Id,
+                En = u.FirstNameEn + " " + u.LastNameEn,
+                Ar = u.FirstNameAr + " " + u.LastNameAr,
+                u.Gender,
+                Photo = db.UserPhotos.Where(p => p.UserId == u.Id).Select(p => p.Version).FirstOrDefault(),
+            })
+            .ToListAsync(ct);
+        return rows.ToDictionary(r => r.Id, r => new UserReference(r.Id, r.En, r.Ar, Genders.ToApi(r.Gender), r.Photo));
+    }
 }
 
 /// <summary>

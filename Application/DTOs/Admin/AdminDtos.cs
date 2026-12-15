@@ -74,7 +74,8 @@ public sealed record PermissionSourceItem(string Permission, IReadOnlyList<strin
 
 public sealed record EffectivePermissions(IReadOnlyList<string> Permissions, IReadOnlyList<PermissionSourceItem> Sources);
 
-public sealed record UserReference(Guid Id, string FullNameEn, string FullNameAr);
+/// <summary>A person shown by name; <see cref="Gender"/> and <see cref="PhotoVersion"/> let screens show the avatar (feature 02).</summary>
+public sealed record UserReference(Guid Id, string FullNameEn, string FullNameAr, string? Gender = null, string? PhotoVersion = null);
 
 public sealed record PermissionOverrideItem(
     Guid Id, string Permission, bool IsGranted, string? Reason, UserReference GrantedBy, DateTime? ExpiresAt, DateTime CreatedAt);

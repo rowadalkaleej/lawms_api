@@ -226,7 +226,8 @@ internal sealed class UserAdminService(
             return JobTitleErrors.NotFound;
 
         var plan = JobTitleRoleSync.Plan(await roleStore.RowsAsync(userId, ct), await roleStore.TitleRolesAsync(jobTitleId, ct));
-        return UserRoleStore.Describe(new UserReference(user.Id, user.FullNameEn, user.FullNameAr), plan, await roleStore.RoleSummariesAsync(ct));
+        return UserRoleStore.Describe(new UserReference(user.Id, user.FullNameEn, user.FullNameAr, Genders.ToApi(user.Gender),
+            await db.UserPhotos.Where(p => p.UserId == user.Id).Select(p => p.Version).FirstOrDefaultAsync(ct)), plan, await roleStore.RoleSummariesAsync(ct));
     }
 
     public async Task<Result> SetActiveAsync(Guid userId, bool isActive, CancellationToken ct = default)

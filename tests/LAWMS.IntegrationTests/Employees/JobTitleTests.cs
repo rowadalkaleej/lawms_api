@@ -257,7 +257,8 @@ public sealed class JobTitleTests(LawmsApiFactory factory)
         var refused = await _client.SendAsBearerAsync(HttpMethod.Post, $"/api/job-titles/{title.Id}/deactivate", token);
         refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await refused.ErrorCodeAsync()).Should().Be("JobTitle.HasHolders");
-        (await GetAsync<List<UserReference>>($"/api/job-titles/{title.Id}/holders", token)).Should().ContainSingle(u => u.Id == userId);
+        (await GetAsync<List<UserReference>>($"/api/job-titles/{title.Id}/holders", token)).Should().ContainSingle(u => u.Id == userId && u.Gender == "male" && u.PhotoVersion == null,
+                "person references carry gender and photo version so the web can draw the avatar");
 
         await _client.SendAsBearerAsync(HttpMethod.Put, $"/api/users/{userId}", token,
             new UpdateUserRequest("Emp", "Loyee", "موظف", "اختبار", other.Id, null, "en", "male"));

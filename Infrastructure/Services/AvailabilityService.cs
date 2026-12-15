@@ -28,7 +28,8 @@ internal sealed class AvailabilityService(
                 join u in db.Users on a.UserId equals u.Id
                 where u.IsActive && (a.AvailableFrom == null || a.AvailableFrom > today)
                 orderby u.FirstNameEn, u.LastNameEn
-                select new UnavailableUserItem(u.Id, u.FirstNameEn + " " + u.LastNameEn, u.FirstNameAr + " " + u.LastNameAr, a.AvailableFrom))
+                select new UnavailableUserItem(u.Id, u.FirstNameEn + " " + u.LastNameEn, u.FirstNameAr + " " + u.LastNameAr, a.AvailableFrom,
+                    Genders.ToApi(u.Gender), db.UserPhotos.Where(p => p.UserId == u.Id).Select(p => p.Version).FirstOrDefault()))
             .AsNoTracking().ToListAsync(ct);
     }
 
@@ -42,7 +43,7 @@ internal sealed class AvailabilityService(
             return new AvailabilityDto(true, null, null, null);
 
         var by = await db.Users.AsNoTracking().Where(u => u.Id == row.UpdatedById)
-            .Select(u => new UserReference(u.Id, u.FirstNameEn + " " + u.LastNameEn, u.FirstNameAr + " " + u.LastNameAr))
+            .Select(u => new UserReference(u.Id, u.FirstNameEn + " " + u.LastNameEn, u.FirstNameAr + " " + u.LastNameAr, Genders.ToApi(u.Gender), db.UserPhotos.Where(p => p.UserId == u.Id).Select(p => p.Version).FirstOrDefault()))
             .FirstOrDefaultAsync(ct);
         return new AvailabilityDto(false, row.AvailableFrom, row.UpdatedAtUtc ?? row.CreatedAtUtc, by);
     }
