@@ -110,7 +110,12 @@ public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLife
                      lawms.audit_supervisions, lawms.notification_events, lawms.notifications,
                      lawms.email_deliveries, lawms.notification_type_settings, lawms.user_notification_preferences,
                      lawms.user_notification_settings, lawms.pending_actions, lawms.action_reminder_policies,
-                     lawms.working_time_settings, lawms.non_working_days CASCADE
+                     lawms.working_time_settings, lawms.non_working_days,
+                     lawms.work_items, lawms.work_item_people, lawms.work_item_activities, lawms.work_item_updates,
+                     lawms.work_item_update_requests, lawms.work_item_comments, lawms.work_item_closure_requests,
+                     lawms.work_item_settings, lawms.work_item_attachments, lawms.work_item_counters,
+                     lawms.deleted_records CASCADE;
+            INSERT INTO lawms.work_item_settings (id) VALUES (1);
             """);
         Services.GetRequiredService<global::Infrastructure.Services.AuditSettingsCache>().Invalidate();
         Services.GetRequiredService<global::Infrastructure.Notifications.NotificationSettingsCache>().Invalidate();

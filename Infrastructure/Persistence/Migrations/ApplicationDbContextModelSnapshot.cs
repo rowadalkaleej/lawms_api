@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215092434_AddRefreshGrace";
+    public override string LastMigrationId => "20261215095500_AddWorkItems";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -715,6 +715,113 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_audit_supervisions_not_self", "supervisor_user_id <> employee_user_id");
                     });
+            });
+
+        modelBuilder.Entity("Domain.Entities.DeletedRecord", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("ArchiveReason")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("archive_reason");
+
+                b.Property<DateTime>("ArchivedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("archived_at_utc");
+
+                b.Property<Guid>("ArchivedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("archived_by_id");
+
+                b.Property<string>("CategoryCode")
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)")
+                    .HasColumnName("category_code");
+
+                b.Property<string>("Confidentiality")
+                    .IsRequired()
+                    .HasMaxLength(15)
+                    .HasColumnType("character varying(15)")
+                    .HasColumnName("confidentiality");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<Guid?>("CreatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("created_by_id");
+
+                b.Property<string>("DeleteReason")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("delete_reason");
+
+                b.Property<DateTime>("DeletedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("deleted_at_utc");
+
+                b.Property<Guid>("DeletedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("deleted_by_id");
+
+                b.Property<DateTime?>("FilesPurgedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("files_purged_at_utc");
+
+                b.Property<Guid>("RecordId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("record_id");
+
+                b.Property<string>("RecordKind")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasColumnName("record_kind");
+
+                b.Property<string>("Reference")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasColumnName("reference");
+
+                b.Property<string>("Summary")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("summary");
+
+                b.Property<string>("Title")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("title");
+
+                b.HasKey("Id")
+                    .HasName("pk_deleted_records");
+
+                b.HasIndex("ArchivedById")
+                    .HasDatabaseName("ix_deleted_records_archived_by");
+
+                b.HasIndex("CreatedById")
+                    .HasDatabaseName("ix_deleted_records_created_by");
+
+                b.HasIndex("DeletedAtUtc")
+                    .IsDescending()
+                    .HasDatabaseName("ix_deleted_records_files_pending")
+                    .HasFilter("files_purged_at_utc IS NULL");
+
+                b.HasIndex("DeletedById")
+                    .HasDatabaseName("ix_deleted_records_deleted_by");
+
+                b.HasIndex("RecordKind", "RecordId")
+                    .IsUnique()
+                    .HasDatabaseName("ux_deleted_records_kind_id");
+
+                b.ToTable("deleted_records", "lawms");
             });
 
         modelBuilder.Entity("Domain.Entities.EmailDelivery", b =>
@@ -1771,6 +1878,754 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Domain.Entities.WorkItem", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("ArchiveReason")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("archive_reason");
+
+                b.Property<DateTime?>("ArchivedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("archived_at_utc");
+
+                b.Property<Guid?>("ArchivedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("archived_by_id");
+
+                b.Property<Guid>("CategoryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("category_id");
+
+                b.Property<DateTime?>("ClosedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("closed_at_utc");
+
+                b.Property<Guid?>("ClosedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("closed_by_id");
+
+                b.Property<string>("Confidentiality")
+                    .IsRequired()
+                    .HasMaxLength(15)
+                    .HasColumnType("character varying(15)")
+                    .HasColumnName("confidentiality");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<Guid>("CreatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("created_by_id");
+
+                b.Property<string>("Description")
+                    .HasColumnType("text")
+                    .HasColumnName("description");
+
+                b.Property<DateOnly>("DueDate")
+                    .HasColumnType("date")
+                    .HasColumnName("due_date");
+
+                b.Property<string>("ExceptionReason")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("exception_reason");
+
+                b.Property<string>("Outcome")
+                    .HasMaxLength(4000)
+                    .HasColumnType("character varying(4000)")
+                    .HasColumnName("outcome");
+
+                b.Property<Guid>("OwnerId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("owner_id");
+
+                b.Property<string>("Priority")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("priority");
+
+                b.Property<string>("Reference")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("reference");
+
+                b.Property<int>("ReferenceNumber")
+                    .HasColumnType("integer")
+                    .HasColumnName("reference_number");
+
+                b.Property<int>("ReferenceYear")
+                    .HasColumnType("integer")
+                    .HasColumnName("reference_year");
+
+                b.Property<DateOnly>("StartDate")
+                    .HasColumnType("date")
+                    .HasColumnName("start_date");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(15)
+                    .HasColumnType("character varying(15)")
+                    .HasColumnName("status");
+
+                b.Property<string>("StatusReason")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("status_reason");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("title");
+
+                b.Property<DateTime?>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("Id")
+                    .HasName("pk_work_items");
+
+                b.HasIndex("ArchivedAtUtc")
+                    .IsDescending()
+                    .HasDatabaseName("ix_work_items_archived")
+                    .HasFilter("archived_at_utc IS NOT NULL");
+
+                b.HasIndex("ArchivedById")
+                    .HasDatabaseName("ix_work_items_archived_by");
+
+                b.HasIndex("CategoryId")
+                    .HasDatabaseName("ix_work_items_category");
+
+                b.HasIndex("ClosedById")
+                    .HasDatabaseName("ix_work_items_closed_by");
+
+                b.HasIndex("Confidentiality")
+                    .HasDatabaseName("ix_work_items_confidentiality")
+                    .HasFilter("confidentiality <> 'internal'");
+
+                b.HasIndex("CreatedById")
+                    .HasDatabaseName("ix_work_items_created_by");
+
+                b.HasIndex("Reference")
+                    .IsUnique()
+                    .HasDatabaseName("ux_work_items_reference");
+
+                b.HasIndex("OwnerId", "Status")
+                    .HasDatabaseName("ix_work_items_owner_status");
+
+                b.HasIndex("ReferenceYear", "ReferenceNumber")
+                    .IsUnique()
+                    .HasDatabaseName("ux_work_items_year_number");
+
+                b.HasIndex("Status", "DueDate")
+                    .HasDatabaseName("ix_work_items_not_archived")
+                    .HasFilter("archived_at_utc IS NULL");
+
+                b.ToTable("work_items", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_work_items_archived", "archived_at_utc IS NULL OR status IN ('closed','cancelled')");
+
+                        t.HasCheckConstraint("ck_work_items_archived_by", "(archived_at_utc IS NULL) = (archived_by_id IS NULL)");
+
+                        t.HasCheckConstraint("ck_work_items_closed", "(status = 'closed') = (closed_at_utc IS NOT NULL)");
+
+                        t.HasCheckConstraint("ck_work_items_confidentiality", "confidentiality IN ('internal','confidential','restricted')");
+
+                        t.HasCheckConstraint("ck_work_items_dates", "due_date >= start_date");
+
+                        t.HasCheckConstraint("ck_work_items_description", "char_length(description) <= 8000");
+
+                        t.HasCheckConstraint("ck_work_items_priority", "priority IN ('low','medium','high','urgent')");
+
+                        t.HasCheckConstraint("ck_work_items_status", "status IN ('open','in_progress','in_review','on_hold','closed','cancelled')");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.WorkItemActivity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("ActorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("actor_id");
+
+                b.Property<string>("Data")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("data");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("kind");
+
+                b.Property<DateTime>("OccurredAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("occurred_at_utc");
+
+                b.Property<Guid>("WorkItemId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("work_item_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_work_item_activities");
+
+                b.HasIndex("ActorId")
+                    .HasDatabaseName("ix_work_item_activities_actor");
+
+                b.HasIndex("WorkItemId", "OccurredAtUtc", "Id")
+                    .IsDescending(false, true, true)
+                    .HasDatabaseName("ix_work_item_activities_item");
+
+                b.ToTable("work_item_activities", "lawms");
+            });
+
+        modelBuilder.Entity("Domain.Entities.WorkItemAttachment", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("ContentType")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("content_type");
+
+                b.Property<string>("Description")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("description");
+
+                b.Property<string>("Extension")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("extension");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("kind");
+
+                b.Property<string>("OriginalName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("original_name");
+
+                b.Property<DateTime?>("PurgedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("purged_at_utc");
+
+                b.Property<string>("RemovalReason")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("removal_reason");
+
+                b.Property<DateTime?>("RemovedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("removed_at_utc");
+
+                b.Property<Guid?>("RemovedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("removed_by_id");
+
+                b.Property<string>("ScanEngine")
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("scan_engine");
+
+                b.Property<string>("ScanStatus")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("scan_status");
+
+                b.Property<DateTime?>("ScannedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("scanned_at_utc");
+
+                b.Property<string>("Sha256")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character(64)")
+                    .HasColumnName("sha256")
+                    .IsFixedLength();
+
+                b.Property<long>("SizeBytes")
+                    .HasColumnType("bigint")
+                    .HasColumnName("size_bytes");
+
+                b.Property<string>("StorageKey")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("storage_key");
+
+                b.Property<DateTime>("UploadedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("uploaded_at_utc");
+
+                b.Property<Guid>("UploadedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("uploaded_by_id");
+
+                b.Property<Guid>("WorkItemId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("work_item_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_work_item_attachments");
+
+                b.HasIndex("RemovedAtUtc")
+                    .HasDatabaseName("ix_work_item_attachments_purge")
+                    .HasFilter("removed_at_utc IS NOT NULL AND purged_at_utc IS NULL");
+
+                b.HasIndex("RemovedById")
+                    .HasDatabaseName("ix_work_item_attachments_removed_by");
+
+                b.HasIndex("StorageKey")
+                    .IsUnique()
+                    .HasDatabaseName("ux_work_item_attachments_storage");
+
+                b.HasIndex("UploadedAtUtc")
+                    .HasDatabaseName("ix_work_item_attachments_pending_scan")
+                    .HasFilter("scan_status = 'pending'");
+
+                b.HasIndex("UploadedById")
+                    .HasDatabaseName("ix_work_item_attachments_uploaded_by");
+
+                b.HasIndex("WorkItemId", "Sha256")
+                    .IsUnique()
+                    .HasDatabaseName("ux_work_item_attachments_item_hash")
+                    .HasFilter("removed_at_utc IS NULL");
+
+                b.HasIndex("WorkItemId", "UploadedAtUtc")
+                    .IsDescending(false, true)
+                    .HasDatabaseName("ix_work_item_attachments_item")
+                    .HasFilter("removed_at_utc IS NULL");
+
+                b.ToTable("work_item_attachments", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_work_item_attachments_kind", "kind IN ('pdf','word','excel','powerpoint','markdown','text','csv','image')");
+
+                        t.HasCheckConstraint("ck_work_item_attachments_removed", "(removed_at_utc IS NULL) = (removed_by_id IS NULL)");
+
+                        t.HasCheckConstraint("ck_work_item_attachments_scan", "scan_status IN ('clean','pending','skipped')");
+
+                        t.HasCheckConstraint("ck_work_item_attachments_size", "size_bytes > 0");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.WorkItemClosureRequest", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("ApproverId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("approver_id");
+
+                b.Property<DateTime?>("DecidedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("decided_at_utc");
+
+                b.Property<Guid?>("DecidedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("decided_by_id");
+
+                b.Property<string>("DecisionNote")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("decision_note");
+
+                b.Property<string>("ExceptionReason")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("exception_reason");
+
+                b.Property<string>("Outcome")
+                    .IsRequired()
+                    .HasMaxLength(4000)
+                    .HasColumnType("character varying(4000)")
+                    .HasColumnName("outcome");
+
+                b.Property<DateTime>("RequestedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("requested_at_utc");
+
+                b.Property<Guid>("RequestedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("requested_by_id");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("status");
+
+                b.Property<Guid>("WorkItemId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("work_item_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_work_item_closure_requests");
+
+                b.HasIndex("ApproverId")
+                    .HasDatabaseName("ix_work_item_closure_approver")
+                    .HasFilter("status = 'pending'");
+
+                b.HasIndex("DecidedById")
+                    .HasDatabaseName("ix_work_item_closure_decided_by");
+
+                b.HasIndex("RequestedById")
+                    .HasDatabaseName("ix_work_item_closure_requested_by");
+
+                b.HasIndex("WorkItemId")
+                    .IsUnique()
+                    .HasDatabaseName("ux_work_item_closure_pending")
+                    .HasFilter("status = 'pending'");
+
+                b.ToTable("work_item_closure_requests", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_work_item_closure_requests_status", "status IN ('pending','approved','rejected','withdrawn')");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.WorkItemComment", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("AuthorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("author_id");
+
+                b.Property<string>("Body")
+                    .HasMaxLength(4000)
+                    .HasColumnType("character varying(4000)")
+                    .HasColumnName("body");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<DateTime?>("DeletedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("deleted_at_utc");
+
+                b.Property<DateTime?>("EditedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("edited_at_utc");
+
+                b.PrimitiveCollection<Guid[]>("MentionedUserIds")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid[]")
+                    .HasColumnName("mentioned_user_ids")
+                    .HasDefaultValueSql("'{}'::uuid[]");
+
+                b.Property<Guid>("WorkItemId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("work_item_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_work_item_comments");
+
+                b.HasIndex("AuthorId")
+                    .HasDatabaseName("ix_work_item_comments_author");
+
+                b.HasIndex("WorkItemId", "CreatedAtUtc", "Id")
+                    .HasDatabaseName("ix_work_item_comments_item");
+
+                b.ToTable("work_item_comments", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_work_item_comments_body", "(deleted_at_utc IS NULL) = (body IS NOT NULL)");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.WorkItemPerson", b =>
+            {
+                b.Property<Guid>("WorkItemId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("work_item_id");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
+                b.Property<DateTime>("AddedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("added_at_utc");
+
+                b.Property<Guid>("AddedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("added_by_id");
+
+                b.Property<string>("Role")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("role");
+
+                b.HasKey("WorkItemId", "UserId")
+                    .HasName("pk_work_item_people");
+
+                b.HasIndex("AddedById")
+                    .HasDatabaseName("ix_work_item_people_added_by");
+
+                b.HasIndex("WorkItemId")
+                    .IsUnique()
+                    .HasDatabaseName("ux_work_item_people_owner")
+                    .HasFilter("role = 'owner'");
+
+                b.HasIndex("UserId", "WorkItemId")
+                    .HasDatabaseName("ix_work_item_people_user");
+
+                b.HasIndex("WorkItemId", "Role")
+                    .HasDatabaseName("ix_work_item_people_item_role");
+
+                b.ToTable("work_item_people", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_work_item_people_role", "role IN ('owner','member','viewer','creator')");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.WorkItemSettings", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("integer")
+                    .HasColumnName("id");
+
+                b.PrimitiveCollection<string[]>("AttachmentDisabledKinds")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("text[]")
+                    .HasColumnName("attachment_disabled_kinds")
+                    .HasDefaultValueSql("'{}'::text[]");
+
+                b.Property<int>("AttachmentItemQuotaMb")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(500)
+                    .HasColumnName("attachment_item_quota_mb");
+
+                b.Property<int>("AttachmentKeepRemovedDays")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(30)
+                    .HasColumnName("attachment_keep_removed_days");
+
+                b.Property<int>("AttachmentMaxFileMb")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(25)
+                    .HasColumnName("attachment_max_file_mb");
+
+                b.Property<int>("AttachmentMaxFilesPerUpload")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(10)
+                    .HasColumnName("attachment_max_files_per_upload");
+
+                b.Property<bool>("AttachmentsEnabled")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(true)
+                    .HasColumnName("attachments_enabled");
+
+                b.Property<string>("ClosureApproval")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasDefaultValue("one_stage")
+                    .HasColumnName("closure_approval");
+
+                b.Property<int>("DefaultDueDays")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(30)
+                    .HasColumnName("default_due_days");
+
+                b.Property<int>("DeleteAfterArchiveDays")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(30)
+                    .HasColumnName("delete_after_archive_days");
+
+                b.Property<int>("RestrictedViewAuditMinutes")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(10)
+                    .HasColumnName("restricted_view_audit_minutes");
+
+                b.Property<DateTime?>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<Guid?>("UpdatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("updated_by_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_work_item_settings");
+
+                b.HasIndex("UpdatedById")
+                    .HasDatabaseName("ix_work_item_settings_updated_by");
+
+                b.ToTable("work_item_settings", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_work_item_settings_audit", "restricted_view_audit_minutes BETWEEN 0 AND 1440");
+
+                        t.HasCheckConstraint("ck_work_item_settings_closure", "closure_approval IN ('none','one_stage')");
+
+                        t.HasCheckConstraint("ck_work_item_settings_delete", "delete_after_archive_days BETWEEN 0 AND 365");
+
+                        t.HasCheckConstraint("ck_work_item_settings_due", "default_due_days BETWEEN 1 AND 365");
+
+                        t.HasCheckConstraint("ck_work_item_settings_file", "attachment_max_file_mb BETWEEN 1 AND 100");
+
+                        t.HasCheckConstraint("ck_work_item_settings_files", "attachment_max_files_per_upload BETWEEN 1 AND 20");
+
+                        t.HasCheckConstraint("ck_work_item_settings_keep", "attachment_keep_removed_days BETWEEN 1 AND 365");
+
+                        t.HasCheckConstraint("ck_work_item_settings_quota", "attachment_item_quota_mb BETWEEN 10 AND 5000");
+
+                        t.HasCheckConstraint("ck_work_item_settings_singleton", "id = 1");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.WorkItemUpdate", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("AuthorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("author_id");
+
+                b.Property<string>("Body")
+                    .IsRequired()
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)")
+                    .HasColumnName("body");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("kind");
+
+                b.Property<Guid>("WorkItemId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("work_item_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_work_item_updates");
+
+                b.HasIndex("AuthorId")
+                    .HasDatabaseName("ix_work_item_updates_author");
+
+                b.HasIndex("WorkItemId", "CreatedAtUtc", "Id")
+                    .IsDescending(false, true, true)
+                    .HasDatabaseName("ix_work_item_updates_item");
+
+                b.ToTable("work_item_updates", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_work_item_updates_kind", "kind IN ('update','obstacle','delay')");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.WorkItemUpdateRequest", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("AnsweredByUpdateId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("answered_by_update_id");
+
+                b.Property<string>("CloseReason")
+                    .HasMaxLength(15)
+                    .HasColumnType("character varying(15)")
+                    .HasColumnName("close_reason");
+
+                b.Property<DateTime?>("ClosedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("closed_at_utc");
+
+                b.Property<string>("Message")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("message");
+
+                b.Property<DateTime>("RequestedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("requested_at_utc");
+
+                b.Property<Guid>("RequestedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("requested_by_id");
+
+                b.Property<Guid>("RequestedOfId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("requested_of_id");
+
+                b.Property<Guid>("WorkItemId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("work_item_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_work_item_update_requests");
+
+                b.HasIndex("AnsweredByUpdateId")
+                    .HasDatabaseName("ix_work_item_update_requests_update");
+
+                b.HasIndex("RequestedById")
+                    .HasDatabaseName("ix_work_item_update_requests_requested_by");
+
+                b.HasIndex("RequestedOfId")
+                    .HasDatabaseName("ix_work_item_update_requests_requested_of");
+
+                b.HasIndex("WorkItemId", "RequestedById")
+                    .IsUnique()
+                    .HasDatabaseName("ux_work_item_update_requests_open")
+                    .HasFilter("closed_at_utc IS NULL");
+
+                b.ToTable("work_item_update_requests", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_work_item_update_requests_close_reason", "close_reason IS NULL OR close_reason IN ('answered','reassigned','cancelled')");
+                    });
+            });
+
         modelBuilder.Entity("Domain.Entities.WorkingTimeSettings", b =>
             {
                 b.Property<short>("Id")
@@ -2020,6 +2875,29 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("fk_audit_supervisions_supervisor");
             });
 
+        modelBuilder.Entity("Domain.Entities.DeletedRecord", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("ArchivedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_deleted_records_archived_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("CreatedById")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_deleted_records_created_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("DeletedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_deleted_records_deleted_by");
+            });
+
         modelBuilder.Entity("Domain.Entities.EmailDelivery", b =>
             {
                 b.HasOne("Domain.Entities.NotificationEvent", null)
@@ -2229,6 +3107,209 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("fk_user_sessions_users");
             });
 
+        modelBuilder.Entity("Domain.Entities.WorkItem", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("ArchivedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_work_items_archived_by");
+
+                b.HasOne("Domain.Entities.LookupItem", null)
+                    .WithMany()
+                    .HasForeignKey("CategoryId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_work_items_category");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("ClosedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_work_items_closed_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("CreatedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_work_items_created_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("OwnerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_work_items_owner");
+            });
+
+        modelBuilder.Entity("Domain.Entities.WorkItemActivity", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("ActorId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_work_item_activities_actor");
+
+                b.HasOne("Domain.Entities.WorkItem", null)
+                    .WithMany()
+                    .HasForeignKey("WorkItemId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_work_item_activities_work_items");
+            });
+
+        modelBuilder.Entity("Domain.Entities.WorkItemAttachment", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("RemovedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_work_item_attachments_removed_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UploadedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_work_item_attachments_uploaded_by");
+
+                b.HasOne("Domain.Entities.WorkItem", null)
+                    .WithMany()
+                    .HasForeignKey("WorkItemId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_work_item_attachments_work_items");
+            });
+
+        modelBuilder.Entity("Domain.Entities.WorkItemClosureRequest", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("ApproverId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_work_item_closure_requests_approver");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("DecidedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_work_item_closure_requests_decided_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("RequestedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_work_item_closure_requests_requested_by");
+
+                b.HasOne("Domain.Entities.WorkItem", null)
+                    .WithMany()
+                    .HasForeignKey("WorkItemId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_work_item_closure_requests_work_items");
+            });
+
+        modelBuilder.Entity("Domain.Entities.WorkItemComment", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("AuthorId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_work_item_comments_author");
+
+                b.HasOne("Domain.Entities.WorkItem", null)
+                    .WithMany()
+                    .HasForeignKey("WorkItemId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_work_item_comments_work_items");
+            });
+
+        modelBuilder.Entity("Domain.Entities.WorkItemPerson", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("AddedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_work_item_people_added_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_work_item_people_users");
+
+                b.HasOne("Domain.Entities.WorkItem", null)
+                    .WithMany("People")
+                    .HasForeignKey("WorkItemId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_work_item_people_work_items");
+            });
+
+        modelBuilder.Entity("Domain.Entities.WorkItemSettings", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UpdatedById")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_work_item_settings_updated_by");
+            });
+
+        modelBuilder.Entity("Domain.Entities.WorkItemUpdate", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("AuthorId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_work_item_updates_author");
+
+                b.HasOne("Domain.Entities.WorkItem", null)
+                    .WithMany()
+                    .HasForeignKey("WorkItemId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_work_item_updates_work_items");
+            });
+
+        modelBuilder.Entity("Domain.Entities.WorkItemUpdateRequest", b =>
+            {
+                b.HasOne("Domain.Entities.WorkItemUpdate", null)
+                    .WithMany()
+                    .HasForeignKey("AnsweredByUpdateId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_work_item_update_requests_update");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("RequestedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_work_item_update_requests_requested_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("RequestedOfId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_work_item_update_requests_requested_of");
+
+                b.HasOne("Domain.Entities.WorkItem", null)
+                    .WithMany()
+                    .HasForeignKey("WorkItemId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_work_item_update_requests_work_items");
+            });
+
         modelBuilder.Entity("Domain.Entities.WorkingTimeSettings", b =>
             {
                 b.HasOne("Domain.Entities.ApplicationUser", null)
@@ -2284,6 +3365,11 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired()
                     .HasConstraintName("fk_user_tokens_users");
+            });
+
+        modelBuilder.Entity("Domain.Entities.WorkItem", b =>
+            {
+                b.Navigation("People");
             });
 #pragma warning restore 612, 618
     }
