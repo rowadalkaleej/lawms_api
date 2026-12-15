@@ -97,6 +97,9 @@ public interface ITaskQueryService
     Task<Result<TaskReviewersDto>> ReviewersAsync(Guid id, CancellationToken ct = default);
     Task<Result<IReadOnlyList<TaskListItem>>> ForWorkItemAsync(Guid workItemId, IReadOnlyList<string>? status, CancellationToken ct = default);
     Task<WorkItemTaskCounts> WorkItemCountsAsync(Guid workItemId, CancellationToken ct = default);
+
+    /// <summary>Q5: who would be added to the item as members if its confidentiality were raised to <paramref name="level"/>.</summary>
+    Task<Result<IReadOnlyList<Application.DTOs.Admin.UserReference>>> RaisePreviewAsync(Guid workItemId, string level, CancellationToken ct = default);
 }
 
 public interface ITaskSettingsService

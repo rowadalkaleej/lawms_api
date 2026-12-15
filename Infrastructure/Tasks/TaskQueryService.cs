@@ -24,7 +24,8 @@ internal sealed class TaskQueryService(
     WorkItemSettingsStore itemSettings,
     AppCalendar calendar,
     IAvailabilityReader availability,
-    IPeopleQueryService people) : ITaskQueryService
+    IPeopleQueryService people,
+    IEnumerable<IWorkItemLifecycleHook> hooks) : ITaskQueryService
 {
     private static readonly IReadOnlyList<LabeledOption> PriorityLabels =
     [
@@ -284,11 +285,13 @@ internal sealed class TaskQueryService(
 
     private async Task<Dictionary<Guid, (int Comments, int Files)>> CardCountsAsync(List<Guid> ids, CancellationToken ct)
     {
-        var comments = await db.TaskComments.AsNoTracking().Where(c => ids.Contains(c.TaskId) && !c.IsDeleted)
-            .GroupBy(c => c.TaskId).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
+        var comments = await db.TaskComments.AsNoTracking().Where(c => ids.Contains(c.TaskId) && c.DeletedAtUtc == null)
+            .GroupBy(c => c.TaskId).Select(g => new { g.Key, N = g.Count() }).ToListAsync(ct);
         var files = await db.TaskAttachments.AsNoTracking().Where(a => ids.Contains(a.TaskId) && a.RemovedAtUtc == null)
-            .GroupBy(a => a.TaskId).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
-        return ids.ToDictionary(i => i, i => (comments.GetValueOrDefault(i), files.GetValueOrDefault(i)));
+            .GroupBy(a => a.TaskId).Select(g => new { g.Key, N = g.Count() }).ToListAsync(ct);
+        var c = comments.ToDictionary(x => x.Key, x => x.N);
+        var f = files.ToDictionary(x => x.Key, x => x.N);
+        return ids.Distinct().ToDictionary(i => i, i => (c.GetValueOrDefault(i), f.GetValueOrDefault(i)));
     }
 
     /// <summary>Policy facts for many tasks in a few queries (board cards).</summary>
@@ -493,6 +496,17 @@ internal sealed class TaskQueryService(
             Total = g.Count(),
         }).FirstOrDefaultAsync(ct);
         return c is null ? new WorkItemTaskCounts(0, 0, 0, 0) : new WorkItemTaskCounts(c.Open, c.Overdue, c.Done, c.Total);
+    }
+
+    public async Task<Result<IReadOnlyList<UserReference>>> RaisePreviewAsync(Guid workItemId, string level, CancellationToken ct = default)
+    {
+        var item = await itemAccess.Visible(db.WorkItems.AsNoTracking().Include(w => w.People), Viewer).FirstOrDefaultAsync(w => w.Id == workItemId, ct);
+        if (item is null) return WorkItemErrors.NotFound;
+        if (Confidentiality.Level(level) <= Confidentiality.Level(item.Confidentiality)) return Result.Success<IReadOnlyList<UserReference>>([]);
+        var ids = new List<Guid>();
+        foreach (var hook in hooks)
+            ids.AddRange(await hook.PeopleToAddOnRaiseAsync(item, level, ct));
+        return Result.Success(await TaskItemMembership.RefsAsync(db, [.. ids.Distinct()], ct));
     }
 
     // ── shared projection ──
