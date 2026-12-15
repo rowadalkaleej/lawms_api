@@ -149,6 +149,13 @@ public sealed class SecurityRuleTests(LawmsApiFactory factory)
         masked.Should().NotContain("abc.def.ghi").And.NotContain("SECRETVALUE").And.NotContain("eyJhbGciOi");
     }
 
+    [Fact]
+    public void Masking_enricher_hides_the_signalr_access_token_query()
+    {
+        var masked = API.Security.SensitiveDataMaskingEnricher.MaskText("GET /hubs/notifications?id=abc&access_token=SECRETTOKEN&x=1");
+        masked.Should().NotContain("SECRETTOKEN").And.Contain("access_token=***");
+    }
+
     // ── R7: CSRF on cookie endpoints ──
     [Theory]
     [InlineData("https://evil.example", true)]
