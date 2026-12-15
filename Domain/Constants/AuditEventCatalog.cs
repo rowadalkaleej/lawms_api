@@ -79,6 +79,27 @@ public static class AuditEventCatalog
         S(AuditAction.UserNotificationPreferencesChanged, AuditModules.Notifications, "User's notification preferences changed", "تغيير تفضيلات إشعارات مستخدم"),
         S(AuditAction.NotificationSettingsChanged, AuditModules.Notifications, "Notification settings changed", "تغيير إعدادات الإشعارات", critical: true),
         N(AuditAction.EmailDeliveryResent, AuditModules.Notifications, "Email resent", "إعادة إرسال بريد"),
+
+        N(AuditAction.WorkItemCreated, AuditModules.WorkItems, "Work item created", "إنشاء موضوع عمل"),
+        N(AuditAction.WorkItemUpdated, AuditModules.WorkItems, "Work item updated", "تعديل موضوع عمل"),
+        N(AuditAction.WorkItemStatusChanged, AuditModules.WorkItems, "Work item status changed", "تغيير حالة موضوع عمل"),
+        N(AuditAction.WorkItemClosureRequested, AuditModules.WorkItems, "Closure approval requested", "طلب اعتماد الإغلاق"),
+        N(AuditAction.WorkItemClosureDecided, AuditModules.WorkItems, "Closure request decided", "البت في طلب الإغلاق"),
+        N(AuditAction.WorkItemOwnershipTransferred, AuditModules.WorkItems, "Ownership transferred", "نقل الملكية"),
+        N(AuditAction.WorkItemPeopleChanged, AuditModules.WorkItems, "Work item people changed", "تغيير أشخاص موضوع العمل"),
+        S(AuditAction.WorkItemConfidentialityChanged, AuditModules.WorkItems, "Confidentiality changed", "تغيير مستوى السرية"),
+        S(AuditAction.WorkItemRestrictedViewed, AuditModules.WorkItems, "Restricted work item opened", "فتح موضوع عمل مقيد"),
+        N(AuditAction.WorkItemSettingsChanged, AuditModules.WorkItems, "Work item settings changed", "تغيير إعدادات موضوعات العمل"),
+        N(AuditAction.WorkItemAttachmentAdded, AuditModules.WorkItems, "Attachment added", "إضافة مرفق"),
+        N(AuditAction.WorkItemAttachmentRemoved, AuditModules.WorkItems, "Attachment removed", "إزالة مرفق"),
+        N(AuditAction.WorkItemAttachmentRestored, AuditModules.WorkItems, "Attachment restored", "استعادة مرفق"),
+        S(AuditAction.WorkItemAttachmentDownloaded, AuditModules.WorkItems, "Confidential attachment downloaded", "تنزيل مرفق سري"),
+        S(AuditAction.AttachmentRejectedInfected, AuditModules.WorkItems, "Infected file refused", "رفض ملف مصاب", critical: true),
+        S(AuditAction.AttachmentIntegrityFailed, AuditModules.WorkItems, "Stored file changed on disk", "تغيّر ملف مخزن", critical: true),
+        S(AuditAction.WorkItemArchived, AuditModules.WorkItems, "Work item archived", "أرشفة موضوع عمل"),
+        S(AuditAction.WorkItemUnarchived, AuditModules.WorkItems, "Work item restored from archive", "استعادة موضوع عمل من الأرشيف"),
+        S(AuditAction.WorkItemDeleted, AuditModules.WorkItems, "Work item permanently deleted", "حذف موضوع عمل نهائيًا", critical: true),
+        S(AuditAction.WorkItemDeleteRejected, AuditModules.WorkItems, "Work item delete refused", "رفض حذف موضوع عمل"),
     ];
 
     private static readonly Dictionary<AuditAction, AuditEventDefinition> ByAction = All.ToDictionary(e => e.Action);

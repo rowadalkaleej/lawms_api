@@ -8,8 +8,9 @@ public static class AuditModules
     public const string Configuration = "Configuration";
     public const string Audit = "Audit";
     public const string Notifications = "Notifications";
+    public const string WorkItems = "WorkItems";
 
-    public static IReadOnlyList<string> All { get; } = [Identity, JobTitles, Availability, Configuration, Audit, Notifications];
+    public static IReadOnlyList<string> All { get; } = [Identity, JobTitles, Availability, Configuration, Audit, Notifications, WorkItems];
 
     public static string LabelEn(string module) => module switch
     {
@@ -19,6 +20,7 @@ public static class AuditModules
         Configuration => "Configuration lists",
         Audit => "Audit",
         Notifications => "Notifications",
+        WorkItems => "Work items",
         _ => module,
     };
 
@@ -30,6 +32,7 @@ public static class AuditModules
         Configuration => "قوائم الإعدادات",
         Audit => "التدقيق",
         Notifications => "الإشعارات",
+        WorkItems => "موضوعات العمل",
         _ => module,
     };
 }

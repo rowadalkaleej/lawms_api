@@ -52,6 +52,7 @@ public static class DefaultRoles
                 P.Users.Read, P.Roles.Read, P.PermissionsAdmin.Read, P.Audit.Read,
                 P.JobTitles.Read, P.Availability.Manage,
                 P.WorkItems.Create, P.WorkItems.Transfer, P.WorkItems.CloseWithoutApproval,
+                P.WorkItems.Manage, P.WorkItems.Archive, P.WorkItems.Delete,
                 P.Tasks.Create, P.Tasks.Assign, P.Tasks.ExtendDeadline, P.Tasks.Evaluate, P.Tasks.ReadAll,
                 P.Reviews.Perform, P.Approvals.Perform, P.Reports.Issue, P.Documents.LegalHold, P.Records.ViewConfidential,
                 P.Dashboard.View, P.ManagementReports.View, P.Workload.View, P.Performance.ViewTeam, P.ReportTemplates.Manage,
@@ -61,7 +62,7 @@ public static class DefaultRoles
             "يشرف على العمل: يسند ويراجع ويمدّد ويقيّم.", 30,
             [
                 .. Common,
-                P.WorkItems.Create, P.WorkItems.Transfer,
+                P.WorkItems.Create, P.WorkItems.Transfer, P.WorkItems.Manage, P.WorkItems.Archive,
                 P.Tasks.Create, P.Tasks.Assign, P.Tasks.ExtendDeadline, P.Tasks.Evaluate,
                 P.Reviews.Perform, P.Records.ViewConfidential,
                 P.Dashboard.View, P.ManagementReports.View, P.Workload.View, P.Performance.ViewTeam, P.ReportTemplates.Manage,

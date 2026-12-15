@@ -1,0 +1,179 @@
+namespace Domain.Constants;
+
+/// <summary>A value fixed in code with its labels (feature 05, 03-design §2).</summary>
+public sealed record LabeledValue(string Key, string NameEn, string NameAr);
+
+/// <summary>Work item status (03-design §5). "Archived" is a flag, not a status (11 §3).</summary>
+public static class WorkItemStatuses
+{
+    public const string Open = "open";
+    public const string InProgress = "in_progress";
+    public const string InReview = "in_review";
+    public const string OnHold = "on_hold";
+    public const string Closed = "closed";
+    public const string Cancelled = "cancelled";
+
+    public static IReadOnlyList<LabeledValue> All { get; } =
+    [
+        new(Open, "Open", "مفتوح"),
+        new(InProgress, "In progress", "قيد العمل"),
+        new(InReview, "In review", "قيد المراجعة"),
+        new(OnHold, "On hold", "معلق"),
+        new(Closed, "Closed", "مغلق"),
+        new(Cancelled, "Cancelled", "ملغى"),
+    ];
+
+    public static bool IsValid(string? value) => All.Any(v => v.Key == value);
+
+    /// <summary>Closed or cancelled: no more work, can be archived.</summary>
+    public static bool IsFinished(string status) => status is Closed or Cancelled;
+}
+
+/// <summary>Confidentiality levels (03-design §4). The level number is used by "inherit the stricter" later.</summary>
+public static class Confidentiality
+{
+    public const string Internal = "internal";
+    public const string Confidential = "confidential";
+    public const string Restricted = "restricted";
+
+    public static IReadOnlyList<LabeledValue> All { get; } =
+    [
+        new(Internal, "Internal", "داخلي"),
+        new(Confidential, "Confidential", "سري"),
+        new(Restricted, "Restricted", "مقيد"),
+    ];
+
+    public static bool IsValid(string? value) => value is Internal or Confidential or Restricted;
+
+    public static int Level(string value) => value switch { Restricted => 2, Confidential => 1, _ => 0 };
+
+    /// <summary>The single visibility rule (W8, 03-design §4).</summary>
+    public static bool CanSee(string confidentiality, bool isOnItem, bool canViewConfidential) =>
+        confidentiality == Internal
+        || isOnItem
+        || (confidentiality == Confidential && canViewConfidential);
+}
+
+/// <summary>A person's position on one work item (A4). One row per person; the stronger role wins.</summary>
+public static class WorkItemRoles
+{
+    public const string Owner = "owner";
+    public const string Member = "member";
+    public const string Viewer = "viewer";
+    public const string Creator = "creator";
+
+    public static int Strength(string role) => role switch { Owner => 3, Member => 2, Viewer => 1, _ => 0 };
+}
+
+public static class WorkItemUpdateKinds
+{
+    public const string Update = "update";
+    public const string Obstacle = "obstacle";
+    public const string Delay = "delay";
+
+    public static IReadOnlyList<LabeledValue> All { get; } =
+    [
+        new(Update, "Progress update", "تحديث إنجاز"),
+        new(Obstacle, "Obstacle", "عائق"),
+        new(Delay, "Delay reason", "سبب تأخير"),
+    ];
+
+    public static bool IsValid(string? value) => value is Update or Obstacle or Delay;
+}
+
+public static class ClosureRequestStatuses
+{
+    public const string Pending = "pending";
+    public const string Approved = "approved";
+    public const string Rejected = "rejected";
+    public const string Withdrawn = "withdrawn";
+}
+
+public static class ClosureApprovalModes
+{
+    public const string None = "none";
+    public const string OneStage = "one_stage";
+
+    public static bool IsValid(string? value) => value is None or OneStage;
+}
+
+/// <summary>Keys of <c>allowedActions</c> returned with a work item (03-design §6, 09 §2, 11 §3).</summary>
+public static class WorkItemActions
+{
+    public const string Edit = "edit";
+    public const string Start = "start";
+    public const string Hold = "hold";
+    public const string Resume = "resume";
+    public const string Close = "close";
+    public const string Reopen = "reopen";
+    public const string Cancel = "cancel";
+    public const string WithdrawClosure = "withdraw_closure";
+    public const string ApproveClosure = "approve_closure";
+    public const string RejectClosure = "reject_closure";
+    public const string Transfer = "transfer";
+    public const string ManagePeople = "manage_people";
+    public const string ChangeConfidentiality = "change_confidentiality";
+    public const string PostUpdate = "post_update";
+    public const string Comment = "comment";
+    public const string RequestUpdate = "request_update";
+    public const string Attach = "attach";
+    public const string Archive = "archive";
+    public const string Unarchive = "unarchive";
+    public const string Delete = "delete";
+}
+
+/// <summary>Kinds of rows in a work item's activity history (03-design §10).</summary>
+public static class WorkItemActivityKinds
+{
+    public const string Created = "created";
+    public const string DetailsChanged = "details_changed";
+    public const string StatusChanged = "status_changed";
+    public const string ClosureRequested = "closure_requested";
+    public const string ClosureApproved = "closure_approved";
+    public const string ClosureRejected = "closure_rejected";
+    public const string ClosureWithdrawn = "closure_withdrawn";
+    public const string OwnershipTransferred = "ownership_transferred";
+    public const string PeopleAdded = "people_added";
+    public const string PeopleRemoved = "people_removed";
+    public const string ConfidentialityChanged = "confidentiality_changed";
+    public const string UpdatePosted = "update_posted";
+    public const string UpdateRequested = "update_requested";
+    public const string AttachmentAdded = "attachment_added";
+    public const string AttachmentRenamed = "attachment_renamed";
+    public const string AttachmentRemoved = "attachment_removed";
+    public const string AttachmentRestored = "attachment_restored";
+    public const string Archived = "archived";
+    public const string Unarchived = "unarchived";
+}
+
+/// <summary>Pending action kinds opened by work items (03-design §9).</summary>
+public static class WorkItemPendingKinds
+{
+    public const string Start = "work_item.start";
+    public const string ClosureApproval = "work_item.closure_approval";
+    public const string UpdateRequest = "work_item.update_request";
+
+    public static IReadOnlyList<string> All { get; } = [Start, ClosureApproval, UpdateRequest];
+}
+
+/// <summary>Limits fixed in code (03-design §7, 09 §4). Settings may lower the file limits, never raise them.</summary>
+public static class WorkItemLimits
+{
+    public const int TitleMin = 3;
+    public const int TitleMax = 300;
+    public const int DescriptionMax = 8000;
+    public const int ReasonMin = 3;
+    public const int ReasonMax = 1000;
+    public const int OutcomeMax = 4000;
+    public const int CommentMax = 4000;
+    public const int UpdateMax = 2000;
+    public const int MaxPeople = 50;
+    public const int AuthorRemoveHours = 24;
+
+    public const int MaxFileMbCeiling = 100;
+    public const int MaxFilesPerUploadCeiling = 20;
+    public const int MaxActiveFilesPerItem = 100;
+    public const int ItemQuotaMbCeiling = 5000;
+    public const int FileNameMax = 200;
+    public const int AttachmentDescriptionMax = 500;
+}
