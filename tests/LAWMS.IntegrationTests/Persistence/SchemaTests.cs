@@ -22,6 +22,10 @@ public sealed class SchemaTests(LawmsApiFactory factory)
         "work_items", "work_item_people", "work_item_activities", "work_item_updates",
         "work_item_update_requests", "work_item_comments", "work_item_closure_requests",
         "work_item_settings", "work_item_attachments", "work_item_counters", "deleted_records",
+        // feature 06
+        "tasks", "task_counters", "task_series", "task_participants", "task_reviewers", "task_checklist_items",
+        "task_activities", "task_updates", "task_comments", "task_settings", "task_deadline_notices", "task_attachments",
+        "calendar_events", "calendar_event_people",
     ];
 
     [Fact]

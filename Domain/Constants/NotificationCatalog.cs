@@ -32,6 +32,25 @@ public static class NotificationTypes
     public const string WorkItemArchived = "work_item.archived";
     public const string WorkItemUnarchived = "work_item.unarchived";
     public const string WorkItemDeleted = "work_item.deleted";
+
+    // Feature 06: tasks and calendar (03-design §13, 09 §8, 10 TA11)
+    public const string TaskAssigned = "task.assigned";
+    public const string TaskUnassigned = "task.unassigned";
+    public const string TaskReviewRequested = "task.review_requested";
+    public const string TaskReviewDecided = "task.review_decided";
+    public const string TaskStatusChanged = "task.status_changed";
+    public const string TaskDeadlineChanged = "task.deadline_changed";
+    public const string TaskDueSoon = "task.due_soon";
+    public const string TaskOverdue = "task.overdue";
+    public const string TaskMentioned = "task.mentioned";
+    public const string TaskParticipantAdded = "task.participant_added";
+    public const string TaskAttachmentAdded = "task.attachment_added";
+    public const string TaskReleased = "task.released";
+    public const string TaskReleaseFailed = "task.release_failed";
+    public const string TaskSeriesStopped = "task.series_stopped";
+    public const string CalendarEventInvited = "calendar.event_invited";
+    public const string LegalDateVerifyRequested = "calendar.legal_date_verify_requested";
+    public const string LegalDateDecided = "calendar.legal_date_decided";
 }
 
 public static class NotificationCategories
@@ -42,6 +61,7 @@ public static class NotificationCategories
     public const string Audit = "audit";
     public const string ActionRequired = "action_required";
     public const string WorkItems = "work_items";
+    public const string Tasks = "tasks";
 
     public sealed record Definition(string Key, string NameEn, string NameAr, int Order);
 
@@ -53,6 +73,7 @@ public static class NotificationCategories
         new(Availability, "Availability", "التوفر", 40),
         new(Audit, "Audit", "التدقيق", 50),
         new(WorkItems, "Work items", "موضوعات العمل", 15),
+        new(Tasks, "Tasks", "المهام", 16),
     ];
 
     public static Definition Get(string key) => All.First(c => c.Key == key);
@@ -191,7 +212,50 @@ public static class NotificationCatalog
             "When a work item you are on is restored from the archive.", "عند استعادة موضوع عمل أنت فيه من الأرشيف.", InApp, null),
         W(NotificationTypes.WorkItemDeleted, "Work item deleted", "حذف موضوع عمل",
             "When a work item you were on is permanently deleted.", "عند الحذف النهائي لموضوع عمل كنت فيه.", Both, null),
+
+        T(NotificationTypes.TaskAssigned, "A task is assigned to you", "إسناد مهمة إليك",
+            "When a task is given to you.", "عند إسناد مهمة إليك.", Both, null),
+        T(NotificationTypes.TaskUnassigned, "A task was taken from you", "سحب مهمة منك",
+            "When a task you had is given to someone else.", "عند إسناد مهمة كانت لديك إلى شخص آخر.", InApp, null),
+        T(NotificationTypes.TaskReviewRequested, "Task waiting for your review", "مهمة بانتظار مراجعتك",
+            "When a task you review is submitted.", "عند تقديم مهمة تراجعها.", Both, null, high: true),
+        T(NotificationTypes.TaskReviewDecided, "Task review decided", "البت في مراجعة مهمة",
+            "When a task is approved or returned for changes.", "عند اعتماد مهمة أو إعادتها للتعديل.", Both, null),
+        T(NotificationTypes.TaskStatusChanged, "Task status changed", "تغيير حالة مهمة",
+            "When someone else completes, holds, resumes, cancels or reopens a task of yours.",
+            "عند إنجاز غيرك لمهمة تخصك أو تعليقها أو استئنافها أو إلغائها أو إعادة فتحها.", InApp, TimeSpan.FromMinutes(10)),
+        T(NotificationTypes.TaskDeadlineChanged, "Task due date changed", "تغيير موعد استحقاق مهمة",
+            "When the due date of your task is set, moved or removed.", "عند تحديد موعد استحقاق مهمتك أو تغييره أو إزالته.", Both, null),
+        T(NotificationTypes.TaskDueSoon, "Task due soon", "مهمة يقترب موعدها",
+            "A few working days before your task is due.", "قبل موعد استحقاق مهمتك بأيام عمل قليلة.", Both, null),
+        T(NotificationTypes.TaskOverdue, "Task overdue", "مهمة متأخرة",
+            "When your task passes its due date.", "عند تجاوز مهمتك موعد استحقاقها.", Both, null),
+        T(NotificationTypes.TaskMentioned, "Mentioned on a task", "الإشارة إليك في مهمة",
+            "When someone mentions you in a task comment.", "عند الإشارة إليك في تعليق على مهمة.", InApp, null),
+        T(NotificationTypes.TaskParticipantAdded, "Added to a task", "إضافتك إلى مهمة",
+            "When you are added to a task as a participant.", "عند إضافتك مشاركًا في مهمة.", InApp, null),
+        T(NotificationTypes.TaskAttachmentAdded, "Files added to a task", "إضافة ملفات إلى مهمة",
+            "When someone else adds files to a task of yours.", "عند إضافة غيرك ملفات إلى مهمة تخصك.", InApp, TimeSpan.FromMinutes(10)),
+        T(NotificationTypes.TaskReleased, "Scheduled task now visible", "ظهور مهمة مجدولة",
+            "When a task you scheduled appears to its assignee.", "عند ظهور مهمة جدولتها لمن أُسندت إليه.", InApp, null),
+        T(NotificationTypes.TaskReleaseFailed, "Scheduled task needs attention", "مهمة مجدولة تحتاج إلى متابعة",
+            "When a task you scheduled could not be shown to its assignee as planned.",
+            "عند تعذّر إظهار مهمة جدولتها لمن أُسندت إليه كما خُطط.", Both, null),
+        T(NotificationTypes.TaskSeriesStopped, "Repeating task stopped", "إيقاف مهمة متكررة",
+            "When a repeating task you created stops by itself.", "عند توقف مهمة متكررة أنشأتها تلقائيًا.", InApp, null),
+        T(NotificationTypes.CalendarEventInvited, "Calendar invitations", "دعوات التقويم",
+            "When you are invited to an event, or its date, time or status changes.",
+            "عند دعوتك إلى حدث أو تغيير تاريخه أو وقته أو حالته.", Both, null),
+        T(NotificationTypes.LegalDateVerifyRequested, "Legal date to verify", "موعد نظامي للتحقق",
+            "When you are asked to verify a legal date.", "عند طلب تحققك من موعد نظامي.", Both, null, high: true),
+        T(NotificationTypes.LegalDateDecided, "Legal date checked", "نتيجة التحقق من موعد نظامي",
+            "When a legal date you added is verified or returned.", "عند التحقق من موعد نظامي أضفته أو إعادته.", InApp, null),
     ];
+
+    private static NotificationTypeDefinition T(string key, string en, string ar, string descEn, string descAr,
+        NotificationChannel defaultOn, TimeSpan? throttle, bool high = false) =>
+        new(key, NotificationCategories.Tasks, en, ar, descEn, descAr, Both, defaultOn, None,
+            NotificationAudience.Personal, NotifyActor: false, IsHighPriority: high, Throttle: throttle);
 
     private static NotificationTypeDefinition W(string key, string en, string ar, string descEn, string descAr,
         NotificationChannel defaultOn, TimeSpan? throttle, bool high = false) =>

@@ -100,6 +100,15 @@ internal sealed class WorkItemAccess(ApplicationDbContext db, ICurrentUser curre
 
     public IQueryable<Guid> VisibleIds(WorkItemViewer viewer) => Visible(db.WorkItems, viewer).Select(w => w.Id);
 
+    public IQueryable<Guid> HiddenIds(WorkItemViewer viewer)
+    {
+        var me = viewer.UserId;
+        var mine = db.WorkItemPeople.Where(p => p.UserId == me).Select(p => p.WorkItemId);
+        return viewer.CanViewConfidential
+            ? db.WorkItems.Where(w => w.Confidentiality == Confidentiality.Restricted && !mine.Contains(w.Id)).Select(w => w.Id)
+            : db.WorkItems.Where(w => w.Confidentiality != Confidentiality.Internal && !mine.Contains(w.Id)).Select(w => w.Id);
+    }
+
     public async Task<IReadOnlySet<Guid>> WhoCanSeeAsync(Guid workItemId, IEnumerable<Guid> userIds, CancellationToken ct = default)
     {
         var item = await db.WorkItems.AsNoTracking().Where(w => w.Id == workItemId).Select(w => new { w.Confidentiality }).FirstOrDefaultAsync(ct);

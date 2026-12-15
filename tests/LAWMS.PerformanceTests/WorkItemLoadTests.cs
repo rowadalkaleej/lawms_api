@@ -58,6 +58,7 @@ public sealed class PlanRecorder : DbCommandInterceptor
 /// p95 of in-process request time (includes routing, auth, JSON) must stay under the server budget.
 /// Plans are written to <c>TestResults/work-item-plans.txt</c> (or LAWMS_PLANS_PATH) for the PR.
 /// </summary>
+[Collection(LoadTestCollection.Name)]
 public sealed class WorkItemLoadTests(PerformanceApiFactory factory) : IClassFixture<PerformanceApiFactory>
 {
     private const int Items = 50_000;
@@ -122,7 +123,11 @@ public sealed class WorkItemLoadTests(PerformanceApiFactory factory) : IClassFix
         await File.WriteAllTextAsync(path, report.ToString());
         TestContext.Current.SendDiagnosticMessage(report.ToString()[..Math.Min(report.Length, 2000)]);
 
-        results.Should().AllSatisfy(r => r.P95.Should().BeLessThanOrEqualTo(r.Budget, $"{r.Name} p95 (see {path})"));
+        // Shared CI runners are slower and noisier than a developer machine or the server, so CI may allow a margin
+        // (LAWMS_PERF_TOLERANCE, e.g. 1.3 = 30% more). Budgets stay strict everywhere else.
+        var tolerance = double.TryParse(Environment.GetEnvironmentVariable("LAWMS_PERF_TOLERANCE"), System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var t) && t >= 1 ? t : 1;
+        results.Should().AllSatisfy(r => r.P95.Should().BeLessThanOrEqualTo(r.Budget * tolerance, $"{r.Name} p95 (see {path}, tolerance {tolerance})"));
     }
 
     private async Task SendAsync(string token, string url)
@@ -157,7 +162,7 @@ public sealed class WorkItemLoadTests(PerformanceApiFactory factory) : IClassFix
         });
     }
 
-    private const string SeedSql = """
+    internal const string SeedSql = """
         CREATE TEMP TABLE seed AS
         SELECT n,
                gen_random_uuid() AS id,

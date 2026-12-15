@@ -137,6 +137,7 @@ public static class DependencyInjection
 
         services.AddNotifications(configuration);
         services.AddWorkItems();
+        services.AddTasks();
 
         services.AddHostedService<SessionCleanupService>();
         services.AddHostedService<DailyMaintenanceService>();
@@ -182,6 +183,35 @@ public static class DependencyInjection
         services.AddScoped<IWorkItemAttachmentService, WorkItems.WorkItemAttachmentService>();
         services.AddScoped<WorkItems.AttachmentMaintenance>();
         services.AddHostedService<WorkItems.AttachmentMaintenanceService>();
+        return services;
+    }
+
+    /// <summary>Feature 06: tasks, board, calendar, task files, the task job.</summary>
+    private static IServiceCollection AddTasks(this IServiceCollection services)
+    {
+        services.AddScoped<Tasks.TaskSettingsStore>();
+        services.AddScoped<Tasks.TaskReferenceGenerator>();
+        services.AddScoped<Tasks.TaskItemMembership>();
+        services.AddScoped<Tasks.TaskLifecycle>();
+        services.AddScoped<ITaskAccess, Tasks.TaskAccess>();
+        services.AddScoped<Application.Abstractions.Notifications.INotificationSubjectAccess, Tasks.TaskNotificationSubjectAccess>();
+        services.AddScoped<Application.Abstractions.Notifications.INotificationSubjectAccess, Tasks.CalendarNotificationSubjectAccess>();
+        services.AddScoped<ITaskService, Tasks.TaskService>();
+        services.AddScoped<ITaskQueryService, Tasks.TaskQueryService>();
+        services.AddScoped<ITaskSettingsService, Tasks.TaskSettingsService>();
+        services.AddScoped<ITaskAttachmentService, Tasks.TaskAttachmentService>();
+        services.AddScoped<Tasks.TaskWorkItemHooks>();
+        services.AddScoped<IWorkItemCloseGuard>(sp => sp.GetRequiredService<Tasks.TaskWorkItemHooks>());
+        services.AddScoped<IWorkItemLifecycleHook>(sp => sp.GetRequiredService<Tasks.TaskWorkItemHooks>());
+        services.AddScoped<ITaskJobRunner, Tasks.TaskJobRunner>();
+        services.AddHostedService<Tasks.TaskDailyJob>();
+
+        services.AddScoped<Tasks.CalendarEventAccess>();
+        services.AddScoped<ICalendarSource, Tasks.TaskCalendarSource>();
+        services.AddScoped<ICalendarSource, Tasks.WorkItemCalendarSource>();
+        services.AddScoped<ICalendarSource, Tasks.EventCalendarSource>();
+        services.AddScoped<ICalendarQueryService, Tasks.CalendarQueryService>();
+        services.AddScoped<ICalendarEventService, Tasks.CalendarEventService>();
         return services;
     }
 

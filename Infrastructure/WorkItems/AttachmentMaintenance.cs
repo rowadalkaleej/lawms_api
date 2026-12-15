@@ -35,8 +35,16 @@ internal sealed class AttachmentMaintenance(
             files.Delete(a.StorageKey);
             a.MarkPurged(Now);
         }
+        // Task files (feature 06, 10 TA4) follow the same keep period.
+        var taskRows = await db.TaskAttachments.Where(a => a.RemovedAtUtc != null && a.RemovedAtUtc < before && a.PurgedAtUtc == null)
+            .OrderBy(a => a.RemovedAtUtc).Take(500).ToListAsync(ct);
+        foreach (var a in taskRows)
+        {
+            files.Delete(a.StorageKey);
+            a.MarkPurged(Now);
+        }
         await db.SaveChangesAsync(ct);
-        return rows.Count;
+        return rows.Count + taskRows.Count;
     }
 
     /// <summary>Deleted work items (11 D9): delete the files listed in the tombstone that are still on disk, then mark it done.</summary>
@@ -70,6 +78,9 @@ internal sealed class AttachmentMaintenance(
             var list = chunk.ToList();
             var known = await db.WorkItemAttachments.AsNoTracking().Where(a => list.Contains(a.StorageKey) && a.PurgedAtUtc == null)
                 .Select(a => a.StorageKey).ToListAsync(ct);
+            // Task files (feature 06, 10 TA9) share the store.
+            known.AddRange(await db.TaskAttachments.AsNoTracking().Where(a => list.Contains(a.StorageKey) && a.PurgedAtUtc == null)
+                .Select(a => a.StorageKey).ToListAsync(ct));
             foreach (var key in list.Except(known))
             {
                 files.Delete(key);

@@ -132,6 +132,20 @@ public sealed class WorkItem
         return (added, removed);
     }
 
+    /// <summary>
+    /// Adds people as members for a task or event of the item (feature 06, T4). Viewers and the creator are raised to
+    /// member. Returns who was added or raised.
+    /// </summary>
+    public IReadOnlyList<Guid> AddMembers(IEnumerable<Guid> userIds, Guid actor, DateTime nowUtc)
+    {
+        var added = new List<Guid>();
+        foreach (var userId in userIds.Distinct())
+            if (Put(userId, WorkItemRoles.Member, actor, nowUtc))
+                added.Add(userId);
+        if (added.Count > 0) Touch(nowUtc);
+        return added;
+    }
+
     /// <summary>Removes the creator's access (Q4: allowed on restricted items, with a reason, audited).</summary>
     public bool RemoveCreatorAccess(DateTime nowUtc)
     {
@@ -584,6 +598,29 @@ public sealed class DeletedRecord
         ArchivedAtUtc = item.ArchivedAtUtc ?? nowUtc,
         ArchivedById = item.ArchivedById ?? deletedBy,
         ArchiveReason = item.ArchiveReason ?? string.Empty,
+        DeletedAtUtc = nowUtc,
+        DeletedById = deletedBy,
+        DeleteReason = reason.Trim(),
+        Summary = summaryJson,
+        FilesPurgedAtUtc = hasFiles ? null : nowUtc,
+    };
+
+    /// <summary>Tombstone of a standalone task (feature 06, 03-design §17). Standalone tasks are always internal.</summary>
+    public static DeletedRecord ForTask(WorkTask task, string? typeCode, string summaryJson, Guid deletedBy, string reason,
+        DateTime nowUtc, bool hasFiles) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        RecordKind = "task",
+        RecordId = task.Id,
+        Reference = task.Reference,
+        Title = task.Title,
+        Confidentiality = Constants.Confidentiality.Internal,
+        CategoryCode = typeCode,
+        CreatedAtUtc = task.CreatedAtUtc,
+        CreatedById = task.CreatedById,
+        ArchivedAtUtc = task.ArchivedAtUtc ?? nowUtc,
+        ArchivedById = task.ArchivedById ?? deletedBy,
+        ArchiveReason = task.ArchiveReason ?? string.Empty,
         DeletedAtUtc = nowUtc,
         DeletedById = deletedBy,
         DeleteReason = reason.Trim(),

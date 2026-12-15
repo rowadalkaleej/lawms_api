@@ -34,7 +34,8 @@ public sealed record WorkItemDetail(
     string? StatusReason, string? Outcome, string? ExceptionReason, DateTime? ClosedAt, UserReference? ClosedBy,
     ClosureRequestDto? ClosureRequest, IReadOnlyList<UpdateRequestDto> OpenUpdateRequests,
     WorkItemArchiveInfo? Archive, string? MyRole,
-    IReadOnlyList<string> AllowedActions, IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> AllowedActions, IReadOnlyList<string> Warnings,
+    Application.DTOs.Tasks.WorkItemTaskCounts? TaskCounts = null);
 
 public sealed record CreateWorkItemRequest(
     string Title, string? Description, Guid CategoryId, Guid OwnerId, IReadOnlyList<Guid>? MemberIds, IReadOnlyList<Guid>? ViewerIds,
@@ -141,7 +142,12 @@ public sealed record AttachmentStorageInfo(
 /// <summary>One upload request in progress (09 §8): files are validated as they stream in, then committed together.</summary>
 public sealed class UploadSession
 {
-    public required Guid WorkItemId { get; init; }
+    /// <summary>The work item the files go to, or (feature 06) the work item of the task, if any.</summary>
+    public Guid WorkItemId { get; init; }
+
+    /// <summary>Feature 06: set when the files go to a task.</summary>
+    public Guid TaskId { get; init; }
+
     public required Abstractions.Files.FileRules Rules { get; init; }
     public required int MaxFiles { get; init; }
     public int Seen { get; set; }

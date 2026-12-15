@@ -85,6 +85,7 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         ("RateLimits:LoginPerIpPerMinute", "10000"),
         ("RateLimits:RefreshPerIpPerMinute", "10000"),
         ("RateLimits:WorkItemWritesPerUserPerMinute", "10000"),
+        ("RateLimits:TaskWritesPerUserPerMinute", "10000"),
         ("RateLimits:WorkItemDeletesPerUserPerHour", "10000"),
         // Tests build their own roles; DefaultRoleSeederTests cover the startup seed.
         ("Database:SeedDefaultRoles", "false"),
@@ -97,6 +98,7 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         ("Storage:AttachmentsMinFreePercent", "0"),
         ("Antivirus:Mode", "Required"),           // tests swap in FakeVirusScanner
         ("Attachments:MaintenanceEnabled", "false"),
+        ("Tasks:JobEnabled", "false"),   // tests call ITaskJobRunner directly
     ];
 
     /// <summary>Attachment files of this test run (feature 05); a fresh temp folder per run.</summary>
@@ -130,6 +132,27 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        // TRUNCATE locks many tables one by one while the notification dispatcher (polling every 200 ms) may hold one of
+        // them and wait for another: PostgreSQL then aborts one side with a deadlock (CI 2026-12-15). Reset is idempotent,
+        // so it simply runs again.
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await TruncateAsync(db);
+                break;
+            }
+            catch (Npgsql.PostgresException e) when (e.SqlState == Npgsql.PostgresErrorCodes.DeadlockDetected && attempt < 5)
+            {
+                await Task.Delay(100 * attempt);
+            }
+        }
+        Services.GetRequiredService<global::Infrastructure.Services.AuditSettingsCache>().Invalidate();
+        Services.GetRequiredService<global::Infrastructure.Notifications.NotificationSettingsCache>().Invalidate();
+    }
+
+    private static async Task TruncateAsync(ApplicationDbContext db)
+    {
         await db.Database.ExecuteSqlRawAsync("""
             TRUNCATE lawms.refresh_tokens, lawms.user_sessions, lawms.user_permission_overrides,
                      lawms.user_roles, lawms.role_claims, lawms.user_claims, lawms.user_logins,
@@ -146,8 +169,6 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                      lawms.deleted_records CASCADE;
             INSERT INTO lawms.work_item_settings (id) VALUES (1);
             """);
-        Services.GetRequiredService<global::Infrastructure.Services.AuditSettingsCache>().Invalidate();
-        Services.GetRequiredService<global::Infrastructure.Notifications.NotificationSettingsCache>().Invalidate();
     }
 
     public override async ValueTask DisposeAsync()

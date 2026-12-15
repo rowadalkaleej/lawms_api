@@ -120,6 +120,7 @@ public static class WorkItemActions
     public const string Archive = "archive";
     public const string Unarchive = "unarchive";
     public const string Delete = "delete";
+    public const string AddTask = "add_task";
 }
 
 /// <summary>Kinds of rows in a work item's activity history (03-design §10).</summary>
@@ -144,6 +145,8 @@ public static class WorkItemActivityKinds
     public const string AttachmentRestored = "attachment_restored";
     public const string Archived = "archived";
     public const string Unarchived = "unarchived";
+    public const string AddedAsMemberForTask = "added_to_item_as_member";
+    public const string TasksCancelled = "tasks_cancelled";
 }
 
 /// <summary>Pending action kinds opened by work items (03-design §9).</summary>

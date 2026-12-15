@@ -46,7 +46,36 @@ internal sealed class WorkItemAttachmentEndpoints : IEndpoint
     private static async Task<IResult> ListAsync(Guid id, IWorkItemAttachmentService s, CancellationToken ct, bool includeRemoved = false) =>
         Ok(await s.ListAsync(id, includeRemoved, ct));
 
-    private static async Task<IResult> UploadAsync(Guid id, HttpContext http, IWorkItemAttachmentService s, CancellationToken ct)
+    private static Task<IResult> UploadAsync(Guid id, HttpContext http, IWorkItemAttachmentService s, CancellationToken ct) =>
+        AttachmentHttp.UploadAsync(http, () => s.StartUploadAsync(id, ct), s.AddFileAsync, s.FinishUploadAsync, s.Abandon, ct);
+
+    private static async Task<IResult> RenameAsync(Guid id, Guid attachmentId, [FromBody] RenameAttachmentRequest request,
+        IWorkItemAttachmentService s, CancellationToken ct) => Ok(await s.RenameAsync(id, attachmentId, request, ct));
+
+    private static async Task<IResult> RemoveAsync(Guid id, Guid attachmentId, [FromBody] RemoveAttachmentRequest request,
+        IWorkItemAttachmentService s, CancellationToken ct)
+    {
+        var r = await s.RemoveAsync(id, attachmentId, request.Reason ?? "", ct);
+        return r.IsSuccess ? Results.NoContent() : r.ToProblem();
+    }
+
+    private static async Task<IResult> RestoreAsync(Guid id, Guid attachmentId, IWorkItemAttachmentService s, CancellationToken ct) =>
+        Ok(await s.RestoreAsync(id, attachmentId, ct));
+
+    private static async Task<IResult> ContentAsync(Guid id, Guid attachmentId, HttpContext http, IWorkItemAttachmentService s,
+        CancellationToken ct, string? disposition = null) =>
+        AttachmentHttp.File(http, await s.ContentAsync(id, attachmentId, string.Equals(disposition, "inline", StringComparison.OrdinalIgnoreCase), ct));
+
+}
+
+/// <summary>Upload and download plumbing shared by work item and task files (feature 06, 10 TA5).</summary>
+internal static class AttachmentHttp
+{
+    /// <summary>Streams a multipart upload part by part into the service's session (09 F1: request cap from the session).</summary>
+    public static async Task<IResult> UploadAsync(HttpContext http, Func<Task<Result<UploadSession>>> start,
+        Func<UploadSession, string, Stream, CancellationToken, Task> add,
+        Func<UploadSession, IReadOnlyList<string?>, CancellationToken, Task<Result<UploadResult>>> finish, Action<UploadSession> abandon,
+        CancellationToken ct)
     {
         if (!MediaTypeHeaderValue.TryParse(http.Request.ContentType, out var mediaType)
             || !mediaType.MediaType.Equals("multipart/form-data", StringComparison.OrdinalIgnoreCase))
@@ -54,7 +83,7 @@ internal sealed class WorkItemAttachmentEndpoints : IEndpoint
         var boundary = HeaderUtilities.RemoveQuotes(mediaType.Boundary).Value;
         if (string.IsNullOrWhiteSpace(boundary) || boundary.Length > 200)
             return Result.Failure(AttachmentErrors.NoFiles).ToProblem();
-        var started = await s.StartUploadAsync(id, ct);
+        var started = await start();
         if (started.IsFailure) return started.ToProblem();
         var session = started.Value;
 
@@ -77,7 +106,7 @@ internal sealed class WorkItemAttachmentEndpoints : IEndpoint
                 if (disposition.IsFileDisposition() && field is "files" or "files[]" or "file")
                 {
                     var name = HeaderUtilities.RemoveQuotes(disposition.FileNameStar.HasValue ? disposition.FileNameStar : disposition.FileName).Value ?? "";
-                    await s.AddFileAsync(session, name, section.Body, ct);
+                    await add(session, name, section.Body, ct);
                 }
                 else if (field is "descriptions" or "descriptions[]" or "description")
                 {
@@ -87,42 +116,29 @@ internal sealed class WorkItemAttachmentEndpoints : IEndpoint
                     descriptions.Add(n == 0 ? null : new string(buffer, 0, n));
                 }
             }
-            return Ok(await s.FinishUploadAsync(session, descriptions, ct));
+            var done = await finish(session, descriptions, ct);
+            return done.IsSuccess ? Results.Ok(done.Value) : done.ToProblem();
         }
         catch (BadHttpRequestException e) when (e.StatusCode == StatusCodes.Status413PayloadTooLarge)
         {
-            s.Abandon(session);
+            abandon(session);
             return Result.Failure(AttachmentErrors.RequestTooLarge).ToProblem();
         }
         catch (Exception e) when (e is InvalidDataException or IOException)
         {
-            s.Abandon(session);
+            abandon(session);
             return Result.Failure(AttachmentErrors.NoFiles).ToProblem();
         }
         catch
         {
-            s.Abandon(session);
+            abandon(session);
             throw;
         }
     }
 
-    private static async Task<IResult> RenameAsync(Guid id, Guid attachmentId, [FromBody] RenameAttachmentRequest request,
-        IWorkItemAttachmentService s, CancellationToken ct) => Ok(await s.RenameAsync(id, attachmentId, request, ct));
-
-    private static async Task<IResult> RemoveAsync(Guid id, Guid attachmentId, [FromBody] RemoveAttachmentRequest request,
-        IWorkItemAttachmentService s, CancellationToken ct)
+    /// <summary>Streams a stored file with strict headers (09 §6); confidential files are never cached.</summary>
+    public static IResult File(HttpContext http, Result<AttachmentContent> r)
     {
-        var r = await s.RemoveAsync(id, attachmentId, request.Reason ?? "", ct);
-        return r.IsSuccess ? Results.NoContent() : r.ToProblem();
-    }
-
-    private static async Task<IResult> RestoreAsync(Guid id, Guid attachmentId, IWorkItemAttachmentService s, CancellationToken ct) =>
-        Ok(await s.RestoreAsync(id, attachmentId, ct));
-
-    private static async Task<IResult> ContentAsync(Guid id, Guid attachmentId, HttpContext http, IWorkItemAttachmentService s,
-        CancellationToken ct, string? disposition = null)
-    {
-        var r = await s.ContentAsync(id, attachmentId, string.Equals(disposition, "inline", StringComparison.OrdinalIgnoreCase), ct);
         if (r.IsFailure) return r.ToProblem();
         var file = r.Value;
 

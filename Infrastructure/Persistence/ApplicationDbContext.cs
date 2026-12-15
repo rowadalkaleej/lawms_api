@@ -49,6 +49,19 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<WorkItemSettings> WorkItemSettings => Set<WorkItemSettings>();
     public DbSet<WorkItemAttachment> WorkItemAttachments => Set<WorkItemAttachment>();
     public DbSet<DeletedRecord> DeletedRecords => Set<DeletedRecord>();
+    public DbSet<WorkTask> Tasks => Set<WorkTask>();
+    public DbSet<TaskChecklistItem> TaskChecklistItems => Set<TaskChecklistItem>();
+    public DbSet<TaskParticipant> TaskParticipants => Set<TaskParticipant>();
+    public DbSet<TaskReviewer> TaskReviewers => Set<TaskReviewer>();
+    public DbSet<TaskActivity> TaskActivities => Set<TaskActivity>();
+    public DbSet<TaskUpdate> TaskUpdates => Set<TaskUpdate>();
+    public DbSet<TaskComment> TaskComments => Set<TaskComment>();
+    public DbSet<TaskSeries> TaskSeries => Set<TaskSeries>();
+    public DbSet<TaskSettings> TaskSettings => Set<TaskSettings>();
+    public DbSet<TaskDeadlineNotice> TaskDeadlineNotices => Set<TaskDeadlineNotice>();
+    public DbSet<TaskAttachment> TaskAttachments => Set<TaskAttachment>();
+    public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
+    public DbSet<CalendarEventPerson> CalendarEventPeople => Set<CalendarEventPerson>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

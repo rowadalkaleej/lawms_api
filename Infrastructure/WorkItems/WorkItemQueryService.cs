@@ -21,6 +21,7 @@ internal sealed class WorkItemQueryService(
     IAvailabilityReader availability,
     IPeopleQueryService people,
     IAuditService audit,
+    ITaskQueryService tasks,
     TimeProvider time) : IWorkItemQueryService
 {
     private static readonly string[] ActiveStatuses =
@@ -205,7 +206,7 @@ internal sealed class WorkItemQueryService(
                 ? new WorkItemArchiveInfo(at, item.ArchivedById is { } a ? refs.GetValueOrDefault(a) : null, item.ArchiveReason,
                     item.DeleteAvailableFrom(settings.DeleteAfterArchiveDays)!.Value)
                 : null,
-            myRole, WorkItemPolicy.AllowedActions(state, Viewer), warnings);
+            myRole, WorkItemPolicy.AllowedActions(state, Viewer), warnings, await tasks.WorkItemCountsAsync(item.Id, ct));
 
         if (item.Confidentiality == Confidentiality.Restricted)
             await AuditRestrictedViewAsync(item, settings.RestrictedViewAuditMinutes, ct);
