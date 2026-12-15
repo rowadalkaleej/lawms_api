@@ -48,6 +48,7 @@ internal sealed class RefreshTokenConfiguration : IEntityTypeConfiguration<Refre
         b.Property(x => x.RevokeReason).HasColumnName("revoke_reason").HasConversion<string>().HasMaxLength(30);
         b.Property(x => x.ReplacedById).HasColumnName("replaced_by_id");
         b.Property(x => x.IssuedIp).HasColumnName("issued_ip").HasMaxLength(50);
+        b.Property(x => x.GraceUsedAtUtc).HasColumnName("grace_used_at_utc");
         b.Ignore(x => x.IsRevoked);
 
         b.HasOne<UserSession>().WithMany().HasForeignKey(x => x.SessionId)

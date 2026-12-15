@@ -1,3 +1,4 @@
+using Application.Abstractions.Notifications;
 using Application.Abstractions.Authentication;
 using Application.Abstractions.Email;
 using Application.DTOs.Admin;
@@ -19,6 +20,7 @@ internal sealed class AuditSettingsService(
     ICurrentUser currentUser,
     IAuditService audit,
     AuditSettingsCache cache,
+    INotificationPublisher notifications,
     IEmailSender email,
     ILogger<AuditSettingsService> logger) : IAuditSettingsService
 {
@@ -177,6 +179,13 @@ internal sealed class AuditSettingsService(
         db.AuditSupervisions.RemoveRange(current.Where(s => !wanted.Contains(s.EmployeeUserId)));
         foreach (var id in added)
             db.AuditSupervisions.Add(AuditSupervision.Create(supervisorId, id, currentUser.UserId));
+        if (added.Count > 0)
+            notifications.Publish(new NotificationRequest(NotificationTypes.SupervisionAssigned, RecipientSpec.User(supervisorId),
+                currentUser.UserId, new NotificationSubject("user", supervisorId.ToString()),
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["count"] = added.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                }));
         await db.SaveChangesAsync(ct);
 
         await audit.LogAsync(AuditAction.AuditSupervisionChanged, AuditOutcome.Success, "User", supervisorId.ToString(),

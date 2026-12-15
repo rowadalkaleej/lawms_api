@@ -16,6 +16,8 @@ public sealed class RefreshToken
     public SessionRevokeReason? RevokeReason { get; private set; }
     public Guid? ReplacedById { get; private set; }
     public string? IssuedIp { get; private set; }
+    /// <summary>When this rotated token used its one grace refresh (R10a).</summary>
+    public DateTime? GraceUsedAtUtc { get; private set; }
 
     public bool IsRevoked => RevokedAtUtc is not null;
 
@@ -50,6 +52,24 @@ public sealed class RefreshToken
     }
 
     public void LinkReplacement(Guid replacedById) => ReplacedById = replacedById;
+
+    /// <summary>
+    /// R10a, conditions C1, C2, C5: a token rotated less than <paramref name="window"/> ago, that has a successor
+    /// and has not used its grace yet. The caller checks the session, the successor (C4) and the browser (C6).
+    /// </summary>
+    public bool CanUseGrace(DateTime nowUtc, TimeSpan window) =>
+        window > TimeSpan.Zero
+        && RevokeReason == SessionRevokeReason.Rotated
+        && RevokedAtUtc is { } rotated && nowUtc - rotated <= window && nowUtc >= rotated
+        && ReplacedById is not null
+        && GraceUsedAtUtc is null;
+
+    /// <summary>The answer carrying the successor was lost: point at the new successor and spend the grace.</summary>
+    public void UseGrace(Guid newReplacementId, DateTime nowUtc)
+    {
+        GraceUsedAtUtc = nowUtc;
+        ReplacedById = newReplacementId;
+    }
 
     public void Revoke(SessionRevokeReason reason, DateTime nowUtc)
     {

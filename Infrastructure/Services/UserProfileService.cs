@@ -56,11 +56,12 @@ internal sealed class UserProfileService(
             .Where(a => a.UserId == userId && (a.AvailableFrom == null || a.AvailableFrom > today))
             .Select(a => new { a.AvailableFrom }).FirstOrDefaultAsync(ct);
         var supervises = await db.AuditSupervisions.CountAsync(s => s.SupervisorUserId == userId, ct);
+        var unread = await db.Notifications.CountAsync(n => n.RecipientUserId == userId && n.DeletedAtUtc == null && n.ReadAtUtc == null, ct);
 
         return new MeResponse(
             user.Id, user.Email!, user.FirstNameEn, user.LastNameEn, user.FirstNameAr, user.LastNameAr,
             title?.NameEn, title?.NameAr, user.PhoneNumber, user.PreferredLanguage, roles,
             [.. effective.Order(StringComparer.Ordinal)], user.MustChangePassword, user.LastLoginAtUtc,
-            Genders.ToApi(user.Gender), photoVersion, user.JobTitleId, away is null, away?.AvailableFrom, supervises);
+            Genders.ToApi(user.Gender), photoVersion, user.JobTitleId, away is null, away?.AvailableFrom, supervises, unread);
     }
 }

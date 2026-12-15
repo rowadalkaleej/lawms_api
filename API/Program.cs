@@ -44,6 +44,7 @@ app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
 app.MapEndpoints();
+app.MapHub<Infrastructure.Notifications.NotificationsHub>(Infrastructure.Notifications.NotificationsHub.Route);
 app.ValidateNoDuplicateRoutes();
 app.ValidateEndpointPermissions();
 

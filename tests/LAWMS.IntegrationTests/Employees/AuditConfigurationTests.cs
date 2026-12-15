@@ -118,7 +118,7 @@ public sealed class AuditConfigurationTests(LawmsApiFactory factory)
             await _client.SendAsBearerAsync(HttpMethod.Put, "/api/me/availability", actorToken, new SetAvailabilityRequest(true, null));
             await Task.Delay(500);
             factory.Emails.To(recipient.Email!).Should().ContainSingle();
-            (await _data.QueryAsync(db => db.AuditAlerts.CountAsync(a => a.RecipientUserId == recipient.Id && a.Status == AuditAlert.Sent))).Should().Be(1);
+            (await _data.QueryAsync(db => db.EmailDeliveries.CountAsync(a => a.RecipientUserId == recipient.Id && a.Type == NotificationTypes.AuditAlert && a.Status == EmailDelivery.Sent))).Should().Be(1);
 
             var tooMany = await _client.SendAsBearerAsync(HttpMethod.Put, "/api/audit/settings/events/AvailabilityChanged/recipients", token,
                 new SetEventRecipientsRequest([], [.. Enumerable.Range(0, 21).Select(_ => Guid.NewGuid())], false));

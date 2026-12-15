@@ -95,7 +95,8 @@ public sealed class AuditEventCatalogTests
     public void Critical_events_include_lockout_refresh_reuse_title_roles_and_settings()
     {
         AuditEventCatalog.All.Where(e => e.IsCritical).Select(e => e.Action).Should().BeEquivalentTo(
-            [AuditAction.LockedOut, AuditAction.RefreshTokenReused, AuditAction.JobTitleRolesChanged, AuditAction.AuditSettingsChanged]);
+            [AuditAction.LockedOut, AuditAction.RefreshTokenReused, AuditAction.JobTitleRolesChanged, AuditAction.AuditSettingsChanged,
+             AuditAction.NotificationSettingsChanged]);   // feature 04
     }
 
     [Fact]

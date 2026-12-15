@@ -13,7 +13,11 @@ public sealed class SchemaTests(LawmsApiFactory factory)
         "user_permission_overrides", "user_photos", "user_roles", "user_sessions", "user_tokens", "users",
         // feature 03
         "job_titles", "job_title_roles", "user_availability", "lookup_items", "audit_event_settings",
-        "audit_event_recipients", "audit_retention", "audit_supervisions", "audit_alerts",
+        "audit_event_recipients", "audit_retention", "audit_supervisions",
+        // feature 04
+        "notification_events", "notifications", "email_deliveries", "notification_type_settings",
+        "user_notification_preferences", "user_notification_settings", "pending_actions",
+        "action_reminder_policies", "working_time_settings", "non_working_days",
     ];
 
     [Fact]

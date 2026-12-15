@@ -26,6 +26,7 @@ internal sealed partial class SensitiveDataMaskingEnricher : ILogEventEnricher
         var masked = Bearer().Replace(text, "Bearer " + Mask);
         masked = Jwt().Replace(masked, Mask);
         masked = RefreshCookieValue().Replace(masked, "$1" + Mask);
+        masked = AccessTokenQuery().Replace(masked, "$1" + Mask);   // SignalR negotiate / connect URLs (feature 04)
         return ReferenceEquals(masked, text) || masked == text ? null : masked;
     }
 
@@ -37,4 +38,7 @@ internal sealed partial class SensitiveDataMaskingEnricher : ILogEventEnricher
 
     [GeneratedRegex(@"(__Secure-lawms_rt=)[^;\s]+")]
     private static partial Regex RefreshCookieValue();
+
+    [GeneratedRegex(@"([?&]access_token=)[^&\s]+", RegexOptions.IgnoreCase)]
+    private static partial Regex AccessTokenQuery();
 }

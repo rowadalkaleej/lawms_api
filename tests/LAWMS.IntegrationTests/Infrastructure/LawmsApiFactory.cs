@@ -79,7 +79,8 @@ public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLife
         // Tests build their own roles; DefaultRoleSeederTests cover the startup seed.
         ("Database:SeedDefaultRoles", "false"),
         ("Audit:MaintenanceEnabled", "false"),   // tests call the purge / cleanup directly
-        ("Audit:AlertRetryDelayMs", "10"),
+        ("Notifications:DispatcherPollMs", "200"),
+        ("Notifications:ReminderIntervalMinutes", "1440"),   // tests run the reminder job directly
         ("Storage:PhotosPath", PhotosPath),
     ];
 
@@ -106,9 +107,13 @@ public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLife
                      lawms.user_tokens, lawms.audit_logs, lawms.users, lawms.roles,
                      lawms.job_titles, lawms.job_title_roles, lawms.user_availability, lawms.lookup_items,
                      lawms.audit_event_settings, lawms.audit_event_recipients, lawms.audit_retention,
-                     lawms.audit_supervisions, lawms.audit_alerts CASCADE
+                     lawms.audit_supervisions, lawms.notification_events, lawms.notifications,
+                     lawms.email_deliveries, lawms.notification_type_settings, lawms.user_notification_preferences,
+                     lawms.user_notification_settings, lawms.pending_actions, lawms.action_reminder_policies,
+                     lawms.working_time_settings, lawms.non_working_days CASCADE
             """);
         Services.GetRequiredService<global::Infrastructure.Services.AuditSettingsCache>().Invalidate();
+        Services.GetRequiredService<global::Infrastructure.Notifications.NotificationSettingsCache>().Invalidate();
     }
 
     public override async ValueTask DisposeAsync()

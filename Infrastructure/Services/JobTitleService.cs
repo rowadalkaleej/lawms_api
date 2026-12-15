@@ -5,6 +5,7 @@ using Application.DTOs.Auths;
 using Application.DTOs.Employees;
 using Application.Interfaces;
 using Domain.Errors;
+using Infrastructure.Notifications;
 using Infrastructure.Persistence;
 
 namespace Infrastructure.Services;
@@ -19,6 +20,7 @@ internal sealed partial class JobTitleService(
     AdminSupport support,
     IUserSecurityService security,
     IAuditService audit,
+    AccessNotifications access,
     ICurrentUser currentUser) : IJobTitleService
 {
     private const string Entity = "JobTitle";
@@ -153,6 +155,8 @@ internal sealed partial class JobTitleService(
         var names = await db.Roles.AsNoTracking().ToDictionaryAsync(r => r.Id, r => r.Name!, ct);
         foreach (var p in plans)
             await security.InvalidateTokensAsync(p.User.Id, ct);
+        foreach (var p in plans)
+            await access.RolesChangedAsync(p.User.Id, p.Plan.Add, p.Plan.Remove, ct);
 
         await audit.LogAsync(AuditAction.JobTitleRolesChanged, AuditOutcome.Success, Entity, id.ToString(),
             $"Roles of job title {title.Code} changed; {plans.Count} people affected.",

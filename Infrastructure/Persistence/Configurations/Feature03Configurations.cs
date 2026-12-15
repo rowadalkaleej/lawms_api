@@ -177,25 +177,3 @@ internal sealed class AuditSupervisionConfiguration : IEntityTypeConfiguration<A
         b.HasIndex(x => x.CreatedById).HasDatabaseName("ix_audit_supervisions_created_by_id");
     }
 }
-
-internal sealed class AuditAlertConfiguration : IEntityTypeConfiguration<AuditAlert>
-{
-    public void Configure(EntityTypeBuilder<AuditAlert> b)
-    {
-        b.ToTable("audit_alerts", t =>
-            t.HasCheckConstraint("ck_audit_alerts_status", "status IN ('queued','sent','failed')"));
-        b.HasKey(x => x.Id).HasName("pk_audit_alerts");
-        b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
-        b.Property(x => x.AuditLogId).HasColumnName("audit_log_id");
-        b.Property(x => x.RecipientUserId).HasColumnName("recipient_user_id");
-        b.Property(x => x.Status).HasColumnName("status").HasMaxLength(20).IsRequired();
-        b.Property(x => x.Attempts).HasColumnName("attempts").HasDefaultValue((short)0);
-        b.Property(x => x.LastError).HasColumnName("last_error").HasMaxLength(500);
-        b.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc");
-        b.Property(x => x.SentAtUtc).HasColumnName("sent_at_utc");
-        b.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.RecipientUserId)
-            .HasConstraintName("fk_audit_alerts_recipient").OnDelete(DeleteBehavior.Cascade);
-        b.HasIndex(x => new { x.Status, x.CreatedAtUtc }).HasFilter("status <> 'sent'").HasDatabaseName("ix_audit_alerts_status");
-        b.HasIndex(x => x.RecipientUserId).HasDatabaseName("ix_audit_alerts_recipient_user_id");
-    }
-}

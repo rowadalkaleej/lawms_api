@@ -1,5 +1,6 @@
 using Application.Interfaces;
 using Infrastructure.Authentication;
+using Infrastructure.Notifications;
 using Infrastructure.Persistence;
 
 namespace Infrastructure.Services;
@@ -8,6 +9,7 @@ internal sealed class UserSecurityService(
     ApplicationDbContext db,
     UserManager<ApplicationUser> userManager,
     IPermissionStampCache stampCache,
+    HubConnectionRegistry hubConnections,
     TimeProvider time) : IUserSecurityService
 {
     public async Task InvalidateTokensAsync(Guid userId, CancellationToken ct = default)
@@ -17,6 +19,7 @@ internal sealed class UserSecurityService(
         if (user is not null)
             await userManager.UpdateSecurityStampAsync(user);
         stampCache.Evict(userId);
+        hubConnections.Abort(userId);   // live connections were opened with the old token (feature 04, N13)
     }
 
     public async Task InvalidateTokensForRoleMembersAsync(Guid roleId, CancellationToken ct = default)
@@ -36,7 +39,10 @@ internal sealed class UserSecurityService(
         foreach (var entry in db.ChangeTracker.Entries<ApplicationUser>().Where(e => memberIds.Contains(e.Entity.Id)))
             await entry.ReloadAsync(ct);
         foreach (var id in memberIds)
+        {
             stampCache.Evict(id);
+            hubConnections.Abort(id);
+        }
     }
 
     public async Task RevokeAllSessionsAsync(
@@ -55,6 +61,8 @@ internal sealed class UserSecurityService(
         await sessions.ExecuteUpdateAsync(s => s
             .SetProperty(x => x.RevokedAtUtc, now)
             .SetProperty(x => x.RevokeReason, reason), ct);
+        if (exceptSessionId is null)
+            hubConnections.Abort(userId);
     }
 
     public Task<bool> AnyAdministratorLeftAsync(CancellationToken ct = default)

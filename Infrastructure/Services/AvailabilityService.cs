@@ -1,3 +1,4 @@
+using Application.Abstractions.Notifications;
 using Application.Abstractions.Authentication;
 using Application.DTOs.Admin;
 using Application.DTOs.Employees;
@@ -16,6 +17,7 @@ internal sealed class AvailabilityService(
     ApplicationDbContext db,
     ICurrentUser currentUser,
     IAuditService audit,
+    INotificationPublisher notifications,
     TimeProvider time) : IAvailabilityService, IAvailabilityReader
 {
     private const int MaxDaysAhead = 365;
@@ -87,6 +89,18 @@ internal sealed class AvailabilityService(
             await db.SaveChangesAsync(ct);
         }
 
+        if (currentUser.UserId != userId)
+        {
+            var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["isAvailable"] = request.IsAvailable ? "true" : "false",
+            };
+            if (!request.IsAvailable && request.AvailableFrom is { } back)
+                parameters["availableFrom"] = back.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            notifications.Publish(new NotificationRequest(NotificationTypes.AvailabilityChangedByOther, RecipientSpec.User(userId),
+                currentUser.UserId, new NotificationSubject("user", userId.ToString()), parameters));
+        }
+
         await audit.LogAsync(AuditAction.AvailabilityChanged, AuditOutcome.Success, "User", userId.ToString(),
             request.IsAvailable ? $"{user.Email} marked available." : $"{user.Email} marked not available.",
             new { IsAvailable = wasAvailable, AvailableFrom = oldFrom },
@@ -96,8 +110,18 @@ internal sealed class AvailabilityService(
 
     public async Task<int> CleanupAsync(CancellationToken ct = default)
     {
+        // Rows are loaded (not bulk deleted) so each person gets "available again" in the same save (feature 04).
         var today = BusinessClock.Today(time);
-        return await db.UserAvailability.Where(a => a.AvailableFrom != null && a.AvailableFrom <= today).ExecuteDeleteAsync(ct);
+        var passed = await db.UserAvailability.Where(a => a.AvailableFrom != null && a.AvailableFrom <= today).ToListAsync(ct);
+        if (passed.Count == 0)
+            return 0;
+        db.UserAvailability.RemoveRange(passed);
+        foreach (var row in passed)
+            notifications.Publish(new NotificationRequest(NotificationTypes.AvailableAgain, RecipientSpec.User(row.UserId),
+                row.UserId, new NotificationSubject("user", row.UserId.ToString()), null,
+                $"available_again:{today:yyyy-MM-dd}"));
+        await db.SaveChangesAsync(ct);
+        return passed.Count;
     }
 
     // ── IAvailabilityReader ──
@@ -179,6 +203,18 @@ internal sealed class DailyMaintenanceService(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Photo clean-up failed; it will run again tomorrow");
+        }
+
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var removed = await scope.ServiceProvider.GetRequiredService<Notifications.NotificationRetention>().RunAsync(ct);
+            if (removed > 0)
+                logger.LogInformation("Notification retention removed {Count} rows", removed);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Notification retention failed; it will run again tomorrow");
         }
 
         try

@@ -83,6 +83,10 @@ public static class PermissionCatalog
             (Permissions.ReportTemplates.Manage, "Manage report templates", "إدارة قوالب التقارير")),
         G("configuration", "Configuration", "الإعدادات",
             (Permissions.Configuration.Manage, "Configuration", "الإعدادات")),
+        G("notifications", "Notifications", "الإشعارات",
+            (Permissions.Notifications.Configure, "Manage notification settings", "إدارة إعدادات الإشعارات"),
+            (Permissions.Notifications.ManageUserPreferences, "Manage users' notification preferences", "إدارة تفضيلات إشعارات المستخدمين"),
+            (Permissions.Notifications.ViewDeliveries, "View email delivery log", "عرض سجل إرسال البريد")),
     ];
 
     public static IReadOnlyDictionary<string, PermissionDefinition> ByKey { get; } =

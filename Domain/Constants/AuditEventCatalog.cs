@@ -26,6 +26,7 @@ public static class AuditEventCatalog
         S(AuditAction.LoginFailed, AuditModules.Identity, "Sign-in failed", "فشل تسجيل الدخول"),
         S(AuditAction.LockedOut, AuditModules.Identity, "Account locked", "قفل الحساب", critical: true),
         N(AuditAction.TokenRefreshed, AuditModules.Identity, "Session refreshed", "تجديد الجلسة"),
+        S(AuditAction.TokenRefreshedGrace, AuditModules.Identity, "Session refreshed after a lost answer", "تجديد الجلسة بعد فقد الرد"),
         S(AuditAction.RefreshTokenReused, AuditModules.Identity, "Refresh token reused", "إعادة استخدام رمز التجديد", critical: true),
         N(AuditAction.Logout, AuditModules.Identity, "Signed out", "تسجيل خروج"),
         S(AuditAction.LogoutEverywhere, AuditModules.Identity, "Signed out everywhere", "تسجيل الخروج من كل الأجهزة"),
@@ -73,6 +74,11 @@ public static class AuditEventCatalog
         S(AuditAction.AuditSupervisionChanged, AuditModules.Audit, "Audit supervisors changed", "تغيير مشرفي التدقيق"),
         S(AuditAction.AuditExported, AuditModules.Audit, "Audit log exported", "تصدير سجل التدقيق"),
         S(AuditAction.AuditPurged, AuditModules.Audit, "Old audit entries removed", "حذف سجلات التدقيق القديمة"),
+
+        N(AuditAction.NotificationPreferencesChanged, AuditModules.Notifications, "Notification preferences changed", "تغيير تفضيلات الإشعارات"),
+        S(AuditAction.UserNotificationPreferencesChanged, AuditModules.Notifications, "User's notification preferences changed", "تغيير تفضيلات إشعارات مستخدم"),
+        S(AuditAction.NotificationSettingsChanged, AuditModules.Notifications, "Notification settings changed", "تغيير إعدادات الإشعارات", critical: true),
+        N(AuditAction.EmailDeliveryResent, AuditModules.Notifications, "Email resent", "إعادة إرسال بريد"),
     ];
 
     private static readonly Dictionary<AuditAction, AuditEventDefinition> ByAction = All.ToDictionary(e => e.Action);

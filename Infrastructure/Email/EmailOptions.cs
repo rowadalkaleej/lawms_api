@@ -38,4 +38,9 @@ public sealed class FrontendOptions
 
     /// <summary>Absolute URL of the SPA reset page; the API appends <c>?email=…&amp;token=…</c>.</summary>
     [Required, Url] public string ResetPasswordUrl { get; init; } = string.Empty;
+
+    /// <summary>Absolute origin of the SPA for links in notification emails (feature 04). Empty = origin of ResetPasswordUrl.</summary>
+    public string? AppUrl { get; init; }
+
+    public string Origin => (string.IsNullOrWhiteSpace(AppUrl) ? new Uri(ResetPasswordUrl).GetLeftPart(UriPartial.Authority) : AppUrl).TrimEnd('/');
 }
