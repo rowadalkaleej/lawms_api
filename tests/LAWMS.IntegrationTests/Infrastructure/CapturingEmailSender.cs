@@ -13,6 +13,15 @@ public sealed class CapturingEmailSender : IEmailSender
         return Task.CompletedTask;
     }
 
+    /// <summary>Waits for background mail (audit alerts) to arrive.</summary>
+    public async Task<IReadOnlyList<EmailMessage>> WaitForAsync(string email, int count = 1, int timeoutMs = 5000)
+    {
+        var until = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (To(email).Count < count && DateTime.UtcNow < until)
+            await Task.Delay(50);
+        return To(email);
+    }
+
     public IReadOnlyList<EmailMessage> To(string email) =>
         [.. _sent.Where(m => string.Equals(m.To, email, StringComparison.OrdinalIgnoreCase))];
 }

@@ -30,7 +30,11 @@ public sealed record MeResponse(
     bool MustChangePassword,
     DateTime? LastLoginAt,
     string? Gender = null,
-    string? PhotoVersion = null);
+    string? PhotoVersion = null,
+    Guid? JobTitleId = null,
+    bool IsAvailable = true,
+    DateOnly? AvailableFrom = null,
+    int SupervisesCount = 0);
 
 /// <summary>Body of login / refresh / change-password. The refresh token is never in the body (R8).</summary>
 public sealed record AuthResponse(
@@ -52,5 +56,5 @@ public sealed record SessionItem(
 /// <summary>Answer to an upload: the new version to put in image URLs (feature 02, 05-api).</summary>
 public sealed record PhotoVersionResponse(string PhotoVersion);
 
-/// <summary>A picture ready to send: bytes, media type and its version (ETag).</summary>
-public sealed record UserPhotoContent(byte[] Content, string ContentType, string Version);
+/// <summary>A picture file ready to stream: content, media type and its ETag (version + size).</summary>
+public sealed record UserPhotoContent(Stream Content, string ContentType, string ETag);

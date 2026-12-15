@@ -47,6 +47,50 @@ public static class TestImages
         return jpeg.Take(2).Concat(app1).Concat(jpeg.Skip(2)).ToArray();
     }
 
+    /// <summary>Four coloured quarters: top-left red, top-right blue, bottom-left green, bottom-right yellow.</summary>
+    public static byte[] Quarters(int width, int height, SKEncodedImageFormat format = SKEncodedImageFormat.Png)
+    {
+        using var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul));
+        using (var canvas = new SKCanvas(bitmap))
+        {
+            void Fill(float x, float y, SKColor c) { using var p = new SKPaint { Color = c }; canvas.DrawRect(x, y, width / 2f, height / 2f, p); }
+            Fill(0, 0, new SKColor(255, 0, 0));
+            Fill(width / 2f, 0, new SKColor(0, 0, 255));
+            Fill(0, height / 2f, new SKColor(0, 255, 0));
+            Fill(width / 2f, height / 2f, new SKColor(255, 255, 0));
+        }
+        using var image = SKImage.FromBitmap(bitmap);
+        using var data = image.Encode(format, 95);
+        return data.ToArray();
+    }
+
+    /// <summary>An animated WebP (VP8X + ANIM + two ANMF frames) built around a still lossy WebP frame.</summary>
+    public static byte[] AnimatedWebp(int width, int height)
+    {
+        var still = Split(width, height, SKEncodedImageFormat.Webp);
+        // still = "RIFF" size "WEBP" then one chunk (VP8 or VP8L); take that chunk whole.
+        var frameChunk = still[12..];
+        var body = new List<byte>();
+        void Chunk(string fourCc, byte[] data)
+        {
+            body.AddRange(System.Text.Encoding.ASCII.GetBytes(fourCc));
+            var n = data.Length;
+            body.Add((byte)n); body.Add((byte)(n >> 8)); body.Add((byte)(n >> 16)); body.Add((byte)(n >> 24));
+            body.AddRange(data);
+            if (n % 2 == 1) body.Add(0);
+        }
+        byte[] Bytes(Action<List<byte>> build) { var l = new List<byte>(); build(l); return [.. l]; }
+        static void W24(List<byte> l, int v) { l.Add((byte)v); l.Add((byte)(v >> 8)); l.Add((byte)(v >> 16)); }
+
+        Chunk("VP8X", Bytes(l => { l.Add(0x02); l.Add(0); l.Add(0); l.Add(0); W24(l, width - 1); W24(l, height - 1); }));
+        Chunk("ANIM", [0, 0, 0, 0, 0, 0]);
+        for (var i = 0; i < 2; i++)
+            Chunk("ANMF", Bytes(l => { W24(l, 0); W24(l, 0); W24(l, width - 1); W24(l, height - 1); W24(l, 100); l.Add(0); l.AddRange(frameChunk); }));
+
+        var riffSize = 4 + body.Count;
+        return [.. "RIFF"u8, (byte)riffSize, (byte)(riffSize >> 8), (byte)(riffSize >> 16), (byte)(riffSize >> 24), .. "WEBP"u8, .. body];
+    }
+
     public static bool Contains(byte[] haystack, byte[] needle) =>
         haystack.AsSpan().IndexOf(needle) >= 0;
 }

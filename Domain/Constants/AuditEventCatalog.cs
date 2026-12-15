@@ -1,0 +1,92 @@
+namespace Domain.Constants;
+
+/// <summary>Describes one audit event: module, labels, whether it is locked on (security) and critical.</summary>
+public sealed record AuditEventDefinition(
+    AuditAction Action, string Module, string NameEn, string NameAr, bool IsSecurity, bool IsCritical);
+
+/// <summary>
+/// Every <see cref="AuditAction"/> with its module and flags (feature 03, 03-design §7.1). Security events are
+/// always written and their retention has a higher minimum; critical events alert administrators by default.
+/// </summary>
+public static class AuditEventCatalog
+{
+    public const int DefaultRetentionDays = 1825;
+    public const int MinimumRetentionDays = 365;
+    public const int MinimumSecurityRetentionDays = 730;
+
+    private static AuditEventDefinition S(AuditAction a, string module, string en, string ar, bool critical = false) =>
+        new(a, module, en, ar, IsSecurity: true, IsCritical: critical);
+
+    private static AuditEventDefinition N(AuditAction a, string module, string en, string ar) =>
+        new(a, module, en, ar, IsSecurity: false, IsCritical: false);
+
+    public static IReadOnlyList<AuditEventDefinition> All { get; } =
+    [
+        S(AuditAction.LoginSucceeded, AuditModules.Identity, "Signed in", "تسجيل دخول"),
+        S(AuditAction.LoginFailed, AuditModules.Identity, "Sign-in failed", "فشل تسجيل الدخول"),
+        S(AuditAction.LockedOut, AuditModules.Identity, "Account locked", "قفل الحساب", critical: true),
+        N(AuditAction.TokenRefreshed, AuditModules.Identity, "Session refreshed", "تجديد الجلسة"),
+        S(AuditAction.RefreshTokenReused, AuditModules.Identity, "Refresh token reused", "إعادة استخدام رمز التجديد", critical: true),
+        N(AuditAction.Logout, AuditModules.Identity, "Signed out", "تسجيل خروج"),
+        S(AuditAction.LogoutEverywhere, AuditModules.Identity, "Signed out everywhere", "تسجيل الخروج من كل الأجهزة"),
+        S(AuditAction.SessionRevoked, AuditModules.Identity, "Session ended", "إنهاء جلسة"),
+        S(AuditAction.SessionLimitRevoked, AuditModules.Identity, "Session ended by limit", "إنهاء جلسة لتجاوز الحد"),
+        S(AuditAction.CsrfRejected, AuditModules.Identity, "Cross-site request rejected", "رفض طلب من موقع آخر"),
+        S(AuditAction.PasswordChanged, AuditModules.Identity, "Password changed", "تغيير كلمة المرور"),
+        S(AuditAction.PasswordResetRequested, AuditModules.Identity, "Password reset requested", "طلب إعادة تعيين كلمة المرور"),
+        S(AuditAction.PasswordReset, AuditModules.Identity, "Password reset", "إعادة تعيين كلمة المرور"),
+        S(AuditAction.PasswordResetByAdmin, AuditModules.Identity, "Password reset by administrator", "إعادة تعيين كلمة المرور من المدير"),
+        S(AuditAction.UserCreated, AuditModules.Identity, "User created", "إنشاء مستخدم"),
+        N(AuditAction.UserUpdated, AuditModules.Identity, "User updated", "تعديل مستخدم"),
+        S(AuditAction.UserActivated, AuditModules.Identity, "User activated", "تفعيل مستخدم"),
+        S(AuditAction.UserDeactivated, AuditModules.Identity, "User deactivated", "إيقاف مستخدم"),
+        S(AuditAction.UserUnlocked, AuditModules.Identity, "User unlocked", "فك قفل مستخدم"),
+        S(AuditAction.RolesChanged, AuditModules.Identity, "User roles changed", "تغيير أدوار مستخدم"),
+        S(AuditAction.RoleCreated, AuditModules.Identity, "Role created", "إنشاء دور"),
+        S(AuditAction.RoleUpdated, AuditModules.Identity, "Role updated", "تعديل دور"),
+        S(AuditAction.RoleDeleted, AuditModules.Identity, "Role deleted", "حذف دور"),
+        S(AuditAction.PermissionGrantedToRole, AuditModules.Identity, "Permission granted to role", "منح صلاحية لدور"),
+        S(AuditAction.PermissionRemovedFromRole, AuditModules.Identity, "Permission removed from role", "سحب صلاحية من دور"),
+        S(AuditAction.OverrideGranted, AuditModules.Identity, "User permission granted", "منح استثناء لمستخدم"),
+        S(AuditAction.OverrideDenied, AuditModules.Identity, "User permission denied", "حجب صلاحية عن مستخدم"),
+        S(AuditAction.OverrideRevoked, AuditModules.Identity, "User permission exception removed", "إلغاء استثناء مستخدم"),
+        N(AuditAction.ProfilePhotoChanged, AuditModules.Identity, "Profile picture changed", "تغيير الصورة الشخصية"),
+        N(AuditAction.ProfilePhotoRemoved, AuditModules.Identity, "Profile picture removed", "إزالة الصورة الشخصية"),
+
+        N(AuditAction.JobTitleCreated, AuditModules.JobTitles, "Job title created", "إنشاء مسمى وظيفي"),
+        N(AuditAction.JobTitleUpdated, AuditModules.JobTitles, "Job title updated", "تعديل مسمى وظيفي"),
+        N(AuditAction.JobTitleActivated, AuditModules.JobTitles, "Job title activated", "تفعيل مسمى وظيفي"),
+        N(AuditAction.JobTitleDeactivated, AuditModules.JobTitles, "Job title deactivated", "إيقاف مسمى وظيفي"),
+        S(AuditAction.JobTitleRolesChanged, AuditModules.JobTitles, "Job title roles changed", "تغيير أدوار مسمى وظيفي", critical: true),
+        N(AuditAction.JobTitlesReordered, AuditModules.JobTitles, "Job titles reordered", "إعادة ترتيب المسميات الوظيفية"),
+        S(AuditAction.UserJobTitleChanged, AuditModules.Identity, "User job title changed", "تغيير المسمى الوظيفي لمستخدم"),
+
+        N(AuditAction.AvailabilityChanged, AuditModules.Availability, "Availability changed", "تغيير التوفر"),
+
+        N(AuditAction.LookupItemCreated, AuditModules.Configuration, "List value added", "إضافة قيمة إلى قائمة"),
+        N(AuditAction.LookupItemUpdated, AuditModules.Configuration, "List value updated", "تعديل قيمة في قائمة"),
+        N(AuditAction.LookupItemActivated, AuditModules.Configuration, "List value activated", "تفعيل قيمة في قائمة"),
+        N(AuditAction.LookupItemDeactivated, AuditModules.Configuration, "List value deactivated", "إيقاف قيمة في قائمة"),
+        N(AuditAction.LookupItemsReordered, AuditModules.Configuration, "List reordered", "إعادة ترتيب قائمة"),
+
+        S(AuditAction.AuditSettingsChanged, AuditModules.Audit, "Audit settings changed", "تغيير إعدادات التدقيق", critical: true),
+        S(AuditAction.AuditSupervisionChanged, AuditModules.Audit, "Audit supervisors changed", "تغيير مشرفي التدقيق"),
+        S(AuditAction.AuditExported, AuditModules.Audit, "Audit log exported", "تصدير سجل التدقيق"),
+        S(AuditAction.AuditPurged, AuditModules.Audit, "Old audit entries removed", "حذف سجلات التدقيق القديمة"),
+    ];
+
+    private static readonly Dictionary<AuditAction, AuditEventDefinition> ByAction = All.ToDictionary(e => e.Action);
+
+    public static AuditEventDefinition Get(AuditAction action) => ByAction[action];
+
+    public static bool TryParse(string? value, out AuditEventDefinition definition)
+    {
+        definition = null!;
+        return Enum.TryParse<AuditAction>(value, ignoreCase: false, out var action)
+            && Enum.IsDefined(action) && ByAction.TryGetValue(action, out definition!);
+    }
+
+    /// <summary>Modules that hold at least one security event keep them at least 730 days.</summary>
+    public static int MinimumRetentionFor(string module) =>
+        All.Any(e => e.Module == module && e.IsSecurity) ? MinimumSecurityRetentionDays : MinimumRetentionDays;
+}

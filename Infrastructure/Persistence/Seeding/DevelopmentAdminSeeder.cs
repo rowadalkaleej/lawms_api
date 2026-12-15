@@ -28,7 +28,7 @@ internal static class DevelopmentAdminSeeder
             return new(Outcome.AdminRoleMissing, []);
 
         var user = ApplicationUser.Create(email, "System", "Administrator", "مدير", "النظام",
-            "System Administrator", "مدير النظام", Languages.Arabic, phoneNumber: null, createdById: null);
+            Languages.Arabic, phoneNumber: null, createdById: null);
         user.PasswordChanged();   // the developer chose this password, so no forced change at first sign-in
 
         var created = await users.CreateAsync(user, password);   // hashed by Identity; password policy applies

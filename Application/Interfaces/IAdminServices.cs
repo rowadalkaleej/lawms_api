@@ -1,6 +1,7 @@
 using Application.Abstractions.Pagination;
 using Application.DTOs.Admin;
 using Application.DTOs.Auths;
+using Application.DTOs.Employees;
 
 namespace Application.Interfaces;
 
@@ -18,8 +19,13 @@ public interface IUserAdminService
     Task<Result> SetActiveAsync(Guid userId, bool isActive, CancellationToken ct = default);
     Task<Result> UnlockAsync(Guid userId, CancellationToken ct = default);
     Task<Result<AdminResetPasswordResponse>> ResetPasswordAsync(Guid userId, string? newPassword, CancellationToken ct = default);
-    Task<Result<IReadOnlyList<RoleSummary>>> GetUserRolesAsync(Guid userId, CancellationToken ct = default);
+    Task<Result<IReadOnlyList<UserRoleItem>>> GetUserRolesAsync(Guid userId, CancellationToken ct = default);
+
+    /// <summary>Body = the person's <b>direct</b> roles; roles from the job title stay (feature 03, 05-api §2).</summary>
     Task<Result> SetUserRolesAsync(Guid userId, IReadOnlyList<Guid> roleIds, CancellationToken ct = default);
+
+    /// <summary>Roles that would be added / removed if the person got this job title (nothing saved).</summary>
+    Task<Result<UserRoleChange>> PreviewJobTitleAsync(Guid userId, Guid? jobTitleId, CancellationToken ct = default);
 }
 
 public interface IRoleAdminService

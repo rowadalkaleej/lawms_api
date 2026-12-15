@@ -4,10 +4,14 @@ internal sealed class UserRoleConfiguration : IEntityTypeConfiguration<IdentityU
 {
     public void Configure(EntityTypeBuilder<IdentityUserRole<Guid>> b)
     {
-        b.ToTable("user_roles");
+        b.ToTable("user_roles", t =>
+            t.HasCheckConstraint("ck_user_roles_source", "source IN ('direct','job_title')"));
         b.HasKey(x => new { x.UserId, x.RoleId }).HasName("pk_user_roles");
         b.Property(x => x.UserId).HasColumnName("user_id");
         b.Property(x => x.RoleId).HasColumnName("role_id");
+        // Feature 03: where the row comes from (shadow property; Identity's own code never sets it → 'direct').
+        b.Property<string>(RoleSources.PropertyName).HasColumnName("source").HasMaxLength(20).IsRequired()
+            .HasDefaultValue(RoleSources.Direct);
 
         b.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId)
             .HasConstraintName("fk_user_roles_users").OnDelete(DeleteBehavior.Cascade);

@@ -78,7 +78,14 @@ public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLife
         ("RateLimits:RefreshPerIpPerMinute", "10000"),
         // Tests build their own roles; DefaultRoleSeederTests cover the startup seed.
         ("Database:SeedDefaultRoles", "false"),
+        ("Audit:MaintenanceEnabled", "false"),   // tests call the purge / cleanup directly
+        ("Audit:AlertRetryDelayMs", "10"),
+        ("Storage:PhotosPath", PhotosPath),
     ];
+
+    /// <summary>Picture files of this test run (feature 02 revision 1); a fresh temp folder per run.</summary>
+    public static readonly string PhotosPath =
+        Path.Combine(Path.GetTempPath(), "lawms-test-photos-" + Guid.NewGuid().ToString("N")[..12]);
 
     /// <summary>Test-only signing key (≥ 256 bit). Real keys come from secrets.</summary>
     public const string JwtKey = "test-jwt-signing-key-0123456789-abcdefghijklmnop";
@@ -96,8 +103,12 @@ public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLife
         await db.Database.ExecuteSqlRawAsync("""
             TRUNCATE lawms.refresh_tokens, lawms.user_sessions, lawms.user_permission_overrides,
                      lawms.user_roles, lawms.role_claims, lawms.user_claims, lawms.user_logins,
-                     lawms.user_tokens, lawms.audit_logs, lawms.users, lawms.roles CASCADE
+                     lawms.user_tokens, lawms.audit_logs, lawms.users, lawms.roles,
+                     lawms.job_titles, lawms.job_title_roles, lawms.user_availability, lawms.lookup_items,
+                     lawms.audit_event_settings, lawms.audit_event_recipients, lawms.audit_retention,
+                     lawms.audit_supervisions, lawms.audit_alerts CASCADE
             """);
+        Services.GetRequiredService<global::Infrastructure.Services.AuditSettingsCache>().Invalidate();
     }
 
     public override async ValueTask DisposeAsync()

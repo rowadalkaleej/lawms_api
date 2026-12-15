@@ -11,6 +11,9 @@ public sealed class SchemaTests(LawmsApiFactory factory)
     [
         "audit_logs", "refresh_tokens", "role_claims", "roles", "user_claims", "user_logins",
         "user_permission_overrides", "user_photos", "user_roles", "user_sessions", "user_tokens", "users",
+        // feature 03
+        "job_titles", "job_title_roles", "user_availability", "lookup_items", "audit_event_settings",
+        "audit_event_recipients", "audit_retention", "audit_supervisions", "audit_alerts",
     ];
 
     [Fact]
@@ -29,7 +32,7 @@ public sealed class SchemaTests(LawmsApiFactory factory)
         tables.Should().BeEquivalentTo(ExpectedTables);
 
         await factory.ResetDatabaseAsync();
-        foreach (var table in new[] { "users", "roles", "role_claims", "user_roles" })
+        foreach (var table in new[] { "users", "roles", "role_claims", "user_roles", "job_titles", "lookup_items" })
         {
             await using var count = new NpgsqlCommand($"SELECT count(*) FROM lawms.{table}", conn);
             ((long)(await count.ExecuteScalarAsync(TestContext.Current.CancellationToken))!).Should().Be(0, $"{table} must not be seeded");

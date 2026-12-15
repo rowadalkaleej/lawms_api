@@ -1,3 +1,5 @@
+using Application.Interfaces;
+using System.Text.Json;
 using System.Globalization;
 using API.Security;
 using Application.Abstractions.Authentication;
@@ -83,7 +85,7 @@ internal sealed class AuthEndpoints : IEndpoint
             .RequireRateLimiting(RateLimitPolicies.PhotoUpload)
             .WithMetadata(new RequestSizeLimitAttribute(PhotoUpload.MaxRequestBytes))
             .Accepts<IFormFile>("multipart/form-data")
-            .WithSummary("Upload or replace your profile picture (field 'file'; JPEG, PNG or WebP up to 2 MB).")
+            .WithSummary("Upload or replace your profile picture: field 'file' (JPEG, PNG or WebP, up to 10 MB, 320 to 8000 px) and optional field 'crop' (JSON {x, y, size, rotate}).")
             .Produces<PhotoVersionResponse>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(429);
 
         group.MapDelete("/me/photo", RemoveMyPhotoAsync)
@@ -196,6 +198,11 @@ internal sealed class AuthEndpoints : IEndpoint
     /// Reads the multipart body by hand (not <c>IFormFile</c> binding) so an oversize body becomes
     /// <c>Photo.TooLarge</c> instead of a binding failure (P2).
     /// </summary>
+    private static readonly JsonSerializerOptions CropJson = new(JsonSerializerDefaults.Web)
+    {
+        NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.Strict,
+    };
+
     private static async Task<IResult> SetMyPhotoAsync(
         HttpRequest request, [FromServices] ICommandHandler<SetMyPhotoCommand, PhotoVersionResponse> handler, CancellationToken ct)
     {
@@ -211,6 +218,7 @@ internal sealed class AuthEndpoints : IEndpoint
             {
                 MultipartBodyLengthLimit = PhotoUpload.MaxRequestBytes,
                 ValueCountLimit = 4,
+                ValueLengthLimit = 256,
             }, ct);
         }
         catch (Exception e) when (e is InvalidDataException or BadHttpRequestException)
@@ -222,8 +230,23 @@ internal sealed class AuthEndpoints : IEndpoint
         if (file is null || file.Length == 0)
             return Result.Failure(PhotoErrors.Empty).ToProblem();
 
+        PhotoCrop? crop = null;
+        if (form.TryGetValue("crop", out var cropText) && !string.IsNullOrWhiteSpace(cropText))
+        {
+            try
+            {
+                crop = JsonSerializer.Deserialize<PhotoCrop>(cropText.ToString(), CropJson);
+            }
+            catch (JsonException)
+            {
+                return Result.Failure(PhotoErrors.InvalidCrop).ToProblem();
+            }
+            if (crop is null)
+                return Result.Failure(PhotoErrors.InvalidCrop).ToProblem();
+        }
+
         await using var stream = file.OpenReadStream();
-        var result = await handler.HandleAsync(new SetMyPhotoCommand(stream, file.Length), ct);
+        var result = await handler.HandleAsync(new SetMyPhotoCommand(stream, file.Length, crop), ct);
         return result.IsSuccess ? Results.Ok(result.Value) : result.ToProblem();
     }
 
@@ -258,10 +281,10 @@ internal sealed class AuthEndpoints : IEndpoint
     }
 }
 
-/// <summary>Upload limits for <c>PUT /api/auth/me/photo</c> (feature 02, Q7 / P2).</summary>
+/// <summary>Upload limits for <c>PUT /api/auth/me/photo</c> (feature 02 revision 1, V2 / P2).</summary>
 internal static class PhotoUpload
 {
-    public const long MaxFileBytes = 2 * 1024 * 1024;
+    public const long MaxFileBytes = 10 * 1024 * 1024;
 
     /// <summary>The file plus room for multipart headers and boundaries.</summary>
     public const long MaxRequestBytes = MaxFileBytes + 64 * 1024;

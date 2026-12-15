@@ -46,6 +46,19 @@ public static class Permissions
     {
         public const string Read = "audit.read";
         public const string ViewOwn = "audit.view_own";
+        public const string Configure = "audit.configure";
+        public const string Export = "audit.export";
+    }
+
+    public static class JobTitles
+    {
+        public const string Read = "job_titles.read";
+        public const string Manage = "job_titles.manage";
+    }
+
+    public static class Availability
+    {
+        public const string Manage = "availability.manage";
     }
 
     public static class WorkItems

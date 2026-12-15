@@ -35,12 +35,13 @@ public sealed class TestDataBuilder(IServiceProvider services)
         bool mustChangePassword = false,
         bool isActive = true,
         string password = Password,
+        Guid? jobTitleId = null,
         params ApplicationRole[] roles)
     {
         await using var scope = services.CreateAsyncScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var user = ApplicationUser.Create(email ?? UniqueEmail(), "Test", "User", "مستخدم", "اختبار",
-            "Lawyer", "محامي", Languages.English, null, null);
+            Languages.English, null, null, jobTitleId: jobTitleId);
         if (!mustChangePassword)
             user.PasswordChanged();
         if (!isActive)
@@ -52,6 +53,22 @@ public sealed class TestDataBuilder(IServiceProvider services)
         foreach (var role in roles)
             await users.AddToRoleAsync(user, role.Name!);
         return user;
+    }
+
+    /// <summary>A job title with a unique code / names, linked to the given roles (feature 03).</summary>
+    public async Task<JobTitle> CreateJobTitleAsync(bool isActive = true, params ApplicationRole[] roles)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var suffix = Guid.NewGuid().ToString("N")[..12];
+        var title = JobTitle.Create($"t_{suffix}", $"Title {suffix}", $"مسمى {suffix}", null, null, 100, isSystem: false);
+        if (!isActive)
+            title.Deactivate();
+        db.JobTitles.Add(title);
+        foreach (var role in roles)
+            db.JobTitleRoles.Add(JobTitleRole.Create(title.Id, role.Id));
+        await db.SaveChangesAsync();
+        return title;
     }
 
     /// <summary>A user holding exactly the given permissions through one fresh role.</summary>
