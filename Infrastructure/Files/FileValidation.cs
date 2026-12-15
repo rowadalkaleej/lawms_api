@@ -375,6 +375,9 @@ internal sealed class FileValidationPipeline(
     IVirusScanner scanner,
     IOptions<AntivirusOptions> antivirus) : IFileValidationPipeline
 {
+    /// <summary>At most 4 scans at once per API instance (10 P17): clamd stays responsive under a burst of uploads.</summary>
+    private static readonly SemaphoreSlim ScanSlots = new(4, 4);
+
     public async Task<Result<ValidatedFile>> ValidateAsync(Stream content, string fileName, FileRules rules, CancellationToken ct = default)
     {
         var name = FileNameRules.Check(fileName);
@@ -405,7 +408,10 @@ internal sealed class FileValidationPipeline(
             string? engine = null;
             if (antivirus.Value.Mode != AntivirusOptions.ModeOff && scanner.Engine is not null)
             {
-                var scan = await scanner.ScanAsync(temp.Path, ct);
+                ScanResult scan;
+                await ScanSlots.WaitAsync(ct);
+                try { scan = await scanner.ScanAsync(temp.Path, ct); }
+                finally { ScanSlots.Release(); }
                 switch (scan.Outcome)
                 {
                     case ScanOutcome.Infected:

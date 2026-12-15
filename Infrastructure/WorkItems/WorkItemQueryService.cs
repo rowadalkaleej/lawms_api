@@ -97,6 +97,7 @@ internal sealed class WorkItemQueryService(
 
     public async Task<PagedResult<WorkItemListItem>> ListAsync(WorkItemListQuery query, CancellationToken ct = default)
     {
+        ReadTimeout();
         var today = await calendar.TodayAsync(ct);
         var page = Math.Max(1, query.Page);
         var size = Math.Clamp(query.PageSize, 1, 100);
@@ -128,25 +129,38 @@ internal sealed class WorkItemQueryService(
         return new PagedResult<WorkItemListItem>(items, page, size, total);
     }
 
+    /// <summary>All tab counts in one statement: <c>count(*) FILTER (WHERE …)</c> per tab (P4).</summary>
     public async Task<WorkItemCounts> CountsAsync(WorkItemListQuery query, CancellationToken ct = default)
     {
+        ReadTimeout();
         var today = await calendar.TodayAsync(ct);
+        var me = Me;
         var q = Filtered(query, today);
-        var byStatus = await q.GroupBy(w => new { w.Status, Archived = w.ArchivedAtUtc != null })
-            .Select(g => new { g.Key.Status, g.Key.Archived, Count = g.Count() }).ToListAsync(ct);
-        var mine = await Tab(q, "mine").CountAsync(ct);
-        int Sum(Func<string, bool> status, bool archived = false) =>
-            byStatus.Where(x => x.Archived == archived && status(x.Status)).Sum(x => x.Count);
-        return new WorkItemCounts(
-            Sum(s => ActiveStatuses.Contains(s)), mine,
-            Sum(s => s == WorkItemStatuses.InReview), Sum(s => s == WorkItemStatuses.OnHold),
-            Sum(s => FinishedStatuses.Contains(s)), Sum(_ => true), Sum(_ => true, archived: true));
+        // "Mine" as IN (set) so PostgreSQL builds the set once (hashed sub-plan), not one lookup per row.
+        var mine = db.WorkItemPeople.Where(p => p.UserId == me && (p.Role == WorkItemRoles.Owner || p.Role == WorkItemRoles.Member))
+            .Select(p => p.WorkItemId);
+        var c = await q.GroupBy(_ => 1).Select(g => new
+        {
+            Active = g.Count(w => w.ArchivedAtUtc == null && ActiveStatuses.Contains(w.Status)),
+            Mine = g.Count(w => w.ArchivedAtUtc == null && mine.Contains(w.Id)),
+            InReview = g.Count(w => w.ArchivedAtUtc == null && w.Status == WorkItemStatuses.InReview),
+            OnHold = g.Count(w => w.ArchivedAtUtc == null && w.Status == WorkItemStatuses.OnHold),
+            Closed = g.Count(w => w.ArchivedAtUtc == null && FinishedStatuses.Contains(w.Status)),
+            All = g.Count(w => w.ArchivedAtUtc == null),
+            Archived = g.Count(w => w.ArchivedAtUtc != null),
+        }).FirstOrDefaultAsync(ct);
+        return c is null ? new WorkItemCounts(0, 0, 0, 0, 0, 0, 0)
+            : new WorkItemCounts(c.Active, c.Mine, c.InReview, c.OnHold, c.Closed, c.All, c.Archived);
     }
+
+    /// <summary>Reads may not hold a connection longer than 5 s (P9); writes keep the default.</summary>
+    private void ReadTimeout() => db.Database.SetCommandTimeout(5);
 
     // ── one item ──
 
     public async Task<Result<WorkItemDetail>> GetAsync(string reference, CancellationToken ct = default)
     {
+        ReadTimeout();
         var key = (reference ?? string.Empty).Trim().ToUpperInvariant();
         var item = await access.Visible(db.WorkItems.AsNoTracking().Include(w => w.People), Viewer).FirstOrDefaultAsync(w => w.Reference == key, ct);
         if (item is null)

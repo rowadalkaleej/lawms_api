@@ -13,7 +13,7 @@ namespace LAWMS.IntegrationTests.Infrastructure;
 /// Hosts the API against a real PostgreSQL. Uses LAWMS_TEST_CONNECTION when set (e.g. a local
 /// server), otherwise starts a Testcontainers PostgreSQL. A fresh database is created per run.
 /// </summary>
-public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
+public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     public const string FrontendOrigin = "https://lawms.test";
 
@@ -64,7 +64,13 @@ public sealed class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLife
             services.AddSingleton<Application.Abstractions.Email.IEmailSender>(Emails);
             services.RemoveAll<Application.Abstractions.Files.IVirusScanner>();
             services.AddSingleton<Application.Abstractions.Files.IVirusScanner>(Scanner);
+            ConfigureTestServices(services);
         });
+    }
+
+    /// <summary>Extra test-only services (the performance tests add a query-plan recorder).</summary>
+    protected virtual void ConfigureTestServices(IServiceCollection services)
+    {
     }
 
     public static IEnumerable<(string Key, string Value)> TestSettings(string connectionString) =>

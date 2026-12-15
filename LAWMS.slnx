@@ -10,5 +10,6 @@
     <Project Path="tests/LAWMS.UnitTests/LAWMS.UnitTests.csproj" />
     <Project Path="tests/LAWMS.IntegrationTests/LAWMS.IntegrationTests.csproj" />
     <Project Path="tests/LAWMS.ArchitectureTests/LAWMS.ArchitectureTests.csproj" />
+    <Project Path="tests/LAWMS.PerformanceTests/LAWMS.PerformanceTests.csproj" />
   </Folder>
 </Solution>

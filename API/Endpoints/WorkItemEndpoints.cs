@@ -132,9 +132,16 @@ internal sealed class WorkItemEndpoints : IEndpoint
     {
         var r = await h.HandleAsync(new GetWorkItemQuery(reference), ct);
         if (r.IsFailure) return r.ToProblem();
-        // The answer depends on who asks (allowed actions): private, revalidated every time (10 P13).
+        // The answer depends on who asks (allowed actions): private, revalidated every time. The ETag is a hash of
+        // this caller's answer, not the row version, because names, photos, availability and permissions change it too (P12).
         http.Response.Headers.CacheControl = "private, no-cache";
-        return Results.Ok(r.Value);
+        var json = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(r.Value,
+            http.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions);
+        var etag = "W/\"" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(json).AsSpan(0, 16)) + "\"";
+        http.Response.Headers.ETag = etag;
+        if (http.Request.Headers.IfNoneMatch.Any(v => v is not null && v.Split(',').Any(t => t.Trim() == etag)))
+            return Results.StatusCode(StatusCodes.Status304NotModified);
+        return Results.Bytes(json, "application/json; charset=utf-8");
     }
 
     private static async Task<IResult> UpdateAsync(Guid id, [FromBody] UpdateWorkItemRequest request,

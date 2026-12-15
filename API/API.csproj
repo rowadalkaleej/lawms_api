@@ -16,5 +16,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="LAWMS.IntegrationTests" />
+    <InternalsVisibleTo Include="LAWMS.PerformanceTests" />
   </ItemGroup>
 </Project>

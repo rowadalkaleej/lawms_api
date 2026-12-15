@@ -91,11 +91,11 @@ internal sealed class WorkItemAccess(ApplicationDbContext db, ICurrentUser curre
     public IQueryable<WorkItem> Visible(IQueryable<WorkItem> items, WorkItemViewer viewer)
     {
         var me = viewer.UserId;
+        // IN (the viewer's items): built once per query from ix_work_item_people_user (P1), cheap to plan.
+        var mine = db.WorkItemPeople.Where(p => p.UserId == me).Select(p => p.WorkItemId);
         return viewer.CanViewConfidential
-            ? items.Where(w => w.Confidentiality != Confidentiality.Restricted
-                               || db.WorkItemPeople.Any(p => p.WorkItemId == w.Id && p.UserId == me))
-            : items.Where(w => w.Confidentiality == Confidentiality.Internal
-                               || db.WorkItemPeople.Any(p => p.WorkItemId == w.Id && p.UserId == me));
+            ? items.Where(w => w.Confidentiality != Confidentiality.Restricted || mine.Contains(w.Id))
+            : items.Where(w => w.Confidentiality == Confidentiality.Internal || mine.Contains(w.Id));
     }
 
     public IQueryable<Guid> VisibleIds(WorkItemViewer viewer) => Visible(db.WorkItems, viewer).Select(w => w.Id);

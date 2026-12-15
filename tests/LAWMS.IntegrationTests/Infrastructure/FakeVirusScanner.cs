@@ -15,9 +15,20 @@ public sealed class FakeVirusScanner : IVirusScanner
     {
         if (Down)
             return new ScanResult(ScanOutcome.Unavailable, Engine!);
-        var text = await File.ReadAllTextAsync(path, ct);
-        return text.Contains(Eicar, StringComparison.Ordinal)
-            ? new ScanResult(ScanOutcome.Infected, Engine!, "Eicar-Test-Signature")
-            : new ScanResult(ScanOutcome.Clean, Engine!);
+        // Streams like clamd INSTREAM: never loads the file (keeps the upload memory test honest).
+        var marker = System.Text.Encoding.ASCII.GetBytes(Eicar);
+        var buffer = new byte[64 * 1024 + marker.Length];
+        var carry = 0;
+        await using var file = File.OpenRead(path);
+        int read;
+        while ((read = await file.ReadAsync(buffer.AsMemory(carry, buffer.Length - carry), ct)) > 0)
+        {
+            var filled = carry + read;
+            if (buffer.AsSpan(0, filled).IndexOf(marker) >= 0)
+                return new ScanResult(ScanOutcome.Infected, Engine!, "Eicar-Test-Signature");
+            carry = Math.Min(marker.Length - 1, filled);
+            buffer.AsSpan(filled - carry, carry).CopyTo(buffer);
+        }
+        return new ScanResult(ScanOutcome.Clean, Engine!);
     }
 }
