@@ -173,6 +173,11 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                      lawms.deleted_records CASCADE;
             INSERT INTO lawms.work_item_settings (id) VALUES (1);
             INSERT INTO lawms.inbox_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+            TRUNCATE lawms.kpi_settings, lawms.kpi_targets;
+            INSERT INTO lawms.kpi_settings (id, capacity_points, weight_simple, weight_moderate, weight_complex, light_below_percent,
+                high_above_percent, due_soon_days, min_records, good_rate_percent, warn_rate_percent, default_period, evaluation_edit_days,
+                overdue_alert_count, digest_enabled, backfilled_at_utc)
+            VALUES (1, 20, 1, 2, 3, 60, 100, 7, 5, 85, 70, 'last_90', 7, 5, true, now());
             """);
     }
 

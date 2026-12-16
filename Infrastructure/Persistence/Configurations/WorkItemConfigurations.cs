@@ -347,6 +347,9 @@ internal sealed class DeletedRecordConfiguration : IEntityTypeConfiguration<Dele
         b.Property(x => x.DeleteReason).HasColumnName("delete_reason").HasMaxLength(WorkItemLimits.ReasonMax).IsRequired();
         b.Property(x => x.Summary).HasColumnName("summary").HasColumnType("jsonb").IsRequired();
         b.Property(x => x.FilesPurgedAtUtc).HasColumnName("files_purged_at_utc");
+        b.Property(x => x.KpiHistory).HasColumnName("kpi_history").HasMaxLength(10);
+        b.Property(x => x.KpiFactsRemoved).HasColumnName("kpi_facts_removed");
+        b.ToTable(t => t.HasCheckConstraint("ck_deleted_records_kpi_history", "kpi_history IS NULL OR kpi_history IN ('keep','remove')"));
         b.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.CreatedById)
             .HasConstraintName("fk_deleted_records_created_by").OnDelete(DeleteBehavior.SetNull);
         b.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.ArchivedById)

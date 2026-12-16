@@ -581,7 +581,17 @@ public sealed class DeletedRecord
     public string Summary { get; private set; } = "{}";
     public DateTime? FilesPurgedAtUtc { get; private set; }
 
+    /// <summary>Feature 08 Q8: whether the record's KPI history was kept or removed with it, and how many facts went.</summary>
+    public string? KpiHistory { get; private set; }
+    public int? KpiFactsRemoved { get; private set; }
+
     private DeletedRecord() { }
+
+    public void RecordKpiChoice(string choice, int removed)
+    {
+        KpiHistory = choice;
+        KpiFactsRemoved = choice == KpiHistoryChoices.Remove ? removed : null;
+    }
 
     public static DeletedRecord ForWorkItem(WorkItem item, string? categoryCode, string summaryJson, Guid deletedBy, string reason,
         DateTime nowUtc, bool hasFiles) => new()

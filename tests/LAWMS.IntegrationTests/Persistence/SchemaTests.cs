@@ -28,6 +28,9 @@ public sealed class SchemaTests(LawmsApiFactory factory)
         "calendar_events", "calendar_event_people",
         // feature 07
         "routings", "routing_sends", "routing_counters", "inbox_settings",
+        // feature 08
+        "kpi_facts", "task_evaluations", "kpi_settings", "kpi_person_capacity", "kpi_targets", "task_delay_excuses",
+        "task_time_entries",
     ];
 
     [Fact]

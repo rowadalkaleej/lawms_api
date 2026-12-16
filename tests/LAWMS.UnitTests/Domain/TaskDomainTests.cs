@@ -491,7 +491,7 @@ public sealed class TaskDomainTests
         leader.Should().Contain([Permissions.Tasks.ReadAll, Permissions.Tasks.Archive]).And.NotContain(Permissions.Tasks.Delete);
         DefaultRoles.All.Single(r => r.Name == DefaultRoles.Manager).Permissions.Should().Contain([Permissions.Tasks.Archive, Permissions.Tasks.Delete]);
 
-        NotificationCatalog.All.Where(t => t.Category == NotificationCategories.Tasks).Should().HaveCount(17);
+        NotificationCatalog.All.Where(t => t.Category == NotificationCategories.Tasks).Should().HaveCount(20);   // 17 + feature 08 (evaluated, excuse requested / decided)
         NotificationCatalog.All.Where(t => t.Category == NotificationCategories.Tasks).Should().OnlyContain(t => t.Mandatory == 0);
         NotificationCatalog.Get(NotificationTypes.TaskStatusChanged).Throttle.Should().Be(TimeSpan.FromMinutes(10));
 

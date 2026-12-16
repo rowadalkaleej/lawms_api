@@ -116,6 +116,20 @@ public enum AuditAction
     DelegationStarted,
     DelegationEnded,
     InboxSettingsChanged,
+    PerformanceViewed,
+    WorkloadRedistributed,
+    TaskEvaluated,
+    TaskEvaluationChanged,
+    TaskEvaluationDeleted,
+    TaskSelfAssessed,
+    KpiSettingsChanged,
+    KpiCapacityChanged,
+    KpiTargetChanged,
+    KpiExported,
+    TaskDelayExcuseRequested,
+    TaskDelayExcuseDecided,
+    TimeEntryCorrected,
+    PerformanceSummaryGenerated,
 }
 
 public static class AuditActions

@@ -59,6 +59,14 @@ public static class NotificationTypes
     public const string InboxCancelled = "inbox.cancelled";
     public const string InboxForwarded = "inbox.forwarded";
     public const string InboxOverdue = "inbox.overdue";
+
+    // Feature 08: workload and KPIs (03-design §12, X4, X5, X11)
+    public const string TaskEvaluated = "task.evaluated";
+    public const string TaskExcuseRequested = "task.excuse_requested";
+    public const string TaskExcuseDecided = "task.excuse_decided";
+    public const string KpiWeeklyDigest = "kpi.weekly_digest";
+    public const string KpiOverloaded = "kpi.overloaded";
+    public const string KpiOverdueThreshold = "kpi.overdue_threshold";
 }
 
 public static class NotificationCategories
@@ -71,6 +79,7 @@ public static class NotificationCategories
     public const string WorkItems = "work_items";
     public const string Tasks = "tasks";
     public const string Inbox = "inbox";
+    public const string Performance = "performance";
 
     public sealed record Definition(string Key, string NameEn, string NameAr, int Order);
 
@@ -84,6 +93,7 @@ public static class NotificationCategories
         new(WorkItems, "Work items", "موضوعات العمل", 15),
         new(Tasks, "Tasks", "المهام", 16),
         new(Inbox, "Inbox", "صندوق الوارد", 17),
+        new(Performance, "Workload & performance", "عبء العمل والأداء", 18),
     ];
 
     public static Definition Get(string key) => All.First(c => c.Key == key);
@@ -275,7 +285,29 @@ public static class NotificationCatalog
             "When someone forwards something you sent them to another person.", "عند إحالة من أرسلت إليه طلبك إلى شخص آخر.", InApp),
         I(NotificationTypes.InboxOverdue, "Request overdue", "طلب متأخر",
             "When something sent to you passes its deadline.", "عند تجاوز طلب وارد إليك موعده.", Both),
+
+        T(NotificationTypes.TaskEvaluated, "Your task was evaluated", "تقييم مهمتك",
+            "When someone rates the quality of a task you did.", "عند تقييم جودة مهمة أنجزتها.", NotificationChannel.InApp, null),
+        T(NotificationTypes.TaskExcuseRequested, "Delay excuse to decide", "طلب احتساب تأخير بانتظارك",
+            "When someone asks you to excuse the delay of a task.", "عند طلب احتساب تأخير مهمة معذورًا.", Both, null, high: true),
+        T(NotificationTypes.TaskExcuseDecided, "Delay excuse decided", "البت في طلب التأخير المعذور",
+            "When your request to excuse a delay is approved or rejected.", "عند قبول طلبك احتساب التأخير معذورًا أو رفضه.",
+            NotificationChannel.InApp, null),
+        P(NotificationTypes.KpiWeeklyDigest, "Weekly workload digest", "ملخص العبء الأسبوعي",
+            "Every week: overloaded people, overdue work, KPIs that dropped, waiting reviews.",
+            "أسبوعيًا: الموظفون ذوو العبء المرتفع، والأعمال المتأخرة، والمؤشرات المنخفضة، والمراجعات المنتظرة.",
+            NotificationChannel.Email, NotificationChannel.Email),
+        P(NotificationTypes.KpiOverloaded, "Someone is overloaded", "عبء مرتفع لموظف",
+            "When a person's load goes above their capacity.", "عند تجاوز عبء موظف طاقته الاستيعابية.",
+            NotificationChannel.InApp, NotificationChannel.InApp),
+        P(NotificationTypes.KpiOverdueThreshold, "Many overdue tasks", "مهام متأخرة كثيرة",
+            "When a person's overdue tasks reach the alert count.", "عند بلوغ المهام المتأخرة لموظف حد التنبيه.", Both, Both),
     ];
+
+    private static NotificationTypeDefinition P(string key, string en, string ar, string descEn, string descAr,
+        NotificationChannel channels, NotificationChannel defaultOn) =>
+        new(key, NotificationCategories.Performance, en, ar, descEn, descAr, channels, defaultOn, NotificationChannel.None,
+            NotificationAudience.Personal, NotifyActor: false, IsHighPriority: false, Throttle: null);
 
     private static NotificationTypeDefinition T(string key, string en, string ar, string descEn, string descAr,
         NotificationChannel defaultOn, TimeSpan? throttle, bool high = false) =>
