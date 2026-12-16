@@ -31,6 +31,8 @@ jobs:
           LAWMS_TASK_PLANS_PATH: ${{ github.workspace }}/perf/task-plans.txt
           # Shared runners are slower and noisier: allow 30% over the p95 budgets here only.
           LAWMS_PERF_TOLERANCE: "1.3"
+          # The task load test scans far more rows; on the shared runner it gets 2x (owner decision 2026-12-16; strict elsewhere).
+          LAWMS_TASK_PERF_TOLERANCE: "2.0"
       - name: Upload query plans
         if: always()
         uses: actions/upload-artifact@v4

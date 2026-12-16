@@ -92,7 +92,10 @@ public sealed class TaskLoadTests(PerformanceApiFactory factory) : IClassFixture
         await File.WriteAllTextAsync(path, report.ToString());
         TestContext.Current.SendDiagnosticMessage(report.ToString()[..Math.Min(report.Length, 2000)]);
 
-        var tolerance = double.TryParse(Environment.GetEnvironmentVariable("LAWMS_PERF_TOLERANCE"), System.Globalization.NumberStyles.Float,
+        // CI sets its own margin for this test (LAWMS_TASK_PERF_TOLERANCE, owner decision 2026-12-16): its scans of 120,000
+        // rows run about 2.7x slower on a shared GitHub runner than on a developer machine.
+        var tolerance = double.TryParse(Environment.GetEnvironmentVariable("LAWMS_TASK_PERF_TOLERANCE")
+                                        ?? Environment.GetEnvironmentVariable("LAWMS_PERF_TOLERANCE"), System.Globalization.NumberStyles.Float,
             System.Globalization.CultureInfo.InvariantCulture, out var t) && t >= 1 ? t : 1;
         results.Should().AllSatisfy(r => r.P95.Should().BeLessThanOrEqualTo(r.Budget * tolerance, $"{r.Name} p95 (see {path}, tolerance {tolerance})"));
     }
