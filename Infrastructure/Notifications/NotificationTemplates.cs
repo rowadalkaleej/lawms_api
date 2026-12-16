@@ -395,6 +395,32 @@ internal static class NotificationTemplates
                 return (ar ? $"تأخرت {Get(c, "ref")}" : $"{Get(c, "ref")} is overdue",
                     ar ? $"كان موعد {Get(c, "ref")} على {Rec(c)} {Get(c, "due")}." : $"{Get(c, "ref")} on {Rec(c)} was due on {Get(c, "due")}.",
                     c.SubjectLink, null);
+            case NotificationTypes.TaskEvaluated:
+                return (ar ? $"قيّم {Actor(c)} {Tk(c)}" : $"{Actor(c)} evaluated {Tk(c)}",
+                    ar ? $"افتح {Tk(c)} لترى التقييم، وأضف تقييمك الذاتي إن لم تفعل." : $"Open {Tk(c)} to see the evaluation, and add your self-assessment if you have not.",
+                    c.SubjectLink, null);
+            case NotificationTypes.TaskExcuseRequested:
+                return (ar ? $"طلب احتساب تأخير {Tk(c)} معذورًا" : $"Excuse the delay of {Tk(c)}?",
+                    ar ? $"يطلب {Actor(c)} احتساب تأخير {Tk(c)} معذورًا. افتح المهمة واقبل الطلب أو ارفضه."
+                       : $"{Actor(c)} asks you to excuse the delay of {Tk(c)}. Open the task to approve or reject.", c.SubjectLink, null);
+            case NotificationTypes.TaskExcuseDecided:
+                {
+                    var approved = Get(c, "decision") == DelayExcuseDecisions.Approved;
+                    return (approved ? (ar ? $"قُبل احتساب تأخير {Tk(c)} معذورًا" : $"Delay of {Tk(c)} excused")
+                                     : (ar ? $"رُفض احتساب تأخير {Tk(c)} معذورًا" : $"Delay excuse for {Tk(c)} rejected"),
+                        ar ? $"بتّ {Actor(c)} في طلبك." : $"{Actor(c)} decided your request.", c.SubjectLink, null);
+                }
+            case NotificationTypes.KpiOverloaded:
+                return (ar ? $"عبء {L(c, "name")} مرتفع" : $"{L(c, "name")} is overloaded",
+                    ar ? $"بلغ عبء {L(c, "name")} {Get(c, "percent")}% من طاقته ({Get(c, "points")} من {Get(c, "capacity")} نقطة). راجع توزيع العمل."
+                       : $"{L(c, "name")} is at {Get(c, "percent")}% of capacity ({Get(c, "points")} of {Get(c, "capacity")} points). Consider moving some work.",
+                    PersonLink(c), null);
+            case NotificationTypes.KpiOverdueThreshold:
+                return (ar ? $"لدى {L(c, "name")} {Get(c, "count")} مهام متأخرة" : $"{L(c, "name")} has {Get(c, "count")} overdue tasks",
+                    ar ? $"بلغت المهام المتأخرة لدى {L(c, "name")} حد التنبيه. راجع عبء العمل."
+                       : $"{L(c, "name")}'s overdue tasks reached the alert count. Check the workload.", PersonLink(c), null);
+            case NotificationTypes.KpiWeeklyDigest:
+                return (ar ? "ملخص العبء والأداء الأسبوعي" : "Your weekly workload and performance digest", Digest(c), "/workload", null);
             default:
                 return (ar ? c.Type.NameAr : c.Type.NameEn, null, c.SubjectLink, null);
         }
@@ -453,6 +479,36 @@ internal static class NotificationTemplates
         if (Get(c, "conf") == Confidentiality.Internal && title.Length > 0)
             return c.Arabic ? $"{kind} «{title}»" : $"{kind} \"{title}\"";
         return c.Arabic ? $"{kind} سري" : $"a confidential {kind}";
+    }
+
+    private static string PersonLink(TemplateContext c) =>
+        Guid.TryParse(Get(c, "person"), out var id) ? $"/workload/{id}" : "/workload";
+
+    /// <summary>X4: one sentence per part the recipient may see (load part, team part); numbers were computed with their rights.</summary>
+    private static string Digest(TemplateContext c)
+    {
+        var ar = c.Arabic;
+        var parts = new List<string>();
+        if (Get(c, "load") == "1")
+        {
+            var over = Get(c, "over", "0");
+            parts.Add(over == "0" ? (ar ? "لا أحد فوق طاقته." : "Nobody is above capacity.")
+                : (ar ? $"فوق الطاقة: {over} ({L(c, "over")})." : $"Above capacity: {over} ({L(c, "over")})."));
+            var overdue = Get(c, "overdue", "0");
+            parts.Add(overdue == "0" ? (ar ? "لا مهام متأخرة." : "No overdue tasks.")
+                : (ar ? $"مهام متأخرة: {overdue} ({L(c, "overdue")})." : $"Overdue tasks: {overdue} ({L(c, "overdue")})."));
+            parts.Add(ar ? $"إحالات متأخرة: {Get(c, "routings", "0")}." : $"Overdue routings: {Get(c, "routings", "0")}.");
+        }
+        if (Get(c, "team") == "1")
+        {
+            var dropped = Get(c, "dropped", "0");
+            parts.Add(dropped == "0" ? (ar ? "لم ينخفض أي مؤشر بشكل ملحوظ." : "No KPI dropped noticeably.")
+                : (ar ? $"مؤشرات انخفضت 10 نقاط أو أكثر عن الأسابيع الأربعة السابقة: {L(c, "dropped")}."
+                      : $"KPIs down 10 points or more vs the previous 4 weeks: {L(c, "dropped")}."));
+        }
+        if (c.P.ContainsKey("reviews"))
+            parts.Add(ar ? $"مراجعات تنتظر أكثر من يومي عمل: {Get(c, "reviews", "0")}." : $"Reviews waiting more than 2 working days: {Get(c, "reviews", "0")}.");
+        return string.Join(" ", parts);
     }
 
     private static List<ActionListItem> Items(TemplateContext c) =>

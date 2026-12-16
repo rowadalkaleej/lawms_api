@@ -150,7 +150,7 @@ public sealed class TaskLoadTests(PerformanceApiFactory factory) : IClassFixture
     /// Runs on the same connection as the item seed (uses its temp table <c>seed</c>). Three of four tasks are on an item;
     /// dates spread around today so "overdue", the board's recent done column and the calendar all have rows.
     /// </summary>
-    private const string TaskSeedSql = """
+    internal const string TaskSeedSql = """
         CREATE INDEX ON seed (n);
         ANALYZE seed;
 

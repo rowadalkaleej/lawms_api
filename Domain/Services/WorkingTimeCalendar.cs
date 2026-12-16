@@ -30,6 +30,10 @@ public sealed class WorkingTimeCalendar
 
     public TimeZoneInfo Zone => _zone;
 
+    /// <summary>Average length of a working day in minutes (feature 08: working minutes shown as working days).</summary>
+    public int AverageWorkingDayMinutes =>
+        (int)Math.Round(_week.Where(w => w.On && w.End > w.Start).Average(w => (w.End - w.Start).TotalMinutes));
+
     public DateOnly LocalDate(DateTime utc) => DateOnly.FromDateTime(ToLocal(utc));
 
     public bool IsWorkingDate(DateOnly date) => IsWorkingWeekday((int)date.DayOfWeek) && !_closed.Contains(date);

@@ -1,0 +1,270 @@
+using System.Net;
+using System.Net.Http.Json;
+using Application.Abstractions.Pagination;
+using Application.DTOs.Kpis;
+using Application.DTOs.Tasks;
+using Application.DTOs.WorkItems;
+using AwesomeAssertions;
+using Domain.Constants;
+using Domain.Entities;
+using Domain.Enums;
+using Infrastructure.Kpis;
+using LAWMS.Fixtures;
+using LAWMS.IntegrationTests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using P = Domain.Constants.Permissions;
+
+namespace LAWMS.IntegrationTests.Kpis;
+
+/// <summary>Feature 08 phase 4 gate: workload, performance, dashboard, settings, redistribute, rule V.</summary>
+[Collection(ApiCollection.Name)]
+public sealed class KpiQueryTests(LawmsApiFactory factory)
+{
+    private readonly HttpClient _client = factory.CreateApiClient();
+    private readonly TestDataBuilder _data = factory.Data;
+
+    private static readonly string[] Employee = [P.Inbox.Read, P.WorkItems.Read, P.WorkItems.Create, P.Tasks.Read, P.Tasks.Create];
+    private static readonly string[] Supervisor = [.. Employee, P.Reviews.Perform];
+    private static readonly string[] TeamLead =
+        [.. Employee, P.Workload.View, P.Performance.ViewTeam, P.Dashboard.View, P.Tasks.Assign, P.WorkItems.Manage];
+    private static readonly string[] Manager =
+        [P.Inbox.Read, P.WorkItems.Read, P.WorkItems.Create, P.WorkItems.Manage, P.WorkItems.Archive, P.WorkItems.Delete,
+         P.WorkItems.CloseWithoutApproval, P.Tasks.Read, P.Tasks.Create, P.Tasks.Assign, P.Tasks.ReadAll, P.Tasks.Archive, P.Tasks.Delete,
+         P.Records.ViewConfidential];
+
+    private sealed record Person(ApplicationUser User, string Token)
+    {
+        public Guid Id => User.Id;
+    }
+
+    private async Task<Person> PersonAsync(params string[] permissions)
+    {
+        var user = await _data.CreateUserWithPermissionsAsync(permissions);
+        return new Person(user, (await _client.LoginAsync(user.Email!)).AccessToken);
+    }
+
+    private async Task<Guid> LookupAsync(string list)
+    {
+        var suffix = Guid.NewGuid().ToString("N")[..10];
+        var item = LookupItem.Create(list, "k_" + suffix, "KPI " + suffix, "مؤشر " + suffix, null, 1);
+        await _data.ExecuteAsync(async db => { db.LookupItems.Add(item); await db.SaveChangesAsync(); });
+        return item.Id;
+    }
+
+    private async Task<T> OkAsync<T>(HttpMethod method, string url, Person who, object? body = null)
+    {
+        var response = await _client.SendAsBearerAsync(method, url, who.Token, body);
+        response.IsSuccessStatusCode.Should().BeTrue($"{method} {url}: {await response.Content.ReadAsStringAsync()}");
+        return (await response.Content.ReadFromJsonAsync<T>(AuthApi.Json))!;
+    }
+
+    private async Task NoContentAsync(HttpMethod method, string url, Person who, object? body = null)
+    {
+        var response = await _client.SendAsBearerAsync(method, url, who.Token, body);
+        response.IsSuccessStatusCode.Should().BeTrue($"{method} {url}: {await response.Content.ReadAsStringAsync()}");
+    }
+
+    private async Task<CreateWorkItemResponse> ItemAsync(Person owner, string level = Confidentiality.Internal, Guid[]? members = null) =>
+        await OkAsync<CreateWorkItemResponse>(HttpMethod.Post, "/api/work-items", owner,
+            new CreateWorkItemRequest("Lease renewal file", "Details", await LookupAsync(LookupLists.WorkItemCategories), owner.Id, members, null,
+                Priorities.Medium, level, null, null));
+
+    private async Task<CreateTaskResponse> TaskAsync(Person creator, Guid? itemId, Guid assignee, bool review = false, DateOnly? due = null) =>
+        await OkAsync<CreateTaskResponse>(HttpMethod.Post, "/api/tasks", creator,
+            new CreateTaskRequest("Draft the notice", "Details", await LookupAsync(LookupLists.TaskTypes), itemId, null, assignee, review, null, null,
+                Priorities.High, TaskComplexities.Moderate, null, due, 2m, null, null, false, false));
+
+    private Task<TaskDetail> DetailAsync(string reference, Person who) => OkAsync<TaskDetail>(HttpMethod.Get, $"/api/tasks/{reference}", who);
+
+    /// <summary>Start then complete (or submit for review) as the assignee.</summary>
+    private async Task<uint> FinishAsync(CreateTaskResponse task, Person worker, bool review = false)
+    {
+        var d = await DetailAsync(task.Reference, worker);
+        var started = await OkAsync<TaskVersionResponse>(HttpMethod.Post, $"/api/tasks/{task.Id}/start", worker, new { version = d.Version });
+        return review
+            ? (await OkAsync<TaskVersionResponse>(HttpMethod.Post, $"/api/tasks/{task.Id}/submit-review", worker,
+                new SubmitReviewRequest(null, "Ready", started.Version))).Version
+            : (await OkAsync<TaskVersionResponse>(HttpMethod.Post, $"/api/tasks/{task.Id}/complete", worker,
+                new { version = started.Version })).Version;
+    }
+
+    private Task<List<KpiFact>> FactsAsync(params Guid[] subjects) =>
+        _data.QueryAsync(db => db.KpiFacts.AsNoTracking().Where(f => subjects.Contains(f.SubjectId) || subjects.Contains(f.RecordId)).ToListAsync());
+
+    private async Task<(HttpStatusCode Status, string? Code)> FailAsync(HttpMethod method, string url, Person who, object? body = null)
+    {
+        var response = await _client.SendAsBearerAsync(method, url, who.Token, body);
+        response.IsSuccessStatusCode.Should().BeFalse($"{method} {url} should fail: {await response.Content.ReadAsStringAsync()}");
+        return (response.StatusCode, await response.ErrorCodeAsync());
+    }
+
+    private async Task<CreateTaskResponse> TaskOfAsync(Person creator, Guid? itemId, Guid assignee, string complexity, DateOnly? due = null) =>
+        await OkAsync<CreateTaskResponse>(HttpMethod.Post, "/api/tasks", creator,
+            new CreateTaskRequest("Prepare the memo", "Details", await LookupAsync(LookupLists.TaskTypes), itemId, null, assignee, false, null, null,
+                Priorities.Medium, complexity, null, due, 4m, null, null, false, false));
+
+    private Task SetDueAsync(Guid taskId, int daysFromToday) => _data.ExecuteAsync(db => db.Database.ExecuteSqlAsync(
+        $"UPDATE lawms.tasks SET start_date = current_date - 30, due_date = current_date + {daysFromToday}, original_due_date = current_date + {daysFromToday} WHERE id = {taskId}"));
+
+    [Fact]
+    public async Task Workload_counts_visible_work_and_the_load_level_counts_all_work()
+    {
+        var lead = await PersonAsync(TeamLead);
+        var worker = await PersonAsync(Employee);
+        var owner = await PersonAsync([.. Employee, P.Records.ViewConfidential]);
+        var secret = await ItemAsync(owner, Confidentiality.Confidential, members: [worker.Id]);
+        var a = await TaskOfAsync(lead, null, worker.Id, TaskComplexities.Moderate);
+        await TaskOfAsync(lead, null, worker.Id, TaskComplexities.Complex);
+        await TaskOfAsync(owner, secret.Id, worker.Id, TaskComplexities.Complex);
+        await SetDueAsync(a.Id, -2);
+
+        (await FailAsync(HttpMethod.Get, "/api/workload", worker)).Status.Should().Be(HttpStatusCode.Forbidden);
+        var team = await OkAsync<WorkloadTeam>(HttpMethod.Get, "/api/workload", lead);
+        var row = team.Rows.Single(r => r.Person.User.Id == worker.Id);
+        row.OpenTasks.Total.Should().Be(2, "the confidential item's task is hidden from the lead");
+        row.Overdue.Should().Be(1);
+        row.LoadPoints.Should().Be(2 + 3 + 3, "the load level counts all of the person's work (Q10)");
+        row.Capacity.Should().Be(20);
+        row.LoadPercent.Should().Be(40);
+        row.LoadLevel.Should().Be(LoadLevels.Light);
+
+        var me = await OkAsync<WorkloadRow>(HttpMethod.Get, "/api/workload/me", worker);
+        me.OpenTasks.Total.Should().Be(3, "own numbers count everything");
+
+        var person = await OkAsync<PersonWorkload>(HttpMethod.Get, $"/api/workload/{worker.Id}", lead);
+        person.OpenTasks.Should().HaveCount(2).And.Contain(t => t.Id == a.Id && t.Overdue);
+        person.CanRedistribute.Should().BeTrue();
+        (await FailAsync(HttpMethod.Get, $"/api/workload/{lead.Id}", worker)).Status.Should().Be(HttpStatusCode.Forbidden);
+        (await FailAsync(HttpMethod.Get, $"/api/workload/{Guid.NewGuid()}", lead)).Status.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Performance_counts_facts_by_rule_V_and_viewing_someone_else_is_audited()
+    {
+        var lead = await PersonAsync(TeamLead);
+        var worker = await PersonAsync(Employee);
+        var owner = await PersonAsync([.. Employee, P.Records.ViewConfidential]);
+        var secret = await ItemAsync(owner, Confidentiality.Confidential, members: [worker.Id]);
+        var onTime = await TaskOfAsync(lead, null, worker.Id, TaskComplexities.Simple, DateOnly.FromDateTime(DateTime.UtcNow).AddDays(20));
+        var late = await TaskOfAsync(lead, null, worker.Id, TaskComplexities.Simple);
+        var hidden = await TaskOfAsync(owner, secret.Id, worker.Id, TaskComplexities.Simple);
+        await SetDueAsync(late.Id, -1);
+        await FinishAsync(onTime, worker);
+        await FinishAsync(late, worker);
+        await FinishAsync(hidden, worker);
+
+        var mine = await OkAsync<PersonPerformance>(HttpMethod.Get, "/api/performance/me", worker);
+        mine.IsSelf.Should().BeTrue();
+        mine.Kpis.Completed.Should().Be(3);
+        mine.Kpis.Assigned.Should().Be(3);
+        mine.Kpis.OnTimeRate.Should().Be(new KpiRate(50, 2, true));
+        mine.Kpis.WithoutDeadline.Should().Be(1);
+        mine.Kpis.CompletionDays.Base.Should().Be(3);
+
+        var seen = await OkAsync<PersonPerformance>(HttpMethod.Get, $"/api/performance/{worker.Id}", lead);
+        seen.Kpis.Completed.Should().Be(2, "the confidential item's task is not counted for the lead (rule V)");
+        (await _data.QueryAsync(db => db.AuditLogs.AsNoTracking()
+            .AnyAsync(x => x.Action == AuditAction.PerformanceViewed && x.EntityId == worker.Id.ToString() && x.UserId == lead.Id))).Should().BeTrue();
+
+        var team = await OkAsync<PerformanceTeam>(HttpMethod.Get, "/api/performance/team?preset=last_30", lead);
+        team.Period.Preset.Should().Be(KpiPeriods.Last30);
+        team.Rows.Single(r => r.Person.User.Id == worker.Id).Kpis.Completed.Should().Be(2);
+        (await FailAsync(HttpMethod.Get, "/api/performance/team", worker)).Status.Should().Be(HttpStatusCode.Forbidden);
+        (await FailAsync(HttpMethod.Get, $"/api/performance/{lead.Id}", worker)).Code.Should().Be("Kpi.Forbidden");
+        (await FailAsync(HttpMethod.Get, "/api/performance/me?from=2026-01-01&to=2025-01-01", worker)).Code.Should().Be("Kpi.PeriodInvalid");
+
+        var trend = await OkAsync<PerformanceTrend>(HttpMethod.Get, $"/api/performance/{worker.Id}/trend?months=3", lead);
+        trend.Months.Should().HaveCount(3);
+        trend.Months[^1].Completed.Should().Be(2);
+        var records = await OkAsync<PagedResult<PerformanceRecord>>(HttpMethod.Get, $"/api/performance/{worker.Id}/records?kpi=on_time_rate", lead);
+        records.Items.Should().ContainSingle(x => x.Reference == late.Reference && x.OnTime == false);
+
+        var defs = await OkAsync<KpiDefinitions>(HttpMethod.Get, "/api/performance/definitions", worker);
+        defs.Kpis.Should().Contain(k => k.Code == KpiCatalog.OnTimeRate);
+        defs.CanViewTeam.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Dashboard_needs_the_permission_and_shows_tiles_trend_and_overdue()
+    {
+        var lead = await PersonAsync(TeamLead);
+        var worker = await PersonAsync(Employee);
+        var t = await TaskOfAsync(lead, null, worker.Id, TaskComplexities.Simple);
+        await SetDueAsync(t.Id, -4);
+
+        (await FailAsync(HttpMethod.Get, "/api/dashboard", worker)).Status.Should().Be(HttpStatusCode.Forbidden);
+        var d = await OkAsync<Dashboard>(HttpMethod.Get, $"/api/dashboard?userId={worker.Id}", lead);
+        d.Tiles.Single(x => x.Code == "overdue_tasks").Value.Should().Be(1);
+        d.Tiles.Single(x => x.Code == "open_tasks").Value.Should().Be(1);
+        d.Trend.Should().HaveCount(6);
+        d.Trend[^1].Assigned.Should().Be(1);
+        var row = d.Overdue.Should().ContainSingle().Subject;
+        row.Reference.Should().Be(t.Reference);
+        row.DaysLate.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task Settings_are_validated_saved_with_a_stamp_and_audited()
+    {
+        var admin = await PersonAsync(P.Configuration.Manage);
+        var other = await PersonAsync(Employee);
+        (await FailAsync(HttpMethod.Get, "/api/kpi-settings", other)).Status.Should().Be(HttpStatusCode.Forbidden);
+        var s = await OkAsync<KpiSettingsDto>(HttpMethod.Get, "/api/kpi-settings", admin);
+        KpiSettingsRequest With(int capacity, DateTime? stamp) => new(capacity, s.WeightSimple, s.WeightModerate, s.WeightComplex, s.LightBelowPercent,
+            s.HighAbovePercent, s.DueSoonDays, s.MinRecords, s.GoodRatePercent, s.WarnRatePercent, s.DefaultPeriod, s.EvaluationEditDays,
+            s.OverdueAlertCount, s.DigestEnabled, stamp);
+        try
+        {
+            (await FailAsync(HttpMethod.Put, "/api/kpi-settings", admin, With(0, s.UpdatedAtUtc))).Code.Should().Be("Kpi.SettingsInvalid");
+            var saved = await OkAsync<KpiSettingsDto>(HttpMethod.Put, "/api/kpi-settings", admin, With(24, s.UpdatedAtUtc));
+            saved.CapacityPoints.Should().Be(24);
+            (await FailAsync(HttpMethod.Put, "/api/kpi-settings", admin, With(25, s.UpdatedAtUtc ?? DateTime.UtcNow.AddDays(-1)))).Code
+                .Should().Be("Kpi.Concurrency");
+            (await _data.QueryAsync(db => db.AuditLogs.AsNoTracking().AnyAsync(x => x.Action == AuditAction.KpiSettingsChanged && x.UserId == admin.Id)))
+                .Should().BeTrue();
+            s = saved;
+        }
+        finally
+        {
+            await OkAsync<KpiSettingsDto>(HttpMethod.Put, "/api/kpi-settings", admin, With(20, s.UpdatedAtUtc));
+        }
+    }
+
+    [Fact]
+    public async Task Redistribute_is_all_or_nothing()
+    {
+        var lead = await PersonAsync(TeamLead);
+        var worker = await PersonAsync(Employee);
+        var other = await PersonAsync(Employee);
+        var a = await TaskOfAsync(lead, null, worker.Id, TaskComplexities.Simple);
+        var b = await TaskOfAsync(lead, null, worker.Id, TaskComplexities.Simple);
+        var va = (await DetailAsync(a.Reference, lead)).Version;
+        var vb = (await DetailAsync(b.Reference, lead)).Version;
+
+        var refused = await _client.SendAsBearerAsync(HttpMethod.Post, "/api/workload/redistribute", lead.Token,
+            new RedistributeRequest([new(a.Id, other.Id, va), new(b.Id, other.Id, vb + 99)]));
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await refused.Content.ReadAsStringAsync()).Should().Contain(b.Id.ToString());
+        (await DetailAsync(a.Reference, lead)).Assignee!.Id.Should().Be(worker.Id, "nothing changes when one row is refused");
+
+        var done = await OkAsync<RedistributeResult>(HttpMethod.Post, "/api/workload/redistribute", lead,
+            new RedistributeRequest([new(a.Id, other.Id, va), new(b.Id, other.Id, vb)]));
+        done.Reassigned.Should().Be(2);
+        (await DetailAsync(b.Reference, lead)).Assignee!.Id.Should().Be(other.Id);
+        (await FailAsync(HttpMethod.Post, "/api/workload/redistribute", worker, new RedistributeRequest([new(a.Id, worker.Id, 0)]))).Status
+            .Should().BeOneOf(HttpStatusCode.Conflict, HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task History_count_tells_the_delete_dialog_how_many_KPI_records_go()
+    {
+        var lead = await PersonAsync([.. TeamLead, P.Tasks.Delete]);
+        var t = await TaskOfAsync(lead, null, lead.Id, TaskComplexities.Simple);
+        await FinishAsync(t, lead);
+        var count = await OkAsync<KpiHistoryCount>(HttpMethod.Get, $"/api/kpi-history/count?taskId={t.Id}", lead);
+        count.Should().Be(new KpiHistoryCount(2, 1));
+        var worker = await PersonAsync(Employee);
+        (await FailAsync(HttpMethod.Get, $"/api/kpi-history/count?taskId={t.Id}", worker)).Status.Should().Be(HttpStatusCode.Forbidden);
+    }
+}

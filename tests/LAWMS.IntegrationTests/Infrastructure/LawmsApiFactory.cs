@@ -87,6 +87,8 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         ("RateLimits:WorkItemWritesPerUserPerMinute", "10000"),
         ("RateLimits:TaskWritesPerUserPerMinute", "10000"),
         ("RateLimits:RoutingWritesPerUserPerMinute", "10000"),
+        ("RateLimits:KpiWritesPerUserPerMinute", "10000"),
+        ("RateLimits:KpiExportsPerUserPerMinute", "10000"),
         ("RateLimits:WorkItemDeletesPerUserPerHour", "10000"),
         // Tests build their own roles; DefaultRoleSeederTests cover the startup seed.
         ("Database:SeedDefaultRoles", "false"),
@@ -103,6 +105,9 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         ("Attachments:MaintenanceEnabled", "false"),
         ("Tasks:JobEnabled", "false"),   // tests call ITaskJobRunner directly
         ("Routing:JobEnabled", "false"), // tests call IRoutingJobRunner directly
+        ("Kpi:BackfillEnabled", "false"), // tests call IKpiBackfill directly
+        ("Kpi:JobsEnabled", "false"),     // tests call IKpiJobRunner directly
+        ("Kpi:CacheEnabled", "false"),    // tests read their own writes at once (A8 cache: 60 s / 5 min)
     ];
 
     /// <summary>Attachment files of this test run (feature 05); a fresh temp folder per run.</summary>
@@ -173,6 +178,11 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                      lawms.deleted_records CASCADE;
             INSERT INTO lawms.work_item_settings (id) VALUES (1);
             INSERT INTO lawms.inbox_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+            TRUNCATE lawms.kpi_settings, lawms.kpi_targets;
+            INSERT INTO lawms.kpi_settings (id, capacity_points, weight_simple, weight_moderate, weight_complex, light_below_percent,
+                high_above_percent, due_soon_days, min_records, good_rate_percent, warn_rate_percent, default_period, evaluation_edit_days,
+                overdue_alert_count, digest_enabled, backfilled_at_utc)
+            VALUES (1, 20, 1, 2, 3, 60, 100, 7, 5, 85, 70, 'last_90', 7, 5, true, now());
             """);
     }
 

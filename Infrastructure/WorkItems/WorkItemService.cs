@@ -25,6 +25,7 @@ internal sealed class WorkItemService(
     IAvailabilityReader availability,
     IEnumerable<IWorkItemCloseGuard> closeGuards,
     IEnumerable<IWorkItemLifecycleHook> hooks,
+    IKpiRecorder kpis,
     INotificationPublisher publisher,
     IPendingActionTracker tracker,
     IAuditService audit,
@@ -157,10 +158,11 @@ internal sealed class WorkItemService(
         ChangeStatusAsync(id, request.Version, request.Reason, (i, r) => i.Cancel(r!, Now), PendingActionOutcome.Cancelled, ct, reasonRequired: true);
 
     public Task<Result<VersionResponse>> ReopenAsync(Guid id, ReasonRequest request, CancellationToken ct = default) =>
-        ChangeStatusAsync(id, request.Version, request.Reason, (i, r) => i.Reopen(r!, Now), null, ct, reasonRequired: true);
+        ChangeStatusAsync(id, request.Version, request.Reason, (i, r) => i.Reopen(r!, Now), null, ct, reasonRequired: true,
+            after: i => kpis.WorkItemReopenedAsync(i, ct));   // feature 08: the result fact leaves the KPIs
 
     private async Task<Result<VersionResponse>> ChangeStatusAsync(Guid id, uint version, string? reason, Func<WorkItem, string?, Result> move,
-        PendingActionOutcome? resolveStart, CancellationToken ct, bool reasonRequired = false)
+        PendingActionOutcome? resolveStart, CancellationToken ct, bool reasonRequired = false, Func<WorkItem, Task>? after = null)
     {
         if (reasonRequired && !ValidText(reason, WorkItemLimits.ReasonMin, WorkItemLimits.ReasonMax))
             return WorkItemErrors.ReasonRequired;
@@ -180,6 +182,7 @@ internal sealed class WorkItemService(
             await CloseUpdateRequestsAsync(item, WorkItemUpdateRequest.ClosedCancelled, PendingActionOutcome.Cancelled, ct);
             await FinishedAsync(item, reason!.Trim(), ct);
         }
+        if (after is not null) await after(item);
 
         return await SaveStatusAsync(item, from, reason, ct);
     }
@@ -611,6 +614,8 @@ internal sealed class WorkItemService(
     {
         if (!ValidText(request.Reason, WorkItemLimits.ReasonMin, WorkItemLimits.ReasonMax))
             return WorkItemErrors.ReasonRequired;
+        if (!KpiHistoryChoices.IsValid(request.KpiHistory)) return KpiErrors.HistoryChoiceInvalid;
+        var kpiHistory = request.KpiHistory ?? KpiHistoryChoices.Keep;   // Q8: older clients keep the history
         var (item, error) = await LoadVisibleAsync(id, null, ct);
         if (item is null) return error!;
         if (!item.IsArchived) return WorkItemErrors.NotArchived;
@@ -673,9 +678,12 @@ internal sealed class WorkItemService(
             await db.Notifications.Where(n => n.SubjectKind == WorkItemTexts.SubjectKind && n.SubjectId == subjectId).ExecuteDeleteAsync(ct);
             foreach (var hook in hooks)
                 await hook.OnDeletingAsync(id, ct);
+            // Q8: the facts of the item, its tasks and their routings go in this transaction, or stay with their level snapshot.
+            var kpiRemoved = kpiHistory == KpiHistoryChoices.Remove ? await kpis.RemoveForWorkItemAsync(id, ct) : 0;
             var removed = await db.WorkItems.Where(w => w.Id == id && w.ArchivedAtUtc != null).ExecuteDeleteAsync(ct);
             if (removed == 0)
-                return WorkItemErrors.NotFound;   // deleted or restored meanwhile
+                return WorkItemErrors.NotFound;   // deleted or restored meanwhile (the transaction rolls back)
+            tombstone.RecordKpiChoice(kpiHistory, kpiRemoved);
             db.DeletedRecords.Add(tombstone);
             // No subject: the item is gone, so the message links nowhere and the subject filter can't drop it.
             publisher.Publish(new NotificationRequest(NotificationTypes.WorkItemDeleted, RecipientSpec.Users(recipients.Distinct().ToList()), Me,
@@ -686,7 +694,7 @@ internal sealed class WorkItemService(
                 {
                     Reference = reference, Confidentiality = confidentiality, Reason = reason, TombstoneId = tombstone.Id,
                     People = recipients.Count, Comments = comments, Updates = updates, Attachments = attachments.Count,
-                    Bytes = attachments.Sum(a => a.SizeBytes),
+                    Bytes = attachments.Sum(a => a.SizeBytes), KpiHistory = kpiHistory, KpiFactsRemoved = kpiRemoved,
                 }, ct: ct);
             await tx.CommitAsync(ct);
         }

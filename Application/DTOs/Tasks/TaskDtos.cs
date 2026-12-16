@@ -79,7 +79,7 @@ public sealed record SeriesResponse(Guid SeriesId, DateOnly NextDueDate);
 
 public sealed record TaskReviewersDto(IReadOnlyList<PersonOption> Automatic, IReadOnlyList<PersonOption> Candidates);
 
-public sealed record DeleteTaskRequest(string? Reason, string? ConfirmReference, string? Password);
+public sealed record DeleteTaskRequest(string? Reason, string? ConfirmReference, string? Password, string? KpiHistory = null);
 
 public sealed record TaskMeta(
     IReadOnlyList<LabeledOption> Statuses, IReadOnlyList<LabeledOption> Priorities, IReadOnlyList<LabeledOption> Complexities,

@@ -164,6 +164,10 @@ public sealed class WorkTask
         return Result.Success();
     }
 
+    /// <summary>Feature 08 X12: actual hours follow the logged time entries (rounded to 0.1 h; none ⇒ null).</summary>
+    public void SyncLoggedHours(int minutes) =>
+        ActualHours = minutes <= 0 ? null : Math.Min(Math.Round(minutes / 60m, 1, MidpointRounding.AwayFromZero), 9999.9m);
+
     public Result SetEffort(decimal? estimated, decimal? actual, DateTime nowUtc)
     {
         if (IsArchived) return TaskErrors.Archived;

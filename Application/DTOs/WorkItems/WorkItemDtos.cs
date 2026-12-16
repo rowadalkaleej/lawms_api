@@ -159,7 +159,7 @@ public sealed class UploadSession
 // ── archive and delete (11) ──
 
 /// <summary>DELETE /work-items/{id}: reason, the typed reference and the user's password (step-up, D8).</summary>
-public sealed record DeleteWorkItemRequest(string? Reason, string? ConfirmReference, string? Password);
+public sealed record DeleteWorkItemRequest(string? Reason, string? ConfirmReference, string? Password, string? KpiHistory = null);
 
 public sealed record DeletedFile(string Sha256, long Size);
 

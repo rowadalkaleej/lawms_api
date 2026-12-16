@@ -65,6 +65,13 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<RoutingSettings> RoutingSettings => Set<RoutingSettings>();
     public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
     public DbSet<CalendarEventPerson> CalendarEventPeople => Set<CalendarEventPerson>();
+    public DbSet<KpiFact> KpiFacts => Set<KpiFact>();
+    public DbSet<TaskEvaluation> TaskEvaluations => Set<TaskEvaluation>();
+    public DbSet<KpiSettings> KpiSettings => Set<KpiSettings>();
+    public DbSet<KpiPersonCapacity> KpiPersonCapacities => Set<KpiPersonCapacity>();
+    public DbSet<KpiTarget> KpiTargets => Set<KpiTarget>();
+    public DbSet<TaskDelayExcuse> TaskDelayExcuses => Set<TaskDelayExcuse>();
+    public DbSet<TaskTimeEntry> TaskTimeEntries => Set<TaskTimeEntry>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

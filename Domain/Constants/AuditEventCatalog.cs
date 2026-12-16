@@ -132,6 +132,20 @@ public static class AuditEventCatalog
         N(AuditAction.DelegationStarted, AuditModules.Inbox, "Delegation started", "بدء تفويض"),
         N(AuditAction.DelegationEnded, AuditModules.Inbox, "Delegation ended", "انتهاء تفويض"),
         N(AuditAction.InboxSettingsChanged, AuditModules.Inbox, "Inbox settings changed", "تغيير إعدادات صندوق الوارد"),
+        N(AuditAction.PerformanceViewed, AuditModules.Performance, "Another person's performance viewed", "الاطلاع على أداء موظف آخر"),
+        N(AuditAction.WorkloadRedistributed, AuditModules.Performance, "Work redistributed", "إعادة توزيع العمل"),
+        N(AuditAction.TaskEvaluated, AuditModules.Performance, "Task quality evaluated", "تقييم جودة مهمة"),
+        N(AuditAction.TaskEvaluationChanged, AuditModules.Performance, "Task evaluation changed", "تعديل تقييم مهمة"),
+        N(AuditAction.TaskEvaluationDeleted, AuditModules.Performance, "Task evaluation deleted", "حذف تقييم مهمة"),
+        N(AuditAction.TaskSelfAssessed, AuditModules.Performance, "Task self-assessed", "تقييم ذاتي لمهمة"),
+        N(AuditAction.KpiSettingsChanged, AuditModules.Performance, "KPI settings changed", "تغيير إعدادات المؤشرات"),
+        N(AuditAction.KpiCapacityChanged, AuditModules.Performance, "Personal capacity changed", "تغيير الطاقة الاستيعابية لموظف"),
+        N(AuditAction.KpiTargetChanged, AuditModules.Performance, "KPI target changed", "تغيير مستهدف مؤشر"),
+        N(AuditAction.KpiExported, AuditModules.Performance, "KPIs exported", "تصدير المؤشرات"),
+        N(AuditAction.TaskDelayExcuseRequested, AuditModules.Performance, "Delay excuse requested", "طلب احتساب تأخير معذور"),
+        N(AuditAction.TaskDelayExcuseDecided, AuditModules.Performance, "Delay excuse decided", "البت في طلب تأخير معذور"),
+        N(AuditAction.TimeEntryCorrected, AuditModules.Performance, "Time entry corrected", "تصحيح وقت مسجل"),
+        N(AuditAction.PerformanceSummaryGenerated, AuditModules.Performance, "Performance summary generated", "إصدار ملخص أداء"),
     ];
 
     private static readonly Dictionary<AuditAction, AuditEventDefinition> ByAction = All.ToDictionary(e => e.Action);

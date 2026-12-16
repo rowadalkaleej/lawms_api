@@ -31,6 +31,7 @@ internal sealed class TaskService(
     TaskItemMembership membership,
     TaskLifecycle lifecycle,
     IEnumerable<ITaskLifecycleHook> taskHooks,
+    IKpiRecorder kpis,
     IAvailabilityReader availability,
     IPendingActionTracker tracker,
     IAuditService audit,
@@ -221,8 +222,11 @@ internal sealed class TaskService(
         var (l, error) = await LoadForWorkAsync(id, r.Version, ct);
         if (l is null) return error!;
         var openSubtasks = await HasOpenSubtasksAsync(id, ct);
+        var today = await calendar.TodayAsync(ct);
         return await StatusAsync(l, null, t => t.Complete(r.ActualHours, openSubtasks, Now), async t =>
         {
+            // Feature 08 X12: the hours given on complete become a time entry; actual hours stay the logged sum.
+            await Kpis.TaskTime.ApplyActualHoursAsync(db, t, r.ActualHours, Me, today, Now, ct);
             await tracker.ResolveAllAsync(TaskPendingKinds.Start, t.Id.ToString(), PendingActionOutcome.Acted, ct);
             await tracker.ResolveAllAsync(TaskPendingKinds.Overdue, t.Id.ToString(), PendingActionOutcome.Acted, ct);
         }, ct);
@@ -300,6 +304,7 @@ internal sealed class TaskService(
         await tracker.ResolveAllAsync(TaskPendingKinds.Review, subject, PendingActionOutcome.Cancelled, ct);
         if (task.Status == TaskStatuses.Done)
             await FinishedHooksAsync(task, ct);
+        await kpis.ReviewDecidedAsync(task, Me, r.Decision, ct);   // feature 08: review turnaround
         var to = new List<Guid> { task.CreatedById };
         if (task.AssigneeId is { } assignee) to.Add(assignee);
         to.AddRange(others);
@@ -344,7 +349,7 @@ internal sealed class TaskService(
         var (l, error) = await LoadAsManagerAsync(id, r.Version, ct, allowFinished: true);
         if (l is null) return error!;
         if (l.Item is { } item && (item.IsArchived || WorkItemStatuses.IsFinished(item.Status))) return TaskErrors.WorkItemNotOpen;
-        return await StatusAsync(l, r.Reason, t => t.Reopen(r.Reason!, Now), _ => Task.CompletedTask, ct);
+        return await StatusAsync(l, r.Reason, t => t.Reopen(r.Reason!, Now), t => kpis.TaskReopenedAsync(t, ct), ct);
     }
 
     public async Task<Result<TaskVersionResponse>> CancelAsync(Guid id, ReasonRequest r, CancellationToken ct = default)
@@ -568,6 +573,7 @@ internal sealed class TaskService(
         var before = new { task.EstimatedHours, task.ActualHours };
         var set = task.SetEffort(r.EstimatedHours, r.ActualHours, Now);
         if (set.IsFailure) return set.Error;
+        await Kpis.TaskTime.ApplyActualHoursAsync(db, task, r.ActualHours, Me, await calendar.TodayAsync(ct), Now, ct);   // feature 08 X12
         Activity(task, TaskActivityKinds.EffortChanged, new { before.EstimatedHours, before.ActualHours, estimated = task.EstimatedHours, actual = task.ActualHours });
         try
         {
@@ -795,6 +801,8 @@ internal sealed class TaskService(
     public async Task<Result> DeleteAsync(Guid id, DeleteTaskRequest r, CancellationToken ct = default)
     {
         if (!ValidText(r.Reason, TaskLimits.ReasonMin, TaskLimits.ReasonMax)) return TaskErrors.ReasonRequired;
+        if (!KpiHistoryChoices.IsValid(r.KpiHistory)) return KpiErrors.HistoryChoiceInvalid;
+        var kpiHistory = r.KpiHistory ?? KpiHistoryChoices.Keep;   // Q8: older clients keep the history
         if (!Viewer.Has(Permissions.Tasks.Delete)) return TaskErrors.NotAllowed;
         var (l, error) = await LoadAsync(id, null, ct);
         if (l is null) return error!;
@@ -842,14 +850,18 @@ internal sealed class TaskService(
                 await hook.OnDeletingAsync(taskIds, ct);
             await db.PendingActions.Where(p => subjectIds.Contains(p.SubjectId) && p.Kind.StartsWith("task.")).ExecuteDeleteAsync(ct);
             await db.Notifications.Where(n => n.SubjectKind == TaskTexts.SubjectKind && subjectIds.Contains(n.SubjectId!)).ExecuteDeleteAsync(ct);
+            // Q8: the facts of the task, its subtasks and their routings go in this transaction, or stay.
+            var kpiRemoved = kpiHistory == KpiHistoryChoices.Remove ? await kpis.RemoveForTasksAsync(taskIds, ct) : 0;
             var removed = await db.Tasks.Where(t => t.Id == id && t.ArchivedAtUtc != null).ExecuteDeleteAsync(ct);
             if (removed == 0) return TaskErrors.NotFound;
+            tombstone.RecordKpiChoice(kpiHistory, kpiRemoved);
             db.DeletedRecords.Add(tombstone);
             await audit.LogAsync(AuditAction.TaskDeleted, AuditOutcome.Success, TaskTexts.EntityName, id.ToString(),
                 $"Permanently deleted task {reference}.", newValues: new
                 {
                     Reference = reference, Reason = reason, TombstoneId = tombstone.Id, Comments = comments, Updates = updates,
-                    Attachments = attachments.Count, Bytes = attachments.Sum(a => a.SizeBytes),
+                    Attachments = attachments.Count, Bytes = attachments.Sum(a => a.SizeBytes), KpiHistory = kpiHistory,
+                    KpiFactsRemoved = kpiRemoved,
                 }, ct: ct);
             await tx.CommitAsync(ct);
         }

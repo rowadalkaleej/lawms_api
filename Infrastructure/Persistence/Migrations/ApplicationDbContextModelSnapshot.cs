@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216051932_AddRoutingArchivedCause";
+    public override string LastMigrationId => "20261216101903_TuneKpiFactIndexes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -947,6 +947,15 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("files_purged_at_utc");
 
+                b.Property<int?>("KpiFactsRemoved")
+                    .HasColumnType("integer")
+                    .HasColumnName("kpi_facts_removed");
+
+                b.Property<string>("KpiHistory")
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("kpi_history");
+
                 b.Property<Guid>("RecordId")
                     .HasColumnType("uuid")
                     .HasColumnName("record_id");
@@ -994,7 +1003,10 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .IsUnique()
                     .HasDatabaseName("ux_deleted_records_kind_id");
 
-                b.ToTable("deleted_records", "lawms");
+                b.ToTable("deleted_records", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_deleted_records_kpi_history", "kpi_history IS NULL OR kpi_history IN ('keep','remove')");
+                    });
             });
 
         modelBuilder.Entity("Domain.Entities.EmailDelivery", b =>
@@ -1208,6 +1220,368 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ix_job_title_roles_role_id");
 
                 b.ToTable("job_title_roles", "lawms");
+            });
+
+        modelBuilder.Entity("Domain.Entities.KpiFact", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<int?>("AcknowledgeMinutes")
+                    .HasColumnType("integer")
+                    .HasColumnName("acknowledge_minutes");
+
+                b.Property<decimal?>("ActualHours")
+                    .HasPrecision(7, 2)
+                    .HasColumnType("numeric(7,2)")
+                    .HasColumnName("actual_hours");
+
+                b.Property<Guid?>("CategoryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("category_id");
+
+                b.Property<string>("Complexity")
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("complexity");
+
+                b.Property<DateOnly?>("DueDate")
+                    .HasColumnType("date")
+                    .HasColumnName("due_date");
+
+                b.Property<decimal?>("EstimatedHours")
+                    .HasPrecision(7, 2)
+                    .HasColumnType("numeric(7,2)")
+                    .HasColumnName("estimated_hours");
+
+                b.Property<bool?>("Excused")
+                    .HasColumnType("boolean")
+                    .HasColumnName("excused");
+
+                b.Property<bool?>("Extended")
+                    .HasColumnType("boolean")
+                    .HasColumnName("extended");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasColumnName("kind");
+
+                b.Property<string>("Level")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("level");
+
+                b.Property<DateTime>("OccurredAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("occurred_at_utc");
+
+                b.Property<DateOnly>("OccurredOn")
+                    .HasColumnType("date")
+                    .HasColumnName("occurred_on");
+
+                b.Property<bool?>("OnTime")
+                    .HasColumnType("boolean")
+                    .HasColumnName("on_time");
+
+                b.Property<string>("Outcome")
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasColumnName("outcome");
+
+                b.Property<string>("Priority")
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("priority");
+
+                b.Property<string>("Purpose")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("purpose");
+
+                b.Property<Guid>("RecordId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("record_id");
+
+                b.Property<bool?>("Reviewed")
+                    .HasColumnType("boolean")
+                    .HasColumnName("reviewed");
+
+                b.Property<short?>("ReworkCount")
+                    .HasColumnType("smallint")
+                    .HasColumnName("rework_count");
+
+                b.Property<decimal?>("Score")
+                    .HasPrecision(3, 2)
+                    .HasColumnType("numeric(3,2)")
+                    .HasColumnName("score");
+
+                b.Property<string>("Source")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("source");
+
+                b.Property<Guid>("SubjectId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("subject_id");
+
+                b.Property<string>("SubjectKind")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("subject_kind");
+
+                b.Property<Guid?>("TaskTypeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("task_type_id");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
+                b.Property<Guid?>("WorkItemId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("work_item_id");
+
+                b.Property<int?>("WorkingMinutes")
+                    .HasColumnType("integer")
+                    .HasColumnName("working_minutes");
+
+                b.HasKey("Id")
+                    .HasName("pk_kpi_facts");
+
+                b.HasIndex(new[] { "WorkItemId" }, "ix_kpi_facts_item")
+                    .HasFilter("work_item_id IS NOT NULL");
+
+                var index = b.HasIndex(new[] { "Kind", "OccurredOn" }, "ix_kpi_facts_kind_day");
+
+                NpgsqlIndexBuilderExtensions.IncludeProperties(index, new[] { "CategoryId", "WorkItemId", "Level", "UserId", "Outcome", "WorkingMinutes", "Score" });
+
+                var index0 = b.HasIndex(new[] { "Kind", "DueDate" }, "ix_kpi_facts_kind_due")
+                    .HasFilter("due_date IS NOT NULL");
+
+                NpgsqlIndexBuilderExtensions.IncludeProperties(index0, new[] { "UserId", "Outcome", "WorkItemId", "Level" });
+
+                b.HasIndex(new[] { "RecordId" }, "ix_kpi_facts_record");
+
+                var index1 = b.HasIndex(new[] { "UserId", "Kind", "OccurredOn" }, "ix_kpi_facts_user_kind_day");
+
+                NpgsqlIndexBuilderExtensions.IncludeProperties(index1, new[] { "WorkItemId", "Level", "Outcome", "OnTime", "WorkingMinutes" });
+
+                b.HasIndex(new[] { "SubjectId", "UserId", "OccurredOn" }, "ux_kpi_facts_assigned")
+                    .IsUnique()
+                    .HasFilter("kind = 'task_assigned'");
+
+                b.HasIndex(new[] { "Kind", "SubjectId" }, "ux_kpi_facts_single")
+                    .IsUnique()
+                    .HasFilter("kind IN ('task_finished','work_item_finished','task_evaluated','routing_finished')");
+
+                b.ToTable("kpi_facts", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_kpi_facts_ack_minutes", "acknowledge_minutes IS NULL OR acknowledge_minutes >= 0");
+
+                        t.HasCheckConstraint("ck_kpi_facts_kind", "kind IN ('task_assigned','task_finished','review_decided','routing_finished','work_item_finished','task_evaluated','report_submitted','report_decided')");
+
+                        t.HasCheckConstraint("ck_kpi_facts_level", "level IN ('internal','confidential','restricted')");
+
+                        t.HasCheckConstraint("ck_kpi_facts_minutes", "working_minutes IS NULL OR working_minutes >= 0");
+
+                        t.HasCheckConstraint("ck_kpi_facts_score", "score IS NULL OR score BETWEEN 1 AND 5");
+
+                        t.HasCheckConstraint("ck_kpi_facts_source", "source IN ('live','backfill')");
+
+                        t.HasCheckConstraint("ck_kpi_facts_subject_kind", "subject_kind IN ('task','routing','work_item','report')");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.KpiPersonCapacity", b =>
+            {
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
+                b.Property<short>("CapacityPoints")
+                    .HasColumnType("smallint")
+                    .HasColumnName("capacity_points");
+
+                b.Property<string>("Reason")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("reason");
+
+                b.Property<DateTime>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<Guid>("UpdatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("updated_by_id");
+
+                b.Property<DateOnly?>("ValidUntil")
+                    .HasColumnType("date")
+                    .HasColumnName("valid_until");
+
+                b.HasKey("UserId")
+                    .HasName("pk_kpi_person_capacity");
+
+                b.HasIndex(new[] { "UpdatedById" }, "ix_kpi_person_capacity_updated_by");
+
+                b.ToTable("kpi_person_capacity", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_kpi_person_capacity_points", "capacity_points BETWEEN 0 AND 200");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.KpiSettings", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("integer")
+                    .HasColumnName("id");
+
+                b.Property<DateTime?>("BackfilledAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("backfilled_at_utc");
+
+                b.Property<short>("CapacityPoints")
+                    .HasColumnType("smallint")
+                    .HasColumnName("capacity_points");
+
+                b.Property<string>("DefaultPeriod")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("default_period");
+
+                b.Property<bool>("DigestEnabled")
+                    .HasColumnType("boolean")
+                    .HasColumnName("digest_enabled");
+
+                b.Property<short>("DueSoonDays")
+                    .HasColumnType("smallint")
+                    .HasColumnName("due_soon_days");
+
+                b.Property<short>("EvaluationEditDays")
+                    .HasColumnType("smallint")
+                    .HasColumnName("evaluation_edit_days");
+
+                b.Property<short>("GoodRatePercent")
+                    .HasColumnType("smallint")
+                    .HasColumnName("good_rate_percent");
+
+                b.Property<short>("HighAbovePercent")
+                    .HasColumnType("smallint")
+                    .HasColumnName("high_above_percent");
+
+                b.Property<short>("LightBelowPercent")
+                    .HasColumnType("smallint")
+                    .HasColumnName("light_below_percent");
+
+                b.Property<short>("MinRecords")
+                    .HasColumnType("smallint")
+                    .HasColumnName("min_records");
+
+                b.Property<short>("OverdueAlertCount")
+                    .HasColumnType("smallint")
+                    .HasColumnName("overdue_alert_count");
+
+                b.Property<DateTime?>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<Guid?>("UpdatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("updated_by_id");
+
+                b.Property<short>("WarnRatePercent")
+                    .HasColumnType("smallint")
+                    .HasColumnName("warn_rate_percent");
+
+                b.Property<short>("WeightComplex")
+                    .HasColumnType("smallint")
+                    .HasColumnName("weight_complex");
+
+                b.Property<short>("WeightModerate")
+                    .HasColumnType("smallint")
+                    .HasColumnName("weight_moderate");
+
+                b.Property<short>("WeightSimple")
+                    .HasColumnType("smallint")
+                    .HasColumnName("weight_simple");
+
+                b.HasKey("Id")
+                    .HasName("pk_kpi_settings");
+
+                b.HasIndex(new[] { "UpdatedById" }, "ix_kpi_settings_updated_by");
+
+                b.ToTable("kpi_settings", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_kpi_settings_capacity", "capacity_points BETWEEN 1 AND 200");
+
+                        t.HasCheckConstraint("ck_kpi_settings_due_soon", "due_soon_days BETWEEN 1 AND 30");
+
+                        t.HasCheckConstraint("ck_kpi_settings_edit_days", "evaluation_edit_days BETWEEN 0 AND 30");
+
+                        t.HasCheckConstraint("ck_kpi_settings_levels", "light_below_percent BETWEEN 1 AND 300 AND high_above_percent BETWEEN 1 AND 300 AND light_below_percent < high_above_percent");
+
+                        t.HasCheckConstraint("ck_kpi_settings_min_records", "min_records BETWEEN 1 AND 50");
+
+                        t.HasCheckConstraint("ck_kpi_settings_overdue_alert", "overdue_alert_count BETWEEN 1 AND 100");
+
+                        t.HasCheckConstraint("ck_kpi_settings_rates", "good_rate_percent BETWEEN 1 AND 100 AND warn_rate_percent BETWEEN 1 AND 100 AND warn_rate_percent < good_rate_percent");
+
+                        t.HasCheckConstraint("ck_kpi_settings_singleton", "id = 1");
+
+                        t.HasCheckConstraint("ck_kpi_settings_weights", "weight_simple BETWEEN 0 AND 10 AND weight_moderate BETWEEN 0 AND 10 AND weight_complex BETWEEN 0 AND 10");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.KpiTarget", b =>
+            {
+                b.Property<string>("KpiCode")
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("kpi_code");
+
+                b.Property<string>("Direction")
+                    .IsRequired()
+                    .HasMaxLength(6)
+                    .HasColumnType("character varying(6)")
+                    .HasColumnName("direction");
+
+                b.Property<decimal>("Target")
+                    .HasPrecision(7, 2)
+                    .HasColumnType("numeric(7,2)")
+                    .HasColumnName("target");
+
+                b.Property<DateTime>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<Guid>("UpdatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("updated_by_id");
+
+                b.Property<decimal>("WarnMargin")
+                    .HasPrecision(7, 2)
+                    .HasColumnType("numeric(7,2)")
+                    .HasColumnName("warn_margin");
+
+                b.HasKey("KpiCode")
+                    .HasName("pk_kpi_targets");
+
+                b.HasIndex(new[] { "UpdatedById" }, "ix_kpi_targets_updated_by");
+
+                b.ToTable("kpi_targets", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_kpi_targets_direction", "direction IN ('higher','lower')");
+
+                        t.HasCheckConstraint("ck_kpi_targets_margin", "warn_margin >= 0");
+                    });
             });
 
         modelBuilder.Entity("Domain.Entities.LookupItem", b =>
@@ -2390,6 +2764,193 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Domain.Entities.TaskDelayExcuse", b =>
+            {
+                b.Property<Guid>("TaskId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("task_id");
+
+                b.Property<DateTime?>("DecidedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("decided_at_utc");
+
+                b.Property<Guid?>("DecidedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("decided_by_id");
+
+                b.Property<string>("Decision")
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("decision");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("note");
+
+                b.Property<string>("Reason")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("reason");
+
+                b.Property<string>("ReasonKind")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasColumnName("reason_kind");
+
+                b.Property<DateTime>("RequestedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("requested_at_utc");
+
+                b.Property<Guid>("RequestedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("requested_by_id");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("TaskId")
+                    .HasName("pk_task_delay_excuses");
+
+                b.HasIndex(new[] { "DecidedById" }, "ix_task_delay_excuses_decided_by");
+
+                b.HasIndex(new[] { "RequestedById" }, "ix_task_delay_excuses_requested_by");
+
+                b.ToTable("task_delay_excuses", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_task_delay_excuses_decision", "decision IS NULL OR decision IN ('approved','rejected')");
+
+                        t.HasCheckConstraint("ck_task_delay_excuses_kind", "reason_kind IN ('external_party','authority_schedule','waiting_information','other')");
+
+                        t.HasCheckConstraint("ck_task_delay_excuses_not_self", "decided_by_id IS NULL OR decided_by_id <> requested_by_id");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskEvaluation", b =>
+            {
+                b.Property<Guid>("TaskId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("task_id");
+
+                b.Property<short?>("Accuracy")
+                    .HasColumnType("smallint")
+                    .HasColumnName("accuracy");
+
+                b.Property<Guid>("AssigneeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("assignee_id");
+
+                b.Property<short?>("Completeness")
+                    .HasColumnType("smallint")
+                    .HasColumnName("completeness");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<DateTime?>("EvaluatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("evaluated_at_utc");
+
+                b.Property<DateTime?>("EvaluationUpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("evaluation_updated_at_utc");
+
+                b.Property<Guid?>("EvaluatorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("evaluator_id");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("note");
+
+                b.Property<short?>("Professionalism")
+                    .HasColumnType("smallint")
+                    .HasColumnName("professionalism");
+
+                b.Property<short?>("Responsiveness")
+                    .HasColumnType("smallint")
+                    .HasColumnName("responsiveness");
+
+                b.Property<short?>("SelfAccuracy")
+                    .HasColumnType("smallint")
+                    .HasColumnName("self_accuracy");
+
+                b.Property<DateTime?>("SelfAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("self_at_utc");
+
+                b.Property<short?>("SelfCompleteness")
+                    .HasColumnType("smallint")
+                    .HasColumnName("self_completeness");
+
+                b.Property<string>("SelfNote")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("self_note");
+
+                b.Property<short?>("SelfProfessionalism")
+                    .HasColumnType("smallint")
+                    .HasColumnName("self_professionalism");
+
+                b.Property<short?>("SelfResponsiveness")
+                    .HasColumnType("smallint")
+                    .HasColumnName("self_responsiveness");
+
+                b.Property<short?>("SelfTimeliness")
+                    .HasColumnType("smallint")
+                    .HasColumnName("self_timeliness");
+
+                b.Property<short?>("Timeliness")
+                    .HasColumnType("smallint")
+                    .HasColumnName("timeliness");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("TaskId")
+                    .HasName("pk_task_evaluations");
+
+                b.HasIndex(new[] { "AssigneeId", "CreatedAtUtc" }, "ix_task_evaluations_assignee")
+                    .IsDescending(false, true);
+
+                b.HasIndex(new[] { "EvaluatorId" }, "ix_task_evaluations_evaluator");
+
+                b.ToTable("task_evaluations", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_task_evaluations_accuracy", "accuracy IS NULL OR accuracy BETWEEN 1 AND 5");
+
+                        t.HasCheckConstraint("ck_task_evaluations_completeness", "completeness IS NULL OR completeness BETWEEN 1 AND 5");
+
+                        t.HasCheckConstraint("ck_task_evaluations_not_self", "evaluator_id IS NULL OR evaluator_id <> assignee_id");
+
+                        t.HasCheckConstraint("ck_task_evaluations_professionalism", "professionalism IS NULL OR professionalism BETWEEN 1 AND 5");
+
+                        t.HasCheckConstraint("ck_task_evaluations_responsiveness", "responsiveness IS NULL OR responsiveness BETWEEN 1 AND 5");
+
+                        t.HasCheckConstraint("ck_task_evaluations_self_accuracy", "self_accuracy IS NULL OR self_accuracy BETWEEN 1 AND 5");
+
+                        t.HasCheckConstraint("ck_task_evaluations_self_completeness", "self_completeness IS NULL OR self_completeness BETWEEN 1 AND 5");
+
+                        t.HasCheckConstraint("ck_task_evaluations_self_professionalism", "self_professionalism IS NULL OR self_professionalism BETWEEN 1 AND 5");
+
+                        t.HasCheckConstraint("ck_task_evaluations_self_responsiveness", "self_responsiveness IS NULL OR self_responsiveness BETWEEN 1 AND 5");
+
+                        t.HasCheckConstraint("ck_task_evaluations_self_timeliness", "self_timeliness IS NULL OR self_timeliness BETWEEN 1 AND 5");
+
+                        t.HasCheckConstraint("ck_task_evaluations_timeliness", "timeliness IS NULL OR timeliness BETWEEN 1 AND 5");
+                    });
+            });
+
         modelBuilder.Entity("Domain.Entities.TaskParticipant", b =>
             {
                 b.Property<Guid>("TaskId")
@@ -2581,6 +3142,72 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("ck_task_settings_lead", "recurrence_lead_days BETWEEN 1 AND 60");
 
                         t.HasCheckConstraint("ck_task_settings_singleton", "id = 1");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskTimeEntry", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<int?>("Minutes")
+                    .HasColumnType("integer")
+                    .HasColumnName("minutes");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("note");
+
+                b.Property<string>("Source")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("source");
+
+                b.Property<DateTime?>("StartedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("started_at_utc");
+
+                b.Property<Guid>("TaskId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("task_id");
+
+                b.Property<DateTime?>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
+                b.Property<DateOnly>("WorkDate")
+                    .HasColumnType("date")
+                    .HasColumnName("work_date");
+
+                b.HasKey("Id")
+                    .HasName("pk_task_time_entries");
+
+                b.HasIndex(new[] { "TaskId" }, "ix_time_entries_task");
+
+                b.HasIndex(new[] { "UserId", "WorkDate" }, "ix_time_entries_user_day");
+
+                b.HasIndex(new[] { "UserId" }, "ux_time_entries_running")
+                    .IsUnique()
+                    .HasFilter("minutes IS NULL");
+
+                b.ToTable("task_time_entries", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_task_time_entries_minutes", "minutes IS NULL OR minutes BETWEEN 1 AND 1440 OR (source = 'migrated' AND minutes > 0)");
+
+                        t.HasCheckConstraint("ck_task_time_entries_running", "minutes IS NOT NULL OR started_at_utc IS NOT NULL");
+
+                        t.HasCheckConstraint("ck_task_time_entries_source", "source IN ('timer','manual','migrated')");
                     });
             });
 
@@ -4267,6 +4894,58 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("fk_job_title_roles_roles");
             });
 
+        modelBuilder.Entity("Domain.Entities.KpiFact", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_kpi_facts_user");
+
+                b.HasOne("Domain.Entities.WorkItem", null)
+                    .WithMany()
+                    .HasForeignKey("WorkItemId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_kpi_facts_work_item");
+            });
+
+        modelBuilder.Entity("Domain.Entities.KpiPersonCapacity", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UpdatedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_kpi_person_capacity_updated_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_kpi_person_capacity_user");
+            });
+
+        modelBuilder.Entity("Domain.Entities.KpiSettings", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UpdatedById")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_kpi_settings_updated_by");
+            });
+
+        modelBuilder.Entity("Domain.Entities.KpiTarget", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UpdatedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_kpi_targets_updated_by");
+            });
+
         modelBuilder.Entity("Domain.Entities.NonWorkingDay", b =>
             {
                 b.HasOne("Domain.Entities.ApplicationUser", null)
@@ -4505,6 +5184,52 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("fk_task_deadline_notices_tasks");
             });
 
+        modelBuilder.Entity("Domain.Entities.TaskDelayExcuse", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("DecidedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_task_delay_excuses_decided_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("RequestedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_task_delay_excuses_requested_by");
+
+                b.HasOne("Domain.Entities.WorkTask", null)
+                    .WithMany()
+                    .HasForeignKey("TaskId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_task_delay_excuses_task");
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskEvaluation", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("AssigneeId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_task_evaluations_assignee");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("EvaluatorId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_task_evaluations_evaluator");
+
+                b.HasOne("Domain.Entities.WorkTask", null)
+                    .WithMany()
+                    .HasForeignKey("TaskId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_task_evaluations_task");
+            });
+
         modelBuilder.Entity("Domain.Entities.TaskParticipant", b =>
             {
                 b.HasOne("Domain.Entities.ApplicationUser", null)
@@ -4569,6 +5294,23 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("UpdatedById")
                     .OnDelete(DeleteBehavior.SetNull)
                     .HasConstraintName("fk_task_settings_updated_by");
+            });
+
+        modelBuilder.Entity("Domain.Entities.TaskTimeEntry", b =>
+            {
+                b.HasOne("Domain.Entities.WorkTask", null)
+                    .WithMany()
+                    .HasForeignKey("TaskId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_task_time_entries_task");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_task_time_entries_user");
             });
 
         modelBuilder.Entity("Domain.Entities.TaskUpdate", b =>
