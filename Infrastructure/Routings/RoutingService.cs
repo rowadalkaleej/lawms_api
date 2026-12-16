@@ -392,7 +392,7 @@ internal sealed class RoutingService(
     private async Task<bool> AddedForRoutingAsync(Routing r, RoutingSubject s, CancellationToken ct)
     {
         if (s.WorkItemId is not { } itemId || s.Confidentiality == Confidentiality.Internal) return false;
-        var pattern = $"%{r.Reference}%";
+        var pattern = $"%\"{r.Reference}\"%";   // quoted: RT-2026-1000 must not match RT-2026-10001
         var kinds = new[] { RoutingTexts.AddedAsMemberForRouting, WorkItemActivityKinds.AddedAsMemberForTask };
         var n = (await db.Database.SqlQuery<int>($"""
             SELECT count(*)::int AS "Value" FROM lawms.work_item_activities

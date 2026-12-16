@@ -494,6 +494,29 @@ public sealed class RoutingTests(LawmsApiFactory factory)
     }
 
     [Fact]
+    public async Task Search_matches_the_record_title_and_item_history_shows_task_routings_only_with_task_read()
+    {
+        var owner = await PersonAsync(Employee);
+        var to = await PersonAsync(Employee);
+        var itemOnly = await PersonAsync(P.Inbox.Read, P.WorkItems.Read);
+        var item = await ItemAsync(owner, members: [itemOnly.Id]);
+        var task = await TaskAsync(owner, item.Id, owner.Id);
+        await RouteAsync(owner, RoutingSubjectKinds.WorkItem, item.Id, RoutingPurposes.Action, [to.Id]);
+        await RouteAsync(owner, RoutingSubjectKinds.Task, task.Id, RoutingPurposes.Action, [to.Id]);
+
+        (await OkAsync<PagedResult<InboxRow>>(HttpMethod.Get, "/api/inbox?tab=pending&q=lease%20renewal", to)).Items
+            .Should().ContainSingle(x => x.Subject.Kind == RoutingSubjectKinds.WorkItem);
+        (await OkAsync<PagedResult<InboxRow>>(HttpMethod.Get, "/api/inbox?tab=pending&q=draft%20the", to)).Items
+            .Should().ContainSingle(x => x.Subject.Kind == RoutingSubjectKinds.Task);
+        (await OkAsync<PagedResult<InboxRow>>(HttpMethod.Get, "/api/inbox?tab=pending&q=nothing-like-this", to)).Items.Should().BeEmpty();
+
+        (await OkAsync<PagedResult<RoutingHistoryRow>>(HttpMethod.Get, $"/api/work-items/{item.Id}/routings?includeTasks=true", owner)).Items.Count
+            .Should().Be(2);
+        (await OkAsync<PagedResult<RoutingHistoryRow>>(HttpMethod.Get, $"/api/work-items/{item.Id}/routings?includeTasks=true", itemOnly)).Items
+            .Should().ContainSingle().Which.SubjectKind.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Overdue_notice_is_sent_once_per_deadline()
     {
         var sender = await PersonAsync(Employee);

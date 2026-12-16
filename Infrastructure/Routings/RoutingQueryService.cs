@@ -112,11 +112,12 @@ internal sealed class RoutingQueryService(
     private IQueryable<Routing> Search(IQueryable<Routing> q, string text)
     {
         var pattern = $"%{text.Replace("%", "").Replace("_", "")}%";
-        var items = db.WorkItems.Where(w => EF.Functions.ILike(w.Reference, pattern) || EF.Functions.ILike(w.Title, pattern)).Select(w => w.Id);
-        var tasks = db.Tasks.Where(t => EF.Functions.ILike(t.Reference, pattern) || EF.Functions.ILike(t.Title, pattern)).Select(t => t.Id);
+        // Correlated EXISTS by primary key: only the caller's routings are matched, never a scan of every item / task.
         return q.Where(r => EF.Functions.ILike(r.Reference, pattern) || (r.Instructions != null && EF.Functions.ILike(r.Instructions, pattern))
-                            || (r.SubjectKind == RoutingSubjectKinds.WorkItem && items.Contains(r.SubjectId))
-                            || (r.SubjectKind == RoutingSubjectKinds.Task && tasks.Contains(r.SubjectId)));
+                            || (r.SubjectKind == RoutingSubjectKinds.WorkItem && db.WorkItems.Any(w => w.Id == r.SubjectId
+                                && (EF.Functions.ILike(w.Reference, pattern) || EF.Functions.ILike(w.Title, pattern))))
+                            || (r.SubjectKind == RoutingSubjectKinds.Task && db.Tasks.Any(t => t.Id == r.SubjectId
+                                && (EF.Functions.ILike(t.Reference, pattern) || EF.Functions.ILike(t.Title, pattern)))));
     }
 
     private async Task<List<InboxRow>> ToRowsAsync(List<Routing> rows, RoutingSettings settings, DateOnly today, CancellationToken ct)
@@ -278,6 +279,7 @@ internal sealed class RoutingQueryService(
     {
         var s = await subjects.LoadAsync(subjectKind, subjectId, Viewer, ct);
         if (s is null) return RoutingErrors.SubjectNotFound;
+        includeTasks = includeTasks && Viewer.Has(Permissions.Tasks.Read);   // task routings need the tasks module read permission
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 10, 100);
         var q = db.Routings.AsNoTracking();
