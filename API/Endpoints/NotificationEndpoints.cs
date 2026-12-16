@@ -128,8 +128,9 @@ internal sealed class NotificationEndpoints : IEndpoint
     private static async Task<IResult> DeleteAsync(Guid id, ICommandHandler<DeleteNotificationCommand> h, CancellationToken ct) =>
         NoContent(await h.HandleAsync(new DeleteNotificationCommand(id), ct));
 
-    private static async Task<IResult> MyActionsAsync(IQueryHandler<GetMyActionsQuery, IReadOnlyList<PendingActionItem>> h, CancellationToken ct) =>
-        Ok(await h.HandleAsync(new GetMyActionsQuery(), ct));
+    private static async Task<IResult> MyActionsAsync(IQueryHandler<GetMyActionsQuery, IReadOnlyList<PendingActionItem>> h, string? kinds, CancellationToken ct) =>
+        Ok(await h.HandleAsync(new GetMyActionsQuery(string.IsNullOrWhiteSpace(kinds)
+            ? null : [.. kinds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(20)]), ct));
 
     private static async Task<IResult> CatalogAsync(IQueryHandler<GetNotificationCatalogQuery, NotificationCatalogResponse> h, CancellationToken ct) =>
         Ok(await h.HandleAsync(new GetNotificationCatalogQuery(), ct));

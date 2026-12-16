@@ -60,6 +60,9 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<TaskSettings> TaskSettings => Set<TaskSettings>();
     public DbSet<TaskDeadlineNotice> TaskDeadlineNotices => Set<TaskDeadlineNotice>();
     public DbSet<TaskAttachment> TaskAttachments => Set<TaskAttachment>();
+    public DbSet<Routing> Routings => Set<Routing>();
+    public DbSet<RoutingSend> RoutingSends => Set<RoutingSend>();
+    public DbSet<RoutingSettings> RoutingSettings => Set<RoutingSettings>();
     public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
     public DbSet<CalendarEventPerson> CalendarEventPeople => Set<CalendarEventPerson>();
 

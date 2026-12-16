@@ -30,6 +30,7 @@ internal sealed class TaskService(
     WorkingTimeStore workingTime,
     TaskItemMembership membership,
     TaskLifecycle lifecycle,
+    IEnumerable<ITaskLifecycleHook> taskHooks,
     IAvailabilityReader availability,
     IPendingActionTracker tracker,
     IAuditService audit,
@@ -297,6 +298,8 @@ internal sealed class TaskService(
             new { note = task.StatusReason });
         await tracker.ResolveAsync(TaskPendingKinds.Review, subject, Me, PendingActionOutcome.Acted, ct);
         await tracker.ResolveAllAsync(TaskPendingKinds.Review, subject, PendingActionOutcome.Cancelled, ct);
+        if (task.Status == TaskStatuses.Done)
+            await FinishedHooksAsync(task, ct);
         var to = new List<Guid> { task.CreatedById };
         if (task.AssigneeId is { } assignee) to.Add(assignee);
         to.AddRange(others);
@@ -359,6 +362,7 @@ internal sealed class TaskService(
             ActivityFor(sub.Id, TaskActivityKinds.StatusChanged, Me, new { to = sub.Status, reason, byParent = l.Task.Reference });
             foreach (var kind in TaskPendingKinds.TaskKinds)
                 await tracker.ResolveAllAsync(kind, sub.Id.ToString(), PendingActionOutcome.Cancelled, ct);
+            await FinishedHooksAsync(sub, ct);
         }
         return await StatusAsync(l, reason, t => t.Cancel(reason, Now), async t =>
         {
@@ -387,6 +391,8 @@ internal sealed class TaskService(
         if (moved.IsFailure) return moved.Error;
         Activity(task, TaskActivityKinds.StatusChanged, new { from, to = task.Status, reason = reason?.Trim() });
         await track(task);
+        if (TaskStatuses.IsFinished(task.Status))
+            await FinishedHooksAsync(task, ct);
         if (notify)
             NotifyStatus(task, l.Confidentiality);
         return await SaveAsync(l, () => audit.LogAsync(AuditAction.TaskStatusChanged, AuditOutcome.Success, TaskTexts.EntityName, task.Id.ToString(),
@@ -399,7 +405,8 @@ internal sealed class TaskService(
     public async Task<Result<TaskVersionResponse>> AssignAsync(Guid id, AssignTaskRequest r, CancellationToken ct = default)
     {
         if (r.Reason is { Length: > TaskLimits.ReasonMax }) return TaskErrors.ReasonRequired;
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // An inbox transfer (feature 07) calls this inside its own transaction: join it instead of starting a second one.
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         var (l, error) = await LoadAsync(id, r.Version, ct);
         if (l is null) return error!;
         var task = l.Task;
@@ -420,6 +427,8 @@ internal sealed class TaskService(
         var assigned = task.Assign(r.AssigneeId, Me, Now);
         if (assigned.IsFailure) return assigned.Error;
         Activity(task, TaskActivityKinds.Assigned, new { fromUserId = previous, toUserId = task.AssigneeId, reason = r.Reason?.Trim() });
+        foreach (var hook in taskHooks)
+            await hook.OnReassignedAsync(task, previous, tx is null, ct);
         if (!task.IsScheduled)
         {
             var subject = task.Id.ToString();
@@ -440,7 +449,7 @@ internal sealed class TaskService(
             $"Task {task.Reference} assigned.", oldValues: new { AssigneeId = previous },
             newValues: new { task.AssigneeId, Reason = r.Reason?.Trim() }, ct: ct));
         if (saved.IsFailure) return saved.Error;
-        await tx.CommitAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
         return new TaskVersionResponse(task.Version, await TaskItemMembership.RefsAsync(db, added.Value, ct), await WarningsAsync(task, l.Item, ct));
     }
 
@@ -761,6 +770,8 @@ internal sealed class TaskService(
         var archived = l.Task.Archive(reason, Me, Now);
         if (archived.IsFailure) return archived.Error;
         Activity(l.Task, TaskActivityKinds.Archived, new { reason });
+        foreach (var hook in taskHooks)
+            await hook.OnArchivedAsync(l.Task, ct);
         return await SaveAsync(l, () => audit.LogAsync(AuditAction.TaskArchived, AuditOutcome.Success, TaskTexts.EntityName, l.Task.Id.ToString(),
             $"Archived task {l.Task.Reference}.", newValues: new { l.Task.Reference, l.Task.Status, Reason = reason }, ct: ct), ct);
     }
@@ -827,6 +838,8 @@ internal sealed class TaskService(
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
             db.ChangeTracker.Clear();
+            foreach (var hook in taskHooks)
+                await hook.OnDeletingAsync(taskIds, ct);
             await db.PendingActions.Where(p => subjectIds.Contains(p.SubjectId) && p.Kind.StartsWith("task.")).ExecuteDeleteAsync(ct);
             await db.Notifications.Where(n => n.SubjectKind == TaskTexts.SubjectKind && subjectIds.Contains(n.SubjectId!)).ExecuteDeleteAsync(ct);
             var removed = await db.Tasks.Where(t => t.Id == id && t.ArchivedAtUtc != null).ExecuteDeleteAsync(ct);
@@ -878,7 +891,8 @@ internal sealed class TaskService(
         var hasSeries = task.SeriesId is { } sid && await db.TaskSeries.AnyAsync(s => s.Id == sid && s.Active, ct);
         var facts = new TaskFacts(task.Status, task.IsArchived || item?.IsArchived == true, task.IsStandalone, task.IsSubtask, hasSeries,
             task.CreatedById, task.AssigneeId, item?.OwnerId, item?.IsOnItem(Me) == true, task.IsParticipant(Me), task.IsInReviewGroup(Me),
-            task.RequiresReview, settings.AttachmentsEnabled, item is not null && WorkItemStatuses.IsFinished(item.Status));
+            task.RequiresReview, settings.AttachmentsEnabled, item is not null && WorkItemStatuses.IsFinished(item.Status),
+            await Routings.TaskDelegation.IsActiveDelegateAsync(db, task.Id, Me, ct));
         return (new Loaded(task, item, facts), null);
     }
 
@@ -906,6 +920,12 @@ internal sealed class TaskService(
         return (l, null);
     }
 
+    private async Task FinishedHooksAsync(WorkTask task, CancellationToken ct)
+    {
+        foreach (var hook in taskHooks)
+            await hook.OnFinishedAsync(task, ct);
+    }
+
     private static Result Writable(Loaded l) =>
         l.Facts.IsArchived ? TaskErrors.Archived : l.Task.IsOpen ? Result.Success() : TaskErrors.InvalidTransition;
 
@@ -918,10 +938,12 @@ internal sealed class TaskService(
     private async Task<IReadOnlyList<(Guid UserId, string Source)>> ReviewGroupAsync(WorkTask task, WorkItem? item, CancellationToken ct)
     {
         var group = new List<(Guid, string)>();
+        // The assignee and an active delegate (feature 07, 03-design §7) never review the task they work on.
+        var delegate_ = await Routings.TaskDelegation.ActiveDelegateAsync(db, task.Id, ct);
         if (item is not null)
         {
             var supervisors = await holders.ActiveAmongAsync(Permissions.Reviews.Perform, [.. item.People.Select(p => p.UserId)], ct);
-            group.AddRange(supervisors.Where(u => u != task.AssigneeId).Select(u => (u, TaskReviewerSources.ItemSupervisor)));
+            group.AddRange(supervisors.Where(u => u != task.AssigneeId && u != delegate_).Select(u => (u, TaskReviewerSources.ItemSupervisor)));
         }
         if (task.ReviewerId is { } chosen && group.All(g => g.Item1 != chosen))
             group.Add((chosen, TaskReviewerSources.Chosen));

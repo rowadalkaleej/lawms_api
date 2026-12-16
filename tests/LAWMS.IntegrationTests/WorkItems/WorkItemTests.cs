@@ -481,7 +481,11 @@ public sealed class WorkItemTests(LawmsApiFactory factory)
         var nonHolder = await _data.CreateUserWithPermissionsAsync(P.Users.Read);
         var inactive = await _data.CreateUserAsync(isActive: false);
 
-        var all = await OkAsync<List<PersonOption>>(HttpMethod.Get, "/api/people?take=50&permission=work_items.read&q=test", me);
+        // A unique name: the shared test database holds many "Test User" accounts, more than one page of results.
+        var name = "Picker" + Guid.NewGuid().ToString("N")[..8];
+        foreach (var id in new[] { holder.Id, nonHolder.Id, inactive.Id })
+            await _data.ExecuteAsync(db => db.Database.ExecuteSqlAsync($"UPDATE lawms.users SET first_name_en = {name} WHERE id = {id}"));
+        var all = await OkAsync<List<PersonOption>>(HttpMethod.Get, $"/api/people?take=50&permission=work_items.read&q={name}", me);
         all.Select(p => p.User.Id).Should().Contain(holder.Id).And.NotContain([nonHolder.Id, inactive.Id]);
         (await SendAsync(HttpMethod.Get, "/api/people?permission=nope.nothing", me)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var json = await (await SendAsync(HttpMethod.Get, "/api/people?take=5", me)).Content.ReadAsStringAsync();

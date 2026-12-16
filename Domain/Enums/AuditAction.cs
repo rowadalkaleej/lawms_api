@@ -106,6 +106,16 @@ public enum AuditAction
     CalendarEventCancelled,
     LegalDateVerified,
     LegalDateRejected,
+    RoutingSent,
+    RoutingAcknowledged,
+    RoutingStarted,
+    RoutingCompleted,
+    RoutingReturned,
+    RoutingCancelled,
+    RoutingForwarded,
+    DelegationStarted,
+    DelegationEnded,
+    InboxSettingsChanged,
 }
 
 public static class AuditActions

@@ -44,6 +44,31 @@ public interface IWorkItemLifecycleHook
 
     /// <summary>Files of the module under the item, deleted after the item's delete commits.</summary>
     Task<IReadOnlyList<string>> StorageKeysAsync(Guid workItemId, CancellationToken ct = default);
+
+    /// <summary>
+    /// People left the item (feature 07 C1, C17): in the same unit of work, before it saves. Never blocks; the inbox cancels
+    /// their open routings on a confidential / restricted item.
+    /// </summary>
+    Task OnPeopleRemovedAsync(WorkItem item, IReadOnlyCollection<Guid> removed, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Task events that later modules react to (feature 07, C5). Called by the task services inside their unit of work, before
+/// they save; implementations add to the unit of work and never save.
+/// </summary>
+public interface ITaskLifecycleHook
+{
+    /// <summary>The task is done or cancelled (status already changed).</summary>
+    Task OnFinishedAsync(WorkTask task, CancellationToken ct = default);
+
+    /// <summary>The task was archived (status unchanged; it is done or cancelled).</summary>
+    Task OnArchivedAsync(WorkTask task, CancellationToken ct = default);
+
+    /// <summary>The task was given to someone else (<paramref name="viaRouting"/>: by an inbox transfer).</summary>
+    Task OnReassignedAsync(WorkTask task, Guid? previousAssignee, bool viaRouting, CancellationToken ct = default);
+
+    /// <summary>Inside the delete transaction, before the task rows go.</summary>
+    Task OnDeletingAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken ct = default);
 }
 
 /// <summary>Task writes (03-design §5–§10). One commit per call: change → activity → publish → track → audit last.</summary>

@@ -4,7 +4,7 @@ namespace Domain.Services;
 public sealed record TaskFacts(
     string Status, bool IsArchived, bool IsStandalone, bool IsSubtask, bool HasActiveSeries, Guid CreatedById, Guid? AssigneeId,
     Guid? ItemOwnerId, bool ViewerOnItem, bool ViewerIsParticipant, bool ViewerInReviewGroup, bool RequiresReview,
-    bool AttachmentsEnabled, bool ItemFinished = false);
+    bool AttachmentsEnabled, bool ItemFinished = false, bool ViewerIsActiveDelegate = false);
 
 /// <summary>
 /// Who may do what on a task (03-design §5–§7, 09 SC3, 10 TA3). The server returns the action keys so the web never
@@ -34,7 +34,11 @@ public static class TaskPolicy
     /// <summary>Set / change / remove the due date: the creator and the supervisors on the item only (owner answer Q17).</summary>
     public static bool CanSetDeadline(TaskFacts t, WorkItemViewer v) => t.CreatedById == v.UserId || IsSupervisorOnItem(t, v);
 
-    public static bool IsAssignee(TaskFacts t, WorkItemViewer v) => t.AssigneeId == v.UserId;
+    /// <summary>
+    /// The assignee, or the person the task is delegated to while the delegation is open (feature 07, 03-design §7, C2):
+    /// the delegate gets the assignee's work actions; reassign, cancel, reopen, due date and reviewer stay with managers.
+    /// </summary>
+    public static bool IsAssignee(TaskFacts t, WorkItemViewer v) => t.AssigneeId == v.UserId || t.ViewerIsActiveDelegate;
 
     /// <summary>Upload files (10 TA3): assignee, participants, review group while in review, managers; task open.</summary>
     public static bool CanAttach(TaskFacts t, WorkItemViewer v) =>
@@ -93,7 +97,7 @@ public static class TaskPolicy
         if (open && CanSetDeadline(t, v)) a.Add(TaskActions.ChangeDeadline);
         if (open && worker && !scheduled) a.Add(TaskActions.ChecklistTick);
         if (open && (worker || manager)) a.Add(TaskActions.ChecklistAdd);
-        if (open && !t.IsSubtask && worker && !t.ItemFinished && v.Has(Constants.Permissions.Tasks.Create)) a.Add(TaskActions.AddSubtask);
+        if (open && !t.IsSubtask && (t.AssigneeId == v.UserId || manager) && !t.ItemFinished && v.Has(Constants.Permissions.Tasks.Create)) a.Add(TaskActions.AddSubtask);
         if (CanPostUpdate(t, v) && !scheduled) a.Add(TaskActions.PostUpdate);
         if (CanComment(t)) a.Add(TaskActions.Comment);
         if (worker && t.Status != TaskStatuses.Cancelled) a.Add(TaskActions.Effort);

@@ -86,12 +86,15 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         ("RateLimits:RefreshPerIpPerMinute", "10000"),
         ("RateLimits:WorkItemWritesPerUserPerMinute", "10000"),
         ("RateLimits:TaskWritesPerUserPerMinute", "10000"),
+        ("RateLimits:RoutingWritesPerUserPerMinute", "10000"),
         ("RateLimits:WorkItemDeletesPerUserPerHour", "10000"),
         // Tests build their own roles; DefaultRoleSeederTests cover the startup seed.
         ("Database:SeedDefaultRoles", "false"),
         ("Audit:MaintenanceEnabled", "false"),   // tests call the purge / cleanup directly
         ("Notifications:DispatcherPollMs", "200"),
         ("Notifications:ReminderIntervalMinutes", "1440"),   // tests run the reminder job directly
+        // All test classes share one app and the send cap is per process: 60/min starved later classes (CI, routing emails).
+        ("Notifications:Email:MaxPerMinute", "100000"),
         ("Storage:PhotosPath", PhotosPath),
         ("Storage:AttachmentsPath", AttachmentsPath),
         ("Storage:AttachmentsMinFreeGb", "0"),
@@ -99,6 +102,7 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         ("Antivirus:Mode", "Required"),           // tests swap in FakeVirusScanner
         ("Attachments:MaintenanceEnabled", "false"),
         ("Tasks:JobEnabled", "false"),   // tests call ITaskJobRunner directly
+        ("Routing:JobEnabled", "false"), // tests call IRoutingJobRunner directly
     ];
 
     /// <summary>Attachment files of this test run (feature 05); a fresh temp folder per run.</summary>
@@ -168,6 +172,7 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                      lawms.work_item_settings, lawms.work_item_attachments, lawms.work_item_counters,
                      lawms.deleted_records CASCADE;
             INSERT INTO lawms.work_item_settings (id) VALUES (1);
+            INSERT INTO lawms.inbox_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
             """);
     }
 

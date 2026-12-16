@@ -121,16 +121,18 @@ internal sealed class AuthService(
     public async Task<Result<AuthResult>> RefreshAsync(string rawRefreshToken, CancellationToken ct = default)
     {
         var hash = hasher.Hash(rawRefreshToken);
-        var now = Now;
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-        // Row lock: a concurrent refresh with the same token waits here, then sees it revoked (reuse).
+        // Row lock: a concurrent refresh with the same token waits here, then sees it revoked (reuse or grace).
         var token = (await db.RefreshTokens
             .FromSql($"SELECT * FROM lawms.refresh_tokens WHERE token_hash = {hash} FOR UPDATE")
             .ToListAsync(ct)).FirstOrDefault();
         if (token is null)
             return AuthErrors.InvalidRefreshToken;
+
+        // Read the clock only after the lock: a request that waited behind a rotation must not look older than it (grace C2).
+        var now = Now;
 
         var session = await db.UserSessions.FirstAsync(s => s.Id == token.SessionId, ct);
 

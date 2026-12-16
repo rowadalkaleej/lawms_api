@@ -395,6 +395,10 @@ internal sealed class WorkItemService(
         foreach (var userId in gone.Distinct().Where(u => !item.IsOnItem(u)))
             foreach (var kind in WorkItemPendingKinds.All)
                 await tracker.ResolveAsync(kind, item.Id.ToString(), userId, PendingActionOutcome.Reassigned, ct);
+        var left = gone.Distinct().Where(u => !item.IsOnItem(u)).ToList();
+        if (left.Count > 0)
+            foreach (var hook in hooks)
+                await hook.OnPeopleRemovedAsync(item, left, ct);
 
         var saved = await CommitAsync(() => audit.LogAsync(AuditAction.WorkItemPeopleChanged, AuditOutcome.Success, WorkItemTexts.EntityName,
             item.Id.ToString(), $"Changed the people on work item {item.Reference}.",

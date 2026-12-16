@@ -51,6 +51,14 @@ public static class NotificationTypes
     public const string CalendarEventInvited = "calendar.event_invited";
     public const string LegalDateVerifyRequested = "calendar.legal_date_verify_requested";
     public const string LegalDateDecided = "calendar.legal_date_decided";
+
+    // Feature 07: inbox and routing (03-design §11)
+    public const string InboxReceived = "inbox.received";
+    public const string InboxCompleted = "inbox.completed";
+    public const string InboxReturned = "inbox.returned";
+    public const string InboxCancelled = "inbox.cancelled";
+    public const string InboxForwarded = "inbox.forwarded";
+    public const string InboxOverdue = "inbox.overdue";
 }
 
 public static class NotificationCategories
@@ -62,6 +70,7 @@ public static class NotificationCategories
     public const string ActionRequired = "action_required";
     public const string WorkItems = "work_items";
     public const string Tasks = "tasks";
+    public const string Inbox = "inbox";
 
     public sealed record Definition(string Key, string NameEn, string NameAr, int Order);
 
@@ -74,6 +83,7 @@ public static class NotificationCategories
         new(Audit, "Audit", "التدقيق", 50),
         new(WorkItems, "Work items", "موضوعات العمل", 15),
         new(Tasks, "Tasks", "المهام", 16),
+        new(Inbox, "Inbox", "صندوق الوارد", 17),
     ];
 
     public static Definition Get(string key) => All.First(c => c.Key == key);
@@ -250,12 +260,32 @@ public static class NotificationCatalog
             "When you are asked to verify a legal date.", "عند طلب تحققك من موعد نظامي.", Both, null, high: true),
         T(NotificationTypes.LegalDateDecided, "Legal date checked", "نتيجة التحقق من موعد نظامي",
             "When a legal date you added is verified or returned.", "عند التحقق من موعد نظامي أضفته أو إعادته.", InApp, null),
+
+        I(NotificationTypes.InboxReceived, "Something was sent to you", "وصول معاملة إليك",
+            "When someone sends, forwards or delegates a work item or task to you.",
+            "عند إرسال موضوع عمل أو مهمة إليك أو إحالتها أو تفويضك بها.", Both),
+        I(NotificationTypes.InboxCompleted, "Your request was completed", "إنجاز طلبك",
+            "When someone completes something you sent them.", "عند إنجاز من أرسلت إليه طلبك.", Both),
+        I(NotificationTypes.InboxReturned, "Your request was returned", "إعادة طلبك",
+            "When someone returns something you sent them.", "عند إعادة من أرسلت إليه طلبك.", Both),
+        I(NotificationTypes.InboxCancelled, "A request to you was cancelled", "إلغاء طلب وارد إليك",
+            "When a request sent to you is cancelled by its sender or because the record ended.",
+            "عند إلغاء طلب وارد إليك من مرسله أو بسبب انتهاء السجل.", InApp),
+        I(NotificationTypes.InboxForwarded, "Your request was forwarded", "إحالة طلبك",
+            "When someone forwards something you sent them to another person.", "عند إحالة من أرسلت إليه طلبك إلى شخص آخر.", InApp),
+        I(NotificationTypes.InboxOverdue, "Request overdue", "طلب متأخر",
+            "When something sent to you passes its deadline.", "عند تجاوز طلب وارد إليك موعده.", Both),
     ];
 
     private static NotificationTypeDefinition T(string key, string en, string ar, string descEn, string descAr,
         NotificationChannel defaultOn, TimeSpan? throttle, bool high = false) =>
         new(key, NotificationCategories.Tasks, en, ar, descEn, descAr, Both, defaultOn, None,
             NotificationAudience.Personal, NotifyActor: false, IsHighPriority: high, Throttle: throttle);
+
+    private static NotificationTypeDefinition I(string key, string en, string ar, string descEn, string descAr,
+        NotificationChannel defaultOn) =>
+        new(key, NotificationCategories.Inbox, en, ar, descEn, descAr, Both, defaultOn, None,
+            NotificationAudience.Personal, NotifyActor: false, IsHighPriority: false, Throttle: null);
 
     private static NotificationTypeDefinition W(string key, string en, string ar, string descEn, string descAr,
         NotificationChannel defaultOn, TimeSpan? throttle, bool high = false) =>

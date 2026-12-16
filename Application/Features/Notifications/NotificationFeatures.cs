@@ -66,12 +66,12 @@ internal sealed class DeleteNotificationCommandHandler(INotificationInbox inbox)
     public Task<Result> HandleAsync(DeleteNotificationCommand command, CancellationToken ct = default) => inbox.DeleteAsync(command.Id, ct);
 }
 
-public sealed record GetMyActionsQuery : IQuery<IReadOnlyList<PendingActionItem>>;
+public sealed record GetMyActionsQuery(IReadOnlyList<string>? Kinds = null) : IQuery<IReadOnlyList<PendingActionItem>>;
 
 internal sealed class GetMyActionsQueryHandler(INotificationInbox inbox) : IQueryHandler<GetMyActionsQuery, IReadOnlyList<PendingActionItem>>
 {
     public async Task<Result<IReadOnlyList<PendingActionItem>>> HandleAsync(GetMyActionsQuery query, CancellationToken ct = default) =>
-        Result.Success(await inbox.MyActionsAsync(ct));
+        Result.Success(await inbox.MyActionsAsync(query.Kinds, ct));
 }
 
 public sealed record GetNotificationCatalogQuery : IQuery<NotificationCatalogResponse>;
