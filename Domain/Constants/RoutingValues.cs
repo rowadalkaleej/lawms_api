@@ -73,8 +73,11 @@ public static class RoutingCancelCauses
     public const string RecordCancelled = "record_cancelled";
     public const string AccessRemoved = "access_removed";
     public const string RecordReassigned = "record_reassigned";
+    /// <summary>The record was archived: its open routings (e.g. response kept open after close, V5) end (review RS1).</summary>
+    public const string RecordArchived = "record_archived";
 
-    public static bool IsValid(string? value) => value is Sender or RecordClosed or RecordCancelled or AccessRemoved or RecordReassigned;
+    public static bool IsValid(string? value) =>
+        value is Sender or RecordClosed or RecordCancelled or AccessRemoved or RecordReassigned or RecordArchived;
 }
 
 /// <summary>What a routing is about (03-design §2). Later: report, correspondence, document.</summary>

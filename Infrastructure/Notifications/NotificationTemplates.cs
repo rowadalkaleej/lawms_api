@@ -381,6 +381,7 @@ internal static class NotificationTemplates
                         RoutingCancelCauses.RecordCancelled => ("because the record was cancelled", "لأن السجل أُلغي"),
                         RoutingCancelCauses.AccessRemoved => ("because you no longer have access to the record", "لأنك لم تعد تملك الوصول إلى السجل"),
                         RoutingCancelCauses.RecordReassigned => ("because the task was given to someone else", "لأن المهمة أُسندت إلى شخص آخر"),
+                        RoutingCancelCauses.RecordArchived => ("because the record was archived", "لأن السجل أُرشف"),
                         _ => ("by its sender", "من قِبل مرسلها"),
                     };
                     return (ar ? $"أُلغيت {Get(c, "ref")}" : $"{Get(c, "ref")} was cancelled",

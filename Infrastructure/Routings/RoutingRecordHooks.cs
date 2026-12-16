@@ -41,9 +41,18 @@ internal sealed class RoutingRecordHooks(
         return [.. parties.SelectMany(p => new[] { p.FromUserId, p.ToUserId }).Distinct().Where(u => !item.IsOnItem(u))];
     }
 
-    /// <summary>A confidentiality change re-titles the open routing.act reminders (reference only for confidential records).</summary>
+    /// <summary>
+    /// Archive (review RS1): the open routings of the item and its tasks end with cause <c>record_archived</c>, so nobody
+    /// keeps getting reminders they can't act on. A confidentiality change re-titles the open routing.act reminders.
+    /// </summary>
     public async Task OnChangedAsync(WorkItem item, CancellationToken ct = default)
     {
+        if (item.IsArchived)
+        {
+            await CancelAsync(await OpenOf(db.Routings.Where(r => r.WorkItemId == item.Id)).ToListAsync(ct), RoutingCancelCauses.RecordArchived,
+                item.ArchiveReason, ct);
+            return;
+        }
         var open = await db.Routings.AsNoTracking()
             .Where(r => r.WorkItemId == item.Id && (r.Status == RoutingStatuses.Received || r.Status == RoutingStatuses.InAction)).ToListAsync(ct);
         if (open.Count == 0) return;
@@ -100,6 +109,11 @@ internal sealed class RoutingRecordHooks(
             task.StatusReason, ct);
     }
 
+    /// <summary>Archive (review RS1): the task's open routings end with cause <c>record_archived</c>.</summary>
+    public async Task OnArchivedAsync(WorkTask task, CancellationToken ct = default) =>
+        await CancelAsync(await OpenOf(db.Routings.Where(r => r.SubjectKind == RoutingSubjectKinds.Task && r.SubjectId == task.Id)).ToListAsync(ct),
+            RoutingCancelCauses.RecordArchived, task.ArchiveReason, ct);
+
     /// <summary>The new assignee did not ask for the delegation: an active one ends (03-design §6).</summary>
     public async Task OnReassignedAsync(WorkTask task, Guid? previousAssignee, bool viaRouting, CancellationToken ct = default)
     {
@@ -118,6 +132,9 @@ internal sealed class RoutingRecordHooks(
     }
 
     // ── helpers ──
+
+    private static IQueryable<Routing> OpenOf(IQueryable<Routing> q) =>
+        q.Where(r => r.Status == RoutingStatuses.Received || r.Status == RoutingStatuses.InAction);
 
     private async Task CancelAsync(List<Routing> open, string cause, string? reason, CancellationToken ct)
     {

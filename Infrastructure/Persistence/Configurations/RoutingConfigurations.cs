@@ -17,7 +17,7 @@ internal sealed class RoutingConfiguration : IEntityTypeConfiguration<Routing>
             t.HasCheckConstraint("ck_routings_priority", "priority IN ('low','medium','high','urgent')");
             t.HasCheckConstraint("ck_routings_status", "status IN ('received','in_action','completed','returned','cancelled')");
             t.HasCheckConstraint("ck_routings_cancel_cause_value",
-                "cancel_cause IS NULL OR cancel_cause IN ('sender','record_closed','record_cancelled','access_removed','record_reassigned')");
+                "cancel_cause IS NULL OR cancel_cause IN ('sender','record_closed','record_cancelled','access_removed','record_reassigned','record_archived')");
             t.HasCheckConstraint("ck_routings_chain_depth", "chain_depth BETWEEN 0 AND 10");
             t.HasCheckConstraint("ck_routings_not_self", "from_user_id <> to_user_id");
             t.HasCheckConstraint("ck_routings_info_no_due", "purpose NOT IN ('information','transfer') OR due_date IS NULL");

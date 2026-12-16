@@ -382,6 +382,38 @@ public sealed class RoutingTests(LawmsApiFactory factory)
     }
 
     [Fact]
+    public async Task Archiving_a_closed_item_or_a_done_task_cancels_the_response_routings_left_open()
+    {
+        var owner = await PersonAsync([.. Employee, P.WorkItems.CloseWithoutApproval, P.WorkItems.Archive, P.Tasks.Archive]);
+        var a = await PersonAsync(Employee);
+        var item = await ItemAsync(owner);
+        var response = (await RouteAsync(owner, RoutingSubjectKinds.WorkItem, item.Id, RoutingPurposes.Response, [a.Id])).Routings[0];
+        var wi = await OkAsync<WorkItemDetail>(HttpMethod.Get, $"/api/work-items/{item.Reference}", owner);
+        await OkAsync<CloseWorkItemResponse>(HttpMethod.Post, $"/api/work-items/{item.Id}/close", owner, new CloseWorkItemRequest("Renewed", null, null, wi.Version));
+        (await RowAsync(response.Id)).Status.Should().Be(RoutingStatuses.Received);
+
+        wi = await OkAsync<WorkItemDetail>(HttpMethod.Get, $"/api/work-items/{item.Reference}", owner);
+        await OkAsync<VersionResponse>(HttpMethod.Post, $"/api/work-items/{item.Id}/archive", owner, new ReasonRequest("Finished and filed", wi.Version));
+        var row = await RowAsync(response.Id);
+        row.Status.Should().Be(RoutingStatuses.Cancelled);
+        row.CancelCause.Should().Be(RoutingCancelCauses.RecordArchived);
+        (await PendingAsync(response.Id)).Should().OnlyContain(p => p.ResolvedAtUtc != null);
+        (await EventsAsync(NotificationTypes.InboxCancelled, response.Id)).Should().Be(1);
+
+        var task = await TaskAsync(owner, assigneeId: owner.Id);
+        var onTask = (await RouteAsync(owner, RoutingSubjectKinds.Task, task.Id, RoutingPurposes.Response, [a.Id])).Routings[0];
+        var t = await OkAsync<TaskDetail>(HttpMethod.Get, $"/api/tasks/{task.Reference}", owner);
+        foreach (var line in t.Checklist)
+            await OkAsync<ChecklistItemDto>(HttpMethod.Put, $"/api/tasks/{task.Id}/checklist/{line.Id}", owner, new ChecklistUpdateRequest(null, true));
+        t = await OkAsync<TaskDetail>(HttpMethod.Get, $"/api/tasks/{task.Reference}", owner);
+        await OkAsync<TaskVersionResponse>(HttpMethod.Post, $"/api/tasks/{task.Id}/complete", owner, new { version = t.Version });
+        (await RowAsync(onTask.Id)).Status.Should().Be(RoutingStatuses.Received);
+        t = await OkAsync<TaskDetail>(HttpMethod.Get, $"/api/tasks/{task.Reference}", owner);
+        await OkAsync<TaskVersionResponse>(HttpMethod.Post, $"/api/tasks/{task.Id}/archive", owner, new ReasonRequest("Filed", t.Version));
+        (await RowAsync(onTask.Id)).CancelCause.Should().Be(RoutingCancelCauses.RecordArchived);
+    }
+
+    [Fact]
     public async Task Cancelling_an_item_cancels_all_open_routings_of_the_item_and_its_tasks()
     {
         var owner = await PersonAsync(Employee);

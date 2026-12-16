@@ -61,6 +61,9 @@ public interface ITaskLifecycleHook
     /// <summary>The task is done or cancelled (status already changed).</summary>
     Task OnFinishedAsync(WorkTask task, CancellationToken ct = default);
 
+    /// <summary>The task was archived (status unchanged; it is done or cancelled).</summary>
+    Task OnArchivedAsync(WorkTask task, CancellationToken ct = default);
+
     /// <summary>The task was given to someone else (<paramref name="viaRouting"/>: by an inbox transfer).</summary>
     Task OnReassignedAsync(WorkTask task, Guid? previousAssignee, bool viaRouting, CancellationToken ct = default);
 

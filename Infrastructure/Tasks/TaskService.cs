@@ -770,6 +770,8 @@ internal sealed class TaskService(
         var archived = l.Task.Archive(reason, Me, Now);
         if (archived.IsFailure) return archived.Error;
         Activity(l.Task, TaskActivityKinds.Archived, new { reason });
+        foreach (var hook in taskHooks)
+            await hook.OnArchivedAsync(l.Task, ct);
         return await SaveAsync(l, () => audit.LogAsync(AuditAction.TaskArchived, AuditOutcome.Success, TaskTexts.EntityName, l.Task.Id.ToString(),
             $"Archived task {l.Task.Reference}.", newValues: new { l.Task.Reference, l.Task.Status, Reason = reason }, ct: ct), ct);
     }

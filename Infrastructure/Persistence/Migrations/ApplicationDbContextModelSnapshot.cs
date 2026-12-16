@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215220237_AddInboxAndRouting";
+    public override string LastMigrationId => "20261216051932_AddRoutingArchivedCause";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1946,7 +1946,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_routings_cancel_cause", "(status = 'cancelled') = (cancel_cause IS NOT NULL)");
 
-                        t.HasCheckConstraint("ck_routings_cancel_cause_value", "cancel_cause IS NULL OR cancel_cause IN ('sender','record_closed','record_cancelled','access_removed','record_reassigned')");
+                        t.HasCheckConstraint("ck_routings_cancel_cause_value", "cancel_cause IS NULL OR cancel_cause IN ('sender','record_closed','record_cancelled','access_removed','record_reassigned','record_archived')");
 
                         t.HasCheckConstraint("ck_routings_chain_depth", "chain_depth BETWEEN 0 AND 10");
 
