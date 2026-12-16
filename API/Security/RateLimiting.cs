@@ -21,6 +21,8 @@ public sealed class RateLimitOptions
     public int WorkItemDeletesPerUserPerHour { get; init; } = 10;         // feature 05, 11 §5
     public int TaskWritesPerUserPerMinute { get; init; } = 60;            // feature 06: board drags, checklist ticks
     public int RoutingWritesPerUserPerMinute { get; init; } = 60;         // feature 07, 05-api §4 (a send counts once)
+    public int KpiWritesPerUserPerMinute { get; init; } = 30;             // feature 08, 05-api: evaluation, excuses, time, settings
+    public int KpiExportsPerUserPerHour { get; init; } = 20;              // feature 08 X6
 }
 
 public static class RateLimitPolicies
@@ -38,6 +40,8 @@ public static class RateLimitPolicies
     public const string WorkItemDelete = "work-item-delete";
     public const string TaskWrite = "task-write";
     public const string RoutingWrite = "routing-write";
+    public const string KpiWrite = "kpi-write";
+    public const string KpiExport = "kpi-export";
 
     /// <summary>Per-IP limits (R19). Per-account limits live in the auth service, which knows the account.</summary>
     public static IServiceCollection AddAuthRateLimits(this IServiceCollection services, IConfiguration configuration)
@@ -83,6 +87,8 @@ public static class RateLimitPolicies
             options.AddPolicy(WorkItemDelete, http => PerUser(http, "wi-delete", limits.WorkItemDeletesPerUserPerHour, 60));
             options.AddPolicy(TaskWrite, http => PerUser(http, "task-write", limits.TaskWritesPerUserPerMinute));
             options.AddPolicy(RoutingWrite, http => PerUser(http, "routing-write", limits.RoutingWritesPerUserPerMinute));
+            options.AddPolicy(KpiWrite, http => PerUser(http, "kpi-write", limits.KpiWritesPerUserPerMinute));
+            options.AddPolicy(KpiExport, http => PerUser(http, "kpi-export", limits.KpiExportsPerUserPerHour, 60));
         });
         return services;
     }

@@ -222,8 +222,11 @@ internal sealed class TaskService(
         var (l, error) = await LoadForWorkAsync(id, r.Version, ct);
         if (l is null) return error!;
         var openSubtasks = await HasOpenSubtasksAsync(id, ct);
+        var today = await calendar.TodayAsync(ct);
         return await StatusAsync(l, null, t => t.Complete(r.ActualHours, openSubtasks, Now), async t =>
         {
+            // Feature 08 X12: the hours given on complete become a time entry; actual hours stay the logged sum.
+            await Kpis.TaskTime.ApplyActualHoursAsync(db, t, r.ActualHours, Me, today, Now, ct);
             await tracker.ResolveAllAsync(TaskPendingKinds.Start, t.Id.ToString(), PendingActionOutcome.Acted, ct);
             await tracker.ResolveAllAsync(TaskPendingKinds.Overdue, t.Id.ToString(), PendingActionOutcome.Acted, ct);
         }, ct);
@@ -570,6 +573,7 @@ internal sealed class TaskService(
         var before = new { task.EstimatedHours, task.ActualHours };
         var set = task.SetEffort(r.EstimatedHours, r.ActualHours, Now);
         if (set.IsFailure) return set.Error;
+        await Kpis.TaskTime.ApplyActualHoursAsync(db, task, r.ActualHours, Me, await calendar.TodayAsync(ct), Now, ct);   // feature 08 X12
         Activity(task, TaskActivityKinds.EffortChanged, new { before.EstimatedHours, before.ActualHours, estimated = task.EstimatedHours, actual = task.ActualHours });
         try
         {

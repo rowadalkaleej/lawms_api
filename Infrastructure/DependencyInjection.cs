@@ -251,6 +251,7 @@ public static class DependencyInjection
         services.AddScoped<IWorkItemLifecycleHook>(sp => sp.GetRequiredService<Kpis.KpiRecordHooks>());
         services.AddScoped<ITaskLifecycleHook>(sp => sp.GetRequiredService<Kpis.KpiRecordHooks>());
         services.AddScoped<Kpis.IKpiBackfill, Kpis.KpiBackfill>();
+        services.AddScoped<ITaskKpiService, Kpis.TaskKpiService>();
         services.AddHostedService<Kpis.KpiBackfillJob>();
         return services;
     }
