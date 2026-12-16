@@ -218,7 +218,7 @@ internal sealed class PerformanceService(ApplicationDbContext db, KpiScope scope
     }
 
     public async Task<Result<Application.Abstractions.Pagination.PagedResult<PerformanceRecord>>> RecordsAsync(Guid userId, string? kpi, string? preset,
-        DateOnly? from, DateOnly? to, int page, CancellationToken ct = default)
+        DateOnly? from, DateOnly? to, int page, CancellationToken ct = default, int pageSize = 50)
     {
         var denied = await scope.CheckPersonAsync(userId, Permissions.Performance.ViewTeam, ct);
         if (denied is not null) return denied;
@@ -235,7 +235,7 @@ internal sealed class PerformanceService(ApplicationDbContext db, KpiScope scope
             _ => (KpiFactKinds.TaskFinished, (string?)KpiOutcomes.Done),
         };
         page = Math.Max(1, page);
-        const int size = 50;
+        var size = Math.Clamp(pageSize, 1, KpiLimits.MaxExportRows + 1);
         var q = scope.Countable(db.KpiFacts.AsNoTracking(), userId)
             .Where(f => f.UserId == userId && f.Kind == kind && f.OccurredOn >= period.From && f.OccurredOn <= period.To);
         if (outcome is not null) q = q.Where(f => f.Outcome == outcome);

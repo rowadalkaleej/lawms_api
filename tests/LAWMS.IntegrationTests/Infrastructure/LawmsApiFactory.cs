@@ -88,7 +88,7 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         ("RateLimits:TaskWritesPerUserPerMinute", "10000"),
         ("RateLimits:RoutingWritesPerUserPerMinute", "10000"),
         ("RateLimits:KpiWritesPerUserPerMinute", "10000"),
-        ("RateLimits:KpiExportsPerUserPerHour", "10000"),
+        ("RateLimits:KpiExportsPerUserPerMinute", "10000"),
         ("RateLimits:WorkItemDeletesPerUserPerHour", "10000"),
         // Tests build their own roles; DefaultRoleSeederTests cover the startup seed.
         ("Database:SeedDefaultRoles", "false"),
@@ -106,6 +106,7 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         ("Tasks:JobEnabled", "false"),   // tests call ITaskJobRunner directly
         ("Routing:JobEnabled", "false"), // tests call IRoutingJobRunner directly
         ("Kpi:BackfillEnabled", "false"), // tests call IKpiBackfill directly
+        ("Kpi:JobsEnabled", "false"),     // tests call IKpiJobRunner directly
     ];
 
     /// <summary>Attachment files of this test run (feature 05); a fresh temp folder per run.</summary>

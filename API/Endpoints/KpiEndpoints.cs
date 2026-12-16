@@ -19,8 +19,9 @@ internal sealed class KpiEndpoints : IEndpoint
         var self = new SelfScopedAttribute();
         var checkedInService = new AnyAuthenticatedUserAttribute();   // "self or permission", checked per call (03-design §4)
         var w = app.MapGroup("/api/workload").WithTags("Workload").RequireAuthorization();
-        w.MapGet("/", async (IWorkloadService s, CancellationToken ct) => Ok(await s.TeamAsync(ct)))
-            .WithMetadata(new HasPermissionAttribute(Permissions.Workload.View))
+        w.MapGet("/", async (IWorkloadService s, IKpiExportService x, CancellationToken ct, string? format = null, string? lang = null) =>
+                Format(format) is { } bad ? bad : IsXlsx(format) ? File(await x.WorkloadAsync(lang, ct)) : Ok(await s.TeamAsync(ct)))
+            .WithMetadata(new HasPermissionAttribute(Permissions.Workload.View)).RequireRateLimiting(RateLimitPolicies.KpiExport)
             .WithSummary("Team workload rows (visible counts, load level from all work).").Produces<WorkloadTeam>().ProducesProblem(403);
         w.MapGet("/me", async (IWorkloadService s, CancellationToken ct) => Ok(await s.MeAsync(ct))).WithMetadata(self)
             .WithSummary("My own load card.").Produces<WorkloadRow>();
@@ -44,9 +45,11 @@ internal sealed class KpiEndpoints : IEndpoint
         p.MapGet("/me", async (IPerformanceService s, CancellationToken ct, string? preset = null, DateOnly? from = null, DateOnly? to = null) =>
                 Ok(await s.MeAsync(preset, from, to, ct))).WithMetadata(self)
             .WithSummary("My KPIs for a period.").Produces<PersonPerformance>().ProducesProblem(400);
-        p.MapGet("/team", async (IPerformanceService s, CancellationToken ct, string? preset = null, DateOnly? from = null, DateOnly? to = null) =>
-                Ok(await s.TeamAsync(preset, from, to, ct)))
-            .WithMetadata(new HasPermissionAttribute(Permissions.Performance.ViewTeam))
+        p.MapGet("/team", async (IPerformanceService s, IKpiExportService x, CancellationToken ct, string? preset = null, DateOnly? from = null,
+                DateOnly? to = null, string? format = null, string? lang = null) =>
+                Format(format) is { } bad ? bad
+                : IsXlsx(format) ? File(await x.TeamPerformanceAsync(preset, from, to, lang, ct)) : Ok(await s.TeamAsync(preset, from, to, ct)))
+            .WithMetadata(new HasPermissionAttribute(Permissions.Performance.ViewTeam)).RequireRateLimiting(RateLimitPolicies.KpiExport)
             .WithSummary("One row per listed person.").Produces<PerformanceTeam>().ProducesProblem(403);
         p.MapGet("/{userId:guid}", async (Guid userId, IPerformanceService s, CancellationToken ct, string? preset = null, DateOnly? from = null,
                 DateOnly? to = null) => Ok(await s.PersonAsync(userId, preset, from, to, ct))).WithMetadata(checkedInService)
@@ -55,13 +58,21 @@ internal sealed class KpiEndpoints : IEndpoint
         p.MapGet("/{userId:guid}/trend", async (Guid userId, IPerformanceService s, CancellationToken ct, int months = 6) =>
                 Ok(await s.TrendAsync(userId, months, ct))).WithMetadata(checkedInService)
             .WithSummary("Monthly series for the person.").Produces<PerformanceTrend>().ProducesProblem(403);
-        p.MapGet("/{userId:guid}/records", async (Guid userId, IPerformanceService s, CancellationToken ct, string? kpi = null, string? preset = null,
-                DateOnly? from = null, DateOnly? to = null, int page = 1) => Ok(await s.RecordsAsync(userId, kpi, preset, from, to, page, ct))).WithMetadata(checkedInService)
+        p.MapGet("/{userId:guid}/records", async (Guid userId, IPerformanceService s, IKpiExportService x, CancellationToken ct, string? kpi = null,
+                string? preset = null, DateOnly? from = null, DateOnly? to = null, int page = 1, string? format = null, string? lang = null) =>
+                Format(format) is { } bad ? bad
+                : IsXlsx(format) ? File(await x.PersonRecordsAsync(userId, kpi, preset, from, to, lang, ct))
+                : Ok(await s.RecordsAsync(userId, kpi, preset, from, to, page, ct))).WithMetadata(checkedInService)
+            .RequireRateLimiting(RateLimitPolicies.KpiExport)
             .WithSummary("Records behind a number (visible records only).").Produces<PagedResult<PerformanceRecord>>().ProducesProblem(403);
 
-        app.MapGet("/api/dashboard", async (IDashboardService s, CancellationToken ct, string? preset = null, DateOnly? from = null, DateOnly? to = null,
-                Guid? categoryId = null, Guid? userId = null) => Ok(await s.GetAsync(preset, from, to, categoryId, userId, ct)))
+        app.MapGet("/api/dashboard", async (IDashboardService s, IKpiExportService x, CancellationToken ct, string? preset = null, DateOnly? from = null,
+                DateOnly? to = null, Guid? categoryId = null, Guid? userId = null, string? format = null, string? lang = null) =>
+                Format(format) is { } bad ? bad
+                : IsXlsx(format) ? File(await x.DashboardAsync(preset, from, to, categoryId, userId, lang, ct))
+                : Ok(await s.GetAsync(preset, from, to, categoryId, userId, ct)))
             .WithTags("Dashboard").RequireAuthorization().WithMetadata(new HasPermissionAttribute(Permissions.Dashboard.View))
+            .RequireRateLimiting(RateLimitPolicies.KpiExport)
             .WithSummary("Tiles, trend, active items by category, overdue list.").Produces<Dashboard>().ProducesProblem(403);
 
         var k = app.MapGroup("/api/kpi-settings").WithTags("KPI settings").RequireAuthorization()
@@ -130,4 +141,14 @@ internal sealed class KpiEndpoints : IEndpoint
     private static IResult NoContent(Result r) => r.IsSuccess ? Results.NoContent() : r.ToProblem();
 
     private static IResult Ok<T>(Result<T> r) => r.IsSuccess ? Results.Ok(r.Value) : r.ToProblem();
+
+    // X6: the page endpoints also answer ?format=xlsx (rule V and permissions are the screen's; limited by "kpi-export").
+    private static bool IsXlsx(string? format) => string.Equals(format, "xlsx", StringComparison.OrdinalIgnoreCase);
+
+    private static IResult? Format(string? format) =>
+        format is null || IsXlsx(format) || string.Equals(format, "json", StringComparison.OrdinalIgnoreCase)
+            ? null : Result.Failure(Domain.Errors.KpiErrors.ExportFormatInvalid).ToProblem();
+
+    private static IResult File(Result<KpiFile> r) =>
+        r.IsSuccess ? Results.File(r.Value.Content, KpiFile.ContentType, r.Value.FileName) : r.ToProblem();
 }

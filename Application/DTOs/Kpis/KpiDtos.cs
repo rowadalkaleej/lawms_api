@@ -143,3 +143,10 @@ public sealed record OverviewTeam(int Overloaded, int OverdueTotal, int ReviewsW
 public sealed record OverviewKpis(WorkloadRow Load, int DueSoon, KpiRate OnTimeRate, decimal? OnTimeTarget, int ReviewsWaiting, OverviewTeam? Team);
 
 public sealed record SummaryGeneratedRequest(DateOnly From, DateOnly To);
+
+// ── X6 export ──
+
+public sealed record KpiFile(byte[] Content, string FileName)
+{
+    public const string ContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+}

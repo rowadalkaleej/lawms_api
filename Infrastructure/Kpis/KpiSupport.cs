@@ -24,8 +24,13 @@ internal sealed class KpiScope(
     WorkingTimeStore workingTime,
     TimeProvider time)
 {
-    public Guid Me => currentUser.UserId;
-    public WorkItemViewer Viewer => items.CurrentViewer;
+    private WorkItemViewer? _actAs;
+
+    /// <summary>Jobs (digest X4, alerts X5) compute numbers as another viewer: rule V then uses that person's rights.</summary>
+    public void ActAs(WorkItemViewer viewer) { _actAs = viewer; }
+
+    public Guid Me => _actAs?.UserId ?? currentUser.UserId;
+    public WorkItemViewer Viewer => _actAs ?? items.CurrentViewer;
     public DateTime Now => time.GetUtcNow().UtcDateTime;
 
     private KpiSettings? _settings;

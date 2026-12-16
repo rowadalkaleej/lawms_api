@@ -21,7 +21,7 @@ public interface IPerformanceService
     Task<Result<PerformanceTeam>> TeamAsync(string? preset, DateOnly? from, DateOnly? to, CancellationToken ct = default);
     Task<Result<PerformanceTrend>> TrendAsync(Guid userId, int months, CancellationToken ct = default);
     Task<Result<PagedResult<PerformanceRecord>>> RecordsAsync(Guid userId, string? kpi, string? preset, DateOnly? from, DateOnly? to, int page,
-        CancellationToken ct = default);
+        CancellationToken ct = default, int pageSize = 50);
 }
 
 /// <summary>Dashboard (03-design §6.3).</summary>
@@ -52,4 +52,28 @@ public interface IKpiExtrasService
     Task<Result<RoutingReport>> RoutingReportAsync(string? preset, DateOnly? from, DateOnly? to, Guid? onlyUser, CancellationToken ct = default);
     Task<OverviewKpis> OverviewAsync(CancellationToken ct = default);
     Task<Result> SummaryGeneratedAsync(Guid userId, SummaryGeneratedRequest request, CancellationToken ct = default);
+}
+
+/// <summary>Excel copies of the KPI pages (09-added-features X6): same rules as the screens (rule V), at most 10 000 rows, audited.</summary>
+public interface IKpiExportService
+{
+    Task<Result<KpiFile>> WorkloadAsync(string? lang, CancellationToken ct = default);
+    Task<Result<KpiFile>> TeamPerformanceAsync(string? preset, DateOnly? from, DateOnly? to, string? lang, CancellationToken ct = default);
+    Task<Result<KpiFile>> PersonRecordsAsync(Guid userId, string? kpi, string? preset, DateOnly? from, DateOnly? to, string? lang,
+        CancellationToken ct = default);
+    Task<Result<KpiFile>> DashboardAsync(string? preset, DateOnly? from, DateOnly? to, Guid? categoryId, Guid? userId, string? lang,
+        CancellationToken ct = default);
+}
+
+/// <summary>Runs the KPI jobs once (X4 digest, X5 alerts); the hosted jobs call these on a timer, tests call them directly.</summary>
+public interface IKpiJobRunner
+{
+    /// <summary>
+    /// Sends the weekly digest when it is due (first working day of the week, from the digest hour). <paramref name="force"/> skips the
+    /// day / hour check; <paramref name="only"/> limits the recipients (tests).
+    /// </summary>
+    Task<int> DigestAsync(bool force = false, IReadOnlyCollection<Guid>? only = null, CancellationToken ct = default);
+
+    /// <summary>Load and overdue alerts, once per person per day.</summary>
+    Task<int> AlertsAsync(CancellationToken ct = default);
 }

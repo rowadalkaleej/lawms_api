@@ -45,6 +45,7 @@ public static class KpiErrors
     public static readonly Error TimerRunning = Error.Conflict("Kpi.TimerRunning", "You already have a timer running. Stop it first.");
     public static readonly Error TimerNotRunning = Error.Conflict("Kpi.TimerNotRunning", "No timer is running on this task.");
     public static readonly Error TaskClosed = Error.Conflict("Kpi.TaskClosed", "The task is archived or not open.");
+    public static readonly Error ExportFormatInvalid = Error.BadRequest("Kpi.ExportFormatInvalid", "format must be json or xlsx.");
     public static readonly Error ExportTooLarge = Error.BadRequest("Kpi.ExportTooLarge", "The export is limited to 10,000 rows. Narrow the period.");
     public static readonly Error Concurrency = Error.Conflict("Kpi.Concurrency", "Someone else changed this. Reload and try again.");
 }
