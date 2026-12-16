@@ -302,6 +302,21 @@ public sealed class KpiTarget
     {
         KpiCode = code, Target = target, Direction = direction, WarnMargin = margin, UpdatedById = by, UpdatedAtUtc = nowUtc,
     };
+
+    public void Update(decimal target, decimal margin, Guid by, DateTime nowUtc)
+    {
+        Target = target;
+        WarnMargin = margin;
+        UpdatedById = by;
+        UpdatedAtUtc = nowUtc;
+    }
+
+    /// <summary>Percent KPIs 0–100, others 0–10 000; margin 0 to the target's scale (X3).</summary>
+    public static bool Valid(KpiDefinition k, decimal target, decimal margin)
+    {
+        var max = k.Unit == Constants.KpiUnits.Percent ? 100m : k.Unit == Constants.KpiUnits.Score ? 5m : 10_000m;
+        return k.Available && k.Direction != Constants.KpiDirections.Neutral && target >= 0 && target <= max && margin >= 0 && margin <= max;
+    }
 }
 
 /// <summary>An excused delay request on a late task (X11, Q38).</summary>

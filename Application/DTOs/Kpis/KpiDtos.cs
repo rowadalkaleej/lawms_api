@@ -52,9 +52,10 @@ public sealed record PerformanceKpis(
 
 public sealed record PerformanceRow(KpiPerson Person, PerformanceKpis Kpis);
 
-public sealed record PerformanceTeam(KpiPeriod Period, IReadOnlyList<PerformanceRow> Rows);
+/// <summary><c>TeamMedians</c>: X15 benchmark per KPI code, only where at least 3 people have a value (Q42).</summary>
+public sealed record PerformanceTeam(KpiPeriod Period, IReadOnlyList<PerformanceRow> Rows, IReadOnlyDictionary<string, double> TeamMedians);
 
-public sealed record PersonPerformance(KpiPeriod Period, KpiPerson Person, PerformanceKpis Kpis, bool IsSelf);
+public sealed record PersonPerformance(KpiPeriod Period, KpiPerson Person, PerformanceKpis Kpis, bool IsSelf, IReadOnlyDictionary<string, double> TeamMedians);
 
 public sealed record TrendPoint(string Month, int Assigned, int Completed, int? OnTimeRate, double? CompletionDaysMedian,
     double? ReviewHoursMedian, double? Quality);
@@ -104,3 +105,41 @@ public sealed record KpiSettingsRequest(
 
 /// <summary>Q8: KPI records a delete would keep or remove (delete dialog).</summary>
 public sealed record KpiHistoryCount(int Facts, int People);
+
+// ── added features (09-added-features) ──
+
+/// <summary>X2: a person's own capacity; <c>ValidUntil</c> null = until removed.</summary>
+public sealed record CapacityRequest(int CapacityPoints, string? Reason, DateOnly? ValidUntil);
+
+public sealed record PersonCapacity(Guid UserId, int CapacityPoints, string Reason, DateOnly? ValidUntil, int SharedCapacity);
+
+public sealed record KpiTargetDto(string KpiCode, decimal Target, string Direction, decimal WarnMargin, DateTime UpdatedAtUtc);
+
+/// <summary>X3: <c>Target</c> null removes the KPI's target.</summary>
+public sealed record KpiTargetInput(string KpiCode, decimal? Target, decimal WarnMargin);
+
+public sealed record KpiTargetsRequest(IReadOnlyList<KpiTargetInput>? Targets);
+
+public sealed record ForecastCell(DateOnly WeekStart, int Points, int Capacity, string Level);
+
+public sealed record ForecastRow(KpiPerson Person, IReadOnlyList<ForecastCell> Weeks, int UndatedPoints, int OverduePoints);
+
+public sealed record WorkloadForecast(IReadOnlyList<DateOnly> WeekStarts, IReadOnlyList<ForecastRow> Rows);
+
+public sealed record AssignCandidate(KpiPerson Person, int LoadPercent, string LoadLevel, bool OnItem);
+
+public sealed record CategoryKpiRow(string Kind, Guid? Id, string LabelEn, string LabelAr, int Completed, KpiRate OnTimeRate,
+    double? CompletionDaysMedian, double? ReviewHoursMedian, int OpenNow);
+
+public sealed record CategoryKpis(KpiPeriod Period, IReadOnlyList<CategoryKpiRow> Categories, IReadOnlyList<CategoryKpiRow> TaskTypes);
+
+public sealed record RoutingReportRow(KpiPerson Person, int Answered, int Returned, KpiMedian AcknowledgeHours, KpiMedian ResponseHours,
+    KpiRate OnTimeRate, KpiRate ReturnedRate, int OpenNow, int OverdueNow, IReadOnlyDictionary<string, int> ByPurpose);
+
+public sealed record RoutingReport(KpiPeriod Period, IReadOnlyList<RoutingReportRow> Rows);
+
+public sealed record OverviewTeam(int Overloaded, int OverdueTotal, int ReviewsWaiting);
+
+public sealed record OverviewKpis(WorkloadRow Load, int DueSoon, KpiRate OnTimeRate, decimal? OnTimeTarget, int ReviewsWaiting, OverviewTeam? Team);
+
+public sealed record SummaryGeneratedRequest(DateOnly From, DateOnly To);

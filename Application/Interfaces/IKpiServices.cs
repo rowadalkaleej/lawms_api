@@ -37,3 +37,19 @@ public interface IKpiSettingsService
     Task<Result<KpiSettingsDto>> UpdateAsync(KpiSettingsRequest request, CancellationToken ct = default);
     Task<Result<KpiHistoryCount>> HistoryCountAsync(Guid? workItemId, Guid? taskId, CancellationToken ct = default);
 }
+
+/// <summary>Added KPI features (09-added-features X2, X3, X7, X8, X9, X10, X14, X16).</summary>
+public interface IKpiExtrasService
+{
+    Task<Result<PersonCapacity>> SetCapacityAsync(Guid userId, CapacityRequest request, CancellationToken ct = default);
+    Task<Result> ClearCapacityAsync(Guid userId, CancellationToken ct = default);
+    Task<PersonCapacity?> CapacityAsync(Guid userId, CancellationToken ct = default);
+    Task<IReadOnlyList<KpiTargetDto>> TargetsAsync(CancellationToken ct = default);
+    Task<Result<IReadOnlyList<KpiTargetDto>>> SetTargetsAsync(KpiTargetsRequest request, CancellationToken ct = default);
+    Task<Result<WorkloadForecast>> ForecastAsync(int weeks, CancellationToken ct = default);
+    Task<Result<IReadOnlyList<AssignCandidate>>> CandidatesAsync(Guid? taskId, Guid? workItemId, CancellationToken ct = default);
+    Task<Result<CategoryKpis>> CategoriesAsync(string? preset, DateOnly? from, DateOnly? to, CancellationToken ct = default);
+    Task<Result<RoutingReport>> RoutingReportAsync(string? preset, DateOnly? from, DateOnly? to, Guid? onlyUser, CancellationToken ct = default);
+    Task<OverviewKpis> OverviewAsync(CancellationToken ct = default);
+    Task<Result> SummaryGeneratedAsync(Guid userId, SummaryGeneratedRequest request, CancellationToken ct = default);
+}

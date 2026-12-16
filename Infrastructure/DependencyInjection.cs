@@ -257,6 +257,7 @@ public static class DependencyInjection
         services.AddScoped<IPerformanceService, Kpis.PerformanceService>();
         services.AddScoped<IDashboardService, Kpis.DashboardService>();
         services.AddScoped<IKpiSettingsService, Kpis.KpiSettingsService>();
+        services.AddScoped<IKpiExtrasService, Kpis.KpiExtrasService>();
         services.AddHostedService<Kpis.KpiBackfillJob>();
         return services;
     }

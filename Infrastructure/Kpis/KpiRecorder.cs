@@ -207,6 +207,27 @@ internal sealed class KpiRecorder(ApplicationDbContext db, WorkingTimeStore work
         if (fact is { Outcome: KpiOutcomes.Done }) fact.MarkExcused();
     }
 
+    // ── reports (X1 contract, filled by the Reports feature) ──
+
+    public async Task ReportSubmittedAsync(Guid reportId, Guid authorId, Guid? workItemId, DateOnly? dueDate, CancellationToken ct = default)
+    {
+        var cal = await CalendarAsync(ct);
+        var now = Now;
+        var item = await ItemAsync(workItemId, ct);
+        db.KpiFacts.Add(KpiFact.Create(new KpiFactDraft(KpiFactKinds.ReportSubmitted, authorId, now, cal.LocalDate(now), KpiSubjectKinds.Report,
+            reportId, reportId, workItemId, item.Level, item.CategoryId, DueDate: dueDate, OnTime: KpiMath.OnTime(dueDate, cal.LocalDate(now)))));
+    }
+
+    public async Task ReportDecidedAsync(Guid reportId, Guid authorId, Guid? workItemId, bool approved, short rounds, CancellationToken ct = default)
+    {
+        var cal = await CalendarAsync(ct);
+        var now = Now;
+        var item = await ItemAsync(workItemId, ct);
+        db.KpiFacts.Add(KpiFact.Create(new KpiFactDraft(KpiFactKinds.ReportDecided, authorId, now, cal.LocalDate(now), KpiSubjectKinds.Report,
+            reportId, reportId, workItemId, item.Level, item.CategoryId, Outcome: approved ? KpiOutcomes.Approved : KpiOutcomes.ChangesRequested,
+            ReworkCount: rounds)));
+    }
+
     // ── delete (Q8) ──
 
     private IQueryable<KpiFact> OfItem(Guid workItemId) => db.KpiFacts.Where(f => f.WorkItemId == workItemId || f.RecordId == workItemId);

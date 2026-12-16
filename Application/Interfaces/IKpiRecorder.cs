@@ -35,6 +35,12 @@ public interface IKpiRecorder
     /// <summary>X11: an approved excuse marks the task's completion fact as excused / on time.</summary>
     Task DelayExcusedAsync(Guid taskId, CancellationToken ct = default);
 
+    /// <summary>X1 contract for the Reports feature (Q31): a report was submitted by its author.</summary>
+    Task ReportSubmittedAsync(Guid reportId, Guid authorId, Guid? workItemId, DateOnly? dueDate, CancellationToken ct = default);
+
+    /// <summary>X1: a report was approved (or sent back) after <paramref name="rounds"/> change requests.</summary>
+    Task ReportDecidedAsync(Guid reportId, Guid authorId, Guid? workItemId, bool approved, short rounds, CancellationToken ct = default);
+
     /// <summary>Q8 "remove": deletes the facts of a work item and of everything under it. Returns how many went.</summary>
     Task<int> RemoveForWorkItemAsync(Guid workItemId, CancellationToken ct = default);
 

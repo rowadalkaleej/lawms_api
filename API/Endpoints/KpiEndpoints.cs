@@ -76,7 +76,58 @@ internal sealed class KpiEndpoints : IEndpoint
                 Ok(await s.HistoryCountAsync(workItemId, taskId, ct))).WithMetadata(checkedInService)
             .WithTags("KPI settings").RequireAuthorization()
             .WithSummary("Q8: KPI records a delete would keep or remove (needs the delete permission).").Produces<KpiHistoryCount>().ProducesProblem(403);
+
+        // ── added features (09-added-features) ──
+        w.MapGet("/forecast", async (IKpiExtrasService s, CancellationToken ct, int weeks = 4) => Ok(await s.ForecastAsync(weeks, ct)))
+            .WithMetadata(new HasPermissionAttribute(Permissions.Workload.View))
+            .WithSummary("X8: load points of open tasks due per week against weekly capacity.").Produces<WorkloadForecast>();
+        w.MapGet("/candidates", async (IKpiExtrasService s, CancellationToken ct, Guid? taskId = null, Guid? workItemId = null) =>
+                Ok(await s.CandidatesAsync(taskId, workItemId, ct)))
+            .WithMetadata(new HasPermissionAttribute(Permissions.Workload.View))
+            .WithSummary("X9: people with their load level, lightest first, flagged when not on a confidential item.")
+            .Produces<IReadOnlyList<AssignCandidate>>();
+        w.MapGet("/{userId:guid}/capacity", async (Guid userId, IKpiExtrasService s, CancellationToken ct) =>
+                await s.CapacityAsync(userId, ct) is { } c ? Results.Ok(c) : Results.NoContent())
+            .WithMetadata(new HasPermissionAttribute(Permissions.Workload.View))
+            .WithSummary("X2: the person's own capacity, or 204 when the shared one applies.").Produces<PersonCapacity>().Produces(204);
+        w.MapPut("/{userId:guid}/capacity", async (Guid userId, [FromBody] CapacityRequest body, IKpiExtrasService s, CancellationToken ct) =>
+                Ok(await s.SetCapacityAsync(userId, body, ct))).RequireRateLimiting(RateLimitPolicies.KpiWrite)
+            .WithMetadata(new HasPermissionAttribute(Permissions.Workload.View))
+            .WithSummary("X2: set a person's capacity with a reason and an optional end date.").Produces<PersonCapacity>().ProducesProblem(400);
+        w.MapDelete("/{userId:guid}/capacity", async (Guid userId, IKpiExtrasService s, CancellationToken ct) =>
+                NoContent(await s.ClearCapacityAsync(userId, ct))).RequireRateLimiting(RateLimitPolicies.KpiWrite)
+            .WithMetadata(new HasPermissionAttribute(Permissions.Workload.View)).WithSummary("X2: back to the shared capacity.").Produces(204);
+
+        p.MapGet("/team/routings", async (IKpiExtrasService s, CancellationToken ct, string? preset = null, DateOnly? from = null, DateOnly? to = null) =>
+                Ok(await s.RoutingReportAsync(preset, from, to, null, ct)))
+            .WithMetadata(new HasPermissionAttribute(Permissions.Performance.ViewTeam))
+            .WithSummary("X16: routings answered, response and acknowledge times, on time, returned, open and overdue now.").Produces<RoutingReport>();
+        p.MapGet("/me/routings", async (IKpiExtrasService s, Application.Abstractions.Authentication.ICurrentUser me, CancellationToken ct, string? preset = null, DateOnly? from = null,
+                DateOnly? to = null) => Ok(await s.RoutingReportAsync(preset, from, to, me.UserId, ct))).WithMetadata(self)
+            .WithSummary("X16: my own routing row.").Produces<RoutingReport>();
+        p.MapPost("/{userId:guid}/summary-generated", async (Guid userId, [FromBody] SummaryGeneratedRequest body, IKpiExtrasService s,
+                CancellationToken ct) => NoContent(await s.SummaryGeneratedAsync(userId, body, ct)))
+            .WithMetadata(new HasPermissionAttribute(Permissions.Performance.ViewTeam)).RequireRateLimiting(RateLimitPolicies.KpiWrite)
+            .WithSummary("X14: record that a performance summary was printed (nothing else is stored).").Produces(204);
+
+        app.MapGet("/api/dashboard/categories", async (IKpiExtrasService s, CancellationToken ct, string? preset = null, DateOnly? from = null,
+                DateOnly? to = null) => Ok(await s.CategoriesAsync(preset, from, to, ct)))
+            .WithTags("Dashboard").RequireAuthorization().WithMetadata(new HasPermissionAttribute(Permissions.Dashboard.View))
+            .WithSummary("X10: KPIs per work item category and per task type.").Produces<CategoryKpis>();
+
+        var targets = app.MapGroup("/api/kpi-targets").WithTags("KPI settings").RequireAuthorization();
+        targets.MapGet("/", async (IKpiExtrasService s, CancellationToken ct) => Results.Ok(await s.TargetsAsync(ct))).WithMetadata(checkedInService)
+            .WithSummary("X3: KPI targets (everyone reads them for the colours).").Produces<IReadOnlyList<KpiTargetDto>>();
+        targets.MapPut("/", async ([FromBody] KpiTargetsRequest body, IKpiExtrasService s, CancellationToken ct) => Ok(await s.SetTargetsAsync(body, ct)))
+            .WithMetadata(new HasPermissionAttribute(Permissions.Performance.ViewTeam)).RequireRateLimiting(RateLimitPolicies.KpiWrite)
+            .WithSummary("X3: set or remove targets (null target removes).").Produces<IReadOnlyList<KpiTargetDto>>().ProducesProblem(400);
+
+        app.MapGet("/api/overview/kpis", async (IKpiExtrasService s, CancellationToken ct) => Results.Ok(await s.OverviewAsync(ct)))
+            .WithTags("Overview").RequireAuthorization().WithMetadata(self)
+            .WithSummary("X7: my load, due soon, on-time rate, reviews waiting; team tiles for team viewers.").Produces<OverviewKpis>();
     }
+
+    private static IResult NoContent(Result r) => r.IsSuccess ? Results.NoContent() : r.ToProblem();
 
     private static IResult Ok<T>(Result<T> r) => r.IsSuccess ? Results.Ok(r.Value) : r.ToProblem();
 }

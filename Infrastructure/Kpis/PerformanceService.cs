@@ -44,11 +44,12 @@ internal sealed class PerformanceService(ApplicationDbContext db, KpiScope scope
         var (period, error) = await scope.PeriodAsync(preset, from, to, ct);
         if (error is not null) return error;
         var kpis = (await ComputeAsync([userId], period, userId, withSelfGap: true, ct))[userId];
+        var team = await ComputeAsync(await scope.WorkPeopleAsync(ct), period, null, withSelfGap: false, ct);
         var person = (await scope.PeopleAsync([userId], ct))[userId];
         if (userId != scope.Me)   // Q27: looking at someone else's page is audited (not the team table)
             await audit.LogAsync(AuditAction.PerformanceViewed, AuditOutcome.Success, "Performance", userId.ToString(),
                 $"Viewed the performance of {person.User.FullNameEn}.", newValues: new { period.From, period.To }, ct: ct);
-        return new PersonPerformance(period, person, kpis, userId == scope.Me);
+        return new PersonPerformance(period, person, kpis, userId == scope.Me, Benchmarks(team.Values));
     }
 
     public async Task<Result<PerformanceTeam>> TeamAsync(string? preset, DateOnly? from, DateOnly? to, CancellationToken ct = default)
@@ -64,7 +65,36 @@ internal sealed class PerformanceService(ApplicationDbContext db, KpiScope scope
         var kpis = await ComputeAsync(ids, period, null, withSelfGap: false, ct);
         var persons = await scope.PeopleAsync(ids, ct);
         var rows = ids.Where(persons.ContainsKey).Select(id => new PerformanceRow(persons[id], kpis[id]));
-        return new PerformanceTeam(period, [.. KpiScope.ByName(rows, r => r.Person)]);
+        var active = persons.Where(x => !x.Value.Inactive).Select(x => x.Key).ToHashSet();
+        return new PerformanceTeam(period, [.. KpiScope.ByName(rows, r => r.Person)], Benchmarks(kpis.Where(k => active.Contains(k.Key)).Select(k => k.Value)));
+    }
+
+    /// <summary>X15: median of the people's values per KPI, hidden when fewer than 3 people have one (Q42).</summary>
+    private static Dictionary<string, double> Benchmarks(IEnumerable<PerformanceKpis> rows)
+    {
+        var list = rows.ToList();
+        var values = new Dictionary<string, IEnumerable<double?>>
+        {
+            [KpiCatalog.Assigned] = list.Select(k => (double?)k.Assigned),
+            [KpiCatalog.Completed] = list.Select(k => (double?)k.Completed),
+            [KpiCatalog.CompletionRate] = list.Select(k => (double?)k.CompletionRate.Value),
+            [KpiCatalog.OnTimeRate] = list.Select(k => (double?)k.OnTimeRate.Value),
+            [KpiCatalog.CompletionDays] = list.Select(k => k.CompletionDays.Median),
+            [KpiCatalog.ReviewTurnaround] = list.Select(k => k.ReviewTurnaroundHours.Median),
+            [KpiCatalog.FirstPassRate] = list.Select(k => (double?)k.FirstPassRate.Value),
+            [KpiCatalog.RoutingResponse] = list.Select(k => k.RoutingResponseHours.Median),
+            [KpiCatalog.RoutingOnTime] = list.Select(k => (double?)k.RoutingOnTimeRate.Value),
+            [KpiCatalog.ItemsOnTime] = list.Select(k => (double?)k.ItemsOnTimeRate.Value),
+            [KpiCatalog.EffortAccuracy] = list.Select(k => (double?)k.EffortAccuracy.Value),
+            [KpiCatalog.Quality] = list.Select(k => k.Quality.Median),
+        };
+        var result = new Dictionary<string, double>();
+        foreach (var (code, raw) in values)
+        {
+            var have = raw.Where(v => v is not null).Select(v => v!.Value).ToList();
+            if (have.Count >= KpiLimits.BenchmarkMinPeople) result[code] = KpiScope.Round(KpiMath.Median(have))!.Value;
+        }
+        return result;
     }
 
     private async Task<Dictionary<Guid, PerformanceKpis>> ComputeAsync(IReadOnlyCollection<Guid> ids, KpiPeriod p, Guid? self, bool withSelfGap,
