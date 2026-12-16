@@ -139,6 +139,7 @@ public static class DependencyInjection
         services.AddWorkItems();
         services.AddTasks();
         services.AddRouting();
+        services.AddKpis();
 
         services.AddHostedService<SessionCleanupService>();
         services.AddHostedService<DailyMaintenanceService>();
@@ -236,6 +237,21 @@ public static class DependencyInjection
         services.AddScoped<ITaskLifecycleHook>(sp => sp.GetRequiredService<Routings.RoutingRecordHooks>());
         services.AddScoped<IRoutingJobRunner, Routings.RoutingJobRunner>();
         services.AddHostedService<Routings.RoutingOverdueJob>();
+        return services;
+    }
+
+    /// <summary>
+    /// Feature 08: workload and KPIs. The record hooks are registered after the task and routing hooks, so the tasks an item
+    /// close cancels are already changed when their KPI facts are written.
+    /// </summary>
+    private static IServiceCollection AddKpis(this IServiceCollection services)
+    {
+        services.AddScoped<IKpiRecorder, Kpis.KpiRecorder>();
+        services.AddScoped<Kpis.KpiRecordHooks>();
+        services.AddScoped<IWorkItemLifecycleHook>(sp => sp.GetRequiredService<Kpis.KpiRecordHooks>());
+        services.AddScoped<ITaskLifecycleHook>(sp => sp.GetRequiredService<Kpis.KpiRecordHooks>());
+        services.AddScoped<Kpis.IKpiBackfill, Kpis.KpiBackfill>();
+        services.AddHostedService<Kpis.KpiBackfillJob>();
         return services;
     }
 

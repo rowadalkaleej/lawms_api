@@ -72,6 +72,24 @@ public sealed class KpiFact
         Purpose = d.Purpose,
         Source = d.Source,
     };
+
+    /// <summary>A later event of a single kind (03 §6: re-done after reopen) replaces the row's content, keeping its id.</summary>
+    public void Replace(KpiFactDraft d)
+    {
+        var n = Create(d);
+        (UserId, OccurredAtUtc, OccurredOn, RecordId, WorkItemId, Level, CategoryId, TaskTypeId, Outcome, Priority, Complexity) =
+            (n.UserId, n.OccurredAtUtc, n.OccurredOn, n.RecordId, n.WorkItemId, n.Level, n.CategoryId, n.TaskTypeId, n.Outcome, n.Priority, n.Complexity);
+        (DueDate, OnTime, Extended, Excused, WorkingMinutes, AcknowledgeMinutes, Reviewed, ReworkCount, EstimatedHours, ActualHours, Score, Purpose, Source) =
+            (n.DueDate, n.OnTime, n.Extended, n.Excused, n.WorkingMinutes, n.AcknowledgeMinutes, n.Reviewed, n.ReworkCount, n.EstimatedHours,
+                n.ActualHours, n.Score, n.Purpose, n.Source);
+    }
+
+    /// <summary>X11: an approved excuse makes a late completion count as on time.</summary>
+    public void MarkExcused()
+    {
+        Excused = true;
+        if (DueDate is not null) OnTime = true;
+    }
 }
 
 /// <summary>What one fact is made of; the recorder fills it from the record (02-architecture §3.3).</summary>

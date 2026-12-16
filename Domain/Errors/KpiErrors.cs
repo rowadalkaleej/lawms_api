@@ -5,6 +5,8 @@ public static class KpiErrors
 {
     public static readonly Error PeriodInvalid = Error.BadRequest("Kpi.PeriodInvalid",
         "Choose a period of at most 366 days, from 2020-01-01, with the start before the end.");
+    public static readonly Error HistoryChoiceInvalid = Error.BadRequest("Kpi.HistoryChoiceInvalid",
+        "Choose keep or remove for the KPI history.");
     public static readonly Error PersonNotFound = Error.NotFound("Kpi.PersonNotFound", "This person isn't listed or doesn't exist.");
     public static readonly Error Forbidden = Error.Forbidden("Kpi.Forbidden", "You can't see this person's numbers.");
     public static readonly Error RedistributeTooMany = Error.BadRequest("Kpi.RedistributeTooMany", "Reassign at most 50 tasks at once.");

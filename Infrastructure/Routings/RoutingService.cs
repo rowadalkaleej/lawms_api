@@ -35,6 +35,7 @@ internal sealed class RoutingService(
     INotificationPublisher publisher,
     IAvailabilityReader availability,
     IAuditService audit,
+    IKpiRecorder kpis,
     TimeProvider time) : IRoutingService
 {
     private Guid Me => currentUser.UserId;
@@ -248,6 +249,7 @@ internal sealed class RoutingService(
         {
             await effects.ResolvePendingAsync(r, PendingActionOutcome.Acted, ct);
             effects.Activity(s, RoutingActivityKinds.Completed, Me, new { reference = r.Reference, purpose = r.Purpose });
+            await kpis.RoutingFinishedAsync(r, ct);   // feature 08: routing response time (Q24)
             var removable = r.Purpose == RoutingPurposes.Delegation && await AddedForRoutingAsync(r, s, ct);
             effects.Notify(r, s, NotificationTypes.InboxCompleted, r.FromUserId, Me,
                 ("responded", (r.Response is not null).ToString().ToLowerInvariant()), ("removable", removable.ToString().ToLowerInvariant()));
@@ -258,6 +260,7 @@ internal sealed class RoutingService(
         {
             await effects.ResolvePendingAsync(r, PendingActionOutcome.Acted, ct);
             effects.Activity(s, RoutingActivityKinds.Returned, Me, new { reference = r.Reference, purpose = r.Purpose });
+            await kpis.RoutingFinishedAsync(r, ct);
             effects.Notify(r, s, NotificationTypes.InboxReturned, r.FromUserId, Me);
         }, AuditAction.RoutingReturned, ct);
 

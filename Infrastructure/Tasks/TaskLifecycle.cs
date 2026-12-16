@@ -1,3 +1,4 @@
+using Application.Interfaces;
 using Domain.Errors;
 using Application.Abstractions.Notifications;
 using Infrastructure.Persistence;
@@ -13,6 +14,7 @@ internal sealed class TaskLifecycle(
     ApplicationDbContext db,
     INotificationPublisher publisher,
     IPendingActionTracker tracker,
+    IKpiRecorder kpis,
     TimeProvider time)
 {
     private DateTime Now => time.GetUtcNow().UtcDateTime;
@@ -20,6 +22,7 @@ internal sealed class TaskLifecycle(
     /// <summary><c>task.assigned</c> to the assignee, <c>task.participant_added</c> to participants, the start pending action.</summary>
     public async Task AnnounceAsync(WorkTask task, string confidentiality, Guid? actorId, CancellationToken ct)
     {
+        await kpis.TaskAssignedAsync(task, ct);   // feature 08: the task is now this person's work
         if (task.AssigneeId is { } a && a != actorId)
         {
             Notify(task, confidentiality, NotificationTypes.TaskAssigned, [a], actorId);

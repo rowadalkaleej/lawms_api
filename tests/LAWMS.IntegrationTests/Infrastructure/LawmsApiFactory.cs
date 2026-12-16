@@ -103,6 +103,7 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         ("Attachments:MaintenanceEnabled", "false"),
         ("Tasks:JobEnabled", "false"),   // tests call ITaskJobRunner directly
         ("Routing:JobEnabled", "false"), // tests call IRoutingJobRunner directly
+        ("Kpi:BackfillEnabled", "false"), // tests call IKpiBackfill directly
     ];
 
     /// <summary>Attachment files of this test run (feature 05); a fresh temp folder per run.</summary>
