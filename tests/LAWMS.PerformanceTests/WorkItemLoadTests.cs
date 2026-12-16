@@ -24,6 +24,19 @@ public sealed class PerformanceApiFactory : LawmsApiFactory
 
     protected override void ConfigureTestServices(IServiceCollection services) =>
         services.ConfigureDbContext<ApplicationDbContext>(o => o.AddInterceptors(Plans));
+
+    /// <summary>
+    /// No information-level log line per request: the load tests send thousands of requests and the console sink (the CI
+    /// log) then becomes part of what is measured. Warnings and errors still show.
+    /// </summary>
+    protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.UseSetting("Serilog:MinimumLevel:Default", "Warning");
+        builder.UseSetting("Serilog:MinimumLevel:Override:Microsoft", "Warning");
+        builder.UseSetting("Serilog:MinimumLevel:Override:Microsoft.AspNetCore", "Warning");
+        builder.UseSetting("Serilog:MinimumLevel:Override:Serilog.AspNetCore.RequestLoggingMiddleware", "Warning");
+    }
 }
 
 /// <summary>Runs EXPLAIN (ANALYZE, BUFFERS) for SELECTs on work items, with the same parameters, on the same connection.</summary>
