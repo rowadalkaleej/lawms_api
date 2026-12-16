@@ -265,4 +265,54 @@ public sealed class TaskKpiTests(LawmsApiFactory factory)
         var after = await OkAsync<TaskEvaluationDto>(HttpMethod.Put, $"/api/tasks/{task.Id}/evaluation", evaluator, Scores(2));
         after.Self!.Average.Should().Be(3m);
     }
+
+    // ── review 2026-12-16 ──
+
+    [Fact]
+    public async Task Requester_with_the_deadline_right_cannot_excuse_their_own_delay()
+    {
+        var lead = await PersonAsync(Manager);
+        var worker = await PersonAsync([.. Employee, P.Tasks.ExtendDeadline]);
+        var task = await TaskAsync(lead, null, worker.Id);
+        await _data.ExecuteAsync(db => db.Database.ExecuteSqlAsync(
+            $"UPDATE lawms.tasks SET start_date = current_date - 10, due_date = current_date - 3, original_due_date = current_date - 3 WHERE id = {task.Id}"));
+        await FinishAsync(task, worker);
+        var asked = await OkAsync<DelayExcuseState>(HttpMethod.Post, $"/api/tasks/{task.Id}/delay-excuse", worker,
+            new DelayExcuseRequest(DelayExcuseReasons.Other, "Waiting for the signed copy."));
+        asked.Excuse!.CanDecide.Should().BeFalse();
+        (await FailAsync(HttpMethod.Post, $"/api/tasks/{task.Id}/delay-excuse/decision", worker, new DelayExcuseDecisionRequest(true, null))).Code
+            .Should().Be("Kpi.ExcuseNotAllowed");
+        (await FactsAsync(task.Id)).Single(f => f.Kind == KpiFactKinds.TaskFinished).Excused.Should().NotBe(true);
+    }
+
+    [Fact]
+    public async Task Own_timer_can_be_stopped_after_losing_access_to_the_task()
+    {
+        var owner = await PersonAsync(Employee);
+        var worker = await PersonAsync(Employee);
+        var item = await ItemAsync(owner, Confidentiality.Restricted, members: [worker.Id]);
+        var task = await TaskAsync(owner, item.Id, worker.Id);
+        await OkAsync<TimeEntryDto>(HttpMethod.Post, $"/api/tasks/{task.Id}/timer/start", worker);
+        await _data.ExecuteAsync(async db =>
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE lawms.tasks SET assignee_id = {owner.Id} WHERE id = {task.Id}");
+            await db.Database.ExecuteSqlAsync($"DELETE FROM lawms.work_item_people WHERE work_item_id = {item.Id} AND user_id = {worker.Id}");
+        });
+        (await FailAsync(HttpMethod.Get, $"/api/tasks/{task.Id}/time-entries", worker)).Status.Should().Be(HttpStatusCode.NotFound);
+
+        var stopped = await OkAsync<TimeEntryDto>(HttpMethod.Post, $"/api/tasks/{task.Id}/timer/stop", worker);
+        stopped.Minutes.Should().Be(1);
+        (await _client.SendAsBearerAsync(HttpMethod.Get, "/api/me/timer", worker.Token)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+    }
+
+    [Fact]
+    public async Task Kpi_history_count_needs_a_record_the_caller_can_see()
+    {
+        var owner = await PersonAsync(Employee);
+        var deleter = await PersonAsync([.. Employee, P.WorkItems.Delete, P.Tasks.Delete]);
+        var secret = await ItemAsync(owner, Confidentiality.Restricted);
+        var task = await TaskAsync(owner, secret.Id, owner.Id);
+        (await FailAsync(HttpMethod.Get, $"/api/kpi-history/count?workItemId={secret.Id}", deleter)).Status.Should().Be(HttpStatusCode.Forbidden);
+        (await FailAsync(HttpMethod.Get, $"/api/kpi-history/count?taskId={task.Id}", deleter)).Status.Should().Be(HttpStatusCode.Forbidden);
+    }
 }

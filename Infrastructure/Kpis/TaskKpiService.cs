@@ -85,7 +85,7 @@ internal sealed class TaskKpiService(
         var refs = await People.RefsAsync(db, new[] { x.RequestedById, x.DecidedById ?? Guid.Empty }.Where(g => g != Guid.Empty), ct);
         return new DelayExcuseState(late, canRequest, new DelayExcuseDto(x.ReasonKind, x.Reason, refs.GetValueOrDefault(x.RequestedById),
             x.RequestedAtUtc, x.Decision, x.DecidedById is { } d ? refs.GetValueOrDefault(d) : null, x.DecidedAtUtc, x.Note,
-            x.IsPending && x.RequestedById != Me && CanDecideExcuse(c)));
+            x.IsPending && x.RequestedById != Me && c.Task.AssigneeId != Me && CanDecideExcuse(c)));
     }
 
     private bool WithinExcuseWindow(WorkTask task) =>
@@ -150,6 +150,8 @@ internal sealed class TaskKpiService(
         if (!CanDecideExcuse(c)) return KpiErrors.ExcuseNotAllowed;
         var x = await db.TaskDelayExcuses.FirstOrDefaultAsync(e => e.TaskId == taskId, ct);
         if (x is null) return KpiErrors.ExcuseNotFound;
+        // Q38: never the requester (or the assignee): a decider can't excuse their own delay.
+        if (x.RequestedById == Me || c.Task.AssigneeId == Me) return KpiErrors.ExcuseNotAllowed;
         var decided = x.Decide(r.Approve, Me, r.Note, Now);
         if (decided.IsFailure) return decided.Error;
 
@@ -269,12 +271,12 @@ internal sealed class TaskKpiService(
 
     public async Task<Result<TimeEntryDto>> StopTimerAsync(Guid taskId, CancellationToken ct = default)
     {
-        var c = await LoadAsync(taskId, ct, track: true);
-        if (c is null) return TaskErrors.NotFound;
+        // One's own running timer can always be stopped, even after losing access to the task (else no new timer could start).
         var e = await db.TaskTimeEntries.FirstOrDefaultAsync(x => x.TaskId == taskId && x.UserId == Me && x.Minutes == null, ct);
         if (e is null) return KpiErrors.TimerNotRunning;
+        var task = await db.Tasks.FirstAsync(t => t.Id == taskId, ct);
         e.Stop(Now);
-        await TaskTime.SyncAsync(db, c.Task, ct);
+        await TaskTime.SyncAsync(db, task, ct);
         await db.SaveChangesAsync(ct);
         return ToDto(e, await People.RefsAsync(db, [Me], ct));
     }

@@ -28,7 +28,7 @@ public sealed record WorkloadTask(
 
 public sealed record WorkloadItem(Guid Id, string Reference, string Title, string Status, string Priority, DateOnly? DueDate);
 
-public sealed record WorkloadReview(string Kind, string Reference, string Title, string Link, DateTime OpenedAtUtc);
+public sealed record WorkloadReview(string Kind, string Reference, string TitleEn, string TitleAr, string Link, DateTime OpenedAtUtc);
 
 public sealed record PersonWorkload(
     WorkloadRow Summary, IReadOnlyList<WorkloadTask> OpenTasks, IReadOnlyList<WorkloadTask> OnHold, IReadOnlyList<WorkloadItem> OwnedItems,

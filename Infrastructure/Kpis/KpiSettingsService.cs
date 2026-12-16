@@ -37,12 +37,15 @@ internal sealed class KpiSettingsService(ApplicationDbContext db, KpiScope scope
         if (workItemId is { } item)
         {
             if (!scope.Viewer.Has(Permissions.WorkItems.Delete)) return KpiErrors.Forbidden;
+            // Only for a record the caller can see (no counts about confidential records they can't open).
+            if (!await scope.VisibleItems(null).AnyAsync(w => w.Id == item, ct)) return KpiErrors.Forbidden;
             var (facts, people) = await recorder.CountForWorkItemAsync(item, ct);
             return new KpiHistoryCount(facts, people);
         }
         if (taskId is { } task)
         {
             if (!scope.Viewer.Has(Permissions.Tasks.Delete)) return KpiErrors.Forbidden;
+            if (!await scope.VisibleTasks(null).AnyAsync(t => t.Id == task, ct)) return KpiErrors.Forbidden;
             var ids = await db.Tasks.AsNoTracking().Where(t => t.Id == task || t.ParentId == task).Select(t => t.Id).ToListAsync(ct);
             var (facts, people) = await recorder.CountForTasksAsync(ids, ct);
             return new KpiHistoryCount(facts, people);

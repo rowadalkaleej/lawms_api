@@ -51,7 +51,7 @@ internal sealed class WorkloadService(ApplicationDbContext db, KpiScope scope, I
         var reviews = await db.PendingActions.AsNoTracking()
             .Where(p => p.AssigneeUserId == userId && p.ResolvedAtUtc == null && ReviewKinds.Contains(p.Kind))
             .OrderBy(p => p.OpenedAtUtc).Take(100)
-            .Select(p => new WorkloadReview(p.Kind, p.Reference, p.TitleEn, p.Link, p.OpenedAtUtc)).ToListAsync(ct);
+            .Select(p => new WorkloadReview(p.Kind, p.Reference, p.TitleEn, p.TitleAr, p.Link, p.OpenedAtUtc)).ToListAsync(ct);
         return new PersonWorkload(summary, [.. list.Where(t => t.Status != TaskStatuses.OnHold)], [.. list.Where(t => t.Status == TaskStatuses.OnHold)],
             owned, reviews, scope.Viewer.Has(Permissions.Tasks.Assign));
     }
