@@ -36,6 +36,7 @@ public sealed class PerformanceApiFactory : LawmsApiFactory
         builder.UseSetting("Serilog:MinimumLevel:Override:Microsoft", "Warning");
         builder.UseSetting("Serilog:MinimumLevel:Override:Microsoft.AspNetCore", "Warning");
         builder.UseSetting("Serilog:MinimumLevel:Override:Serilog.AspNetCore.RequestLoggingMiddleware", "Warning");
+        builder.UseSetting("Kpi:CacheEnabled", "true");   // KpiLoadTests measures cold calls by dropping the cache itself
     }
 }
 

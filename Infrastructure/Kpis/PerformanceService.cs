@@ -11,9 +11,12 @@ namespace Infrastructure.Kpis;
 /// </summary>
 internal sealed class PerformanceService(ApplicationDbContext db, KpiScope scope, IAuditService audit) : IPerformanceService
 {
-    private sealed record F(
-        Guid UserId, string Kind, DateOnly On, string? Outcome, bool? OnTime, DateOnly? DueDate, bool? Extended, bool? Excused,
-        int? WorkingMinutes, bool? Reviewed, short? ReworkCount, decimal? Estimated, decimal? Actual, decimal? Score, Guid RecordId);
+    /// <summary>Counts per person, kind, outcome and "has a due date", summed in SQL (03-design §14: no fact rows in memory).</summary>
+    private sealed record Agg(Guid UserId, string Kind, string? Outcome, bool HasDue, int N, int OnTime, int Extended, int Excused, int Reviewed,
+        int FirstPass, int Rework, int Effort, decimal Estimated, decimal Actual);
+
+    /// <summary>One value behind a median: 1 completion minutes, 2 review minutes, 3 routing minutes, 4 quality score.</summary>
+    private sealed record V(Guid UserId, int What, double Value);
 
     // ── definitions ──
 
@@ -43,13 +46,16 @@ internal sealed class PerformanceService(ApplicationDbContext db, KpiScope scope
         if (denied is not null) return denied;
         var (period, error) = await scope.PeriodAsync(preset, from, to, ct);
         if (error is not null) return error;
-        var kpis = (await ComputeAsync([userId], period, userId, withSelfGap: true, ct))[userId];
-        var team = await ComputeAsync(await scope.WorkPeopleAsync(ct), period, null, withSelfGap: false, ct);
+        var span = $"{period.From:yyyyMMdd}-{period.To:yyyyMMdd}";
+        var kpis = await scope.CachedValueAsync($"perf-person:{userId:N}:{span}", KpiCache.Numbers,
+            async () => (await ComputeAsync([userId], period, userId, withSelfGap: true, ct))[userId]);
+        var benchmarks = await scope.CachedValueAsync($"perf-bench:{span}", KpiCache.Numbers,
+            async () => Benchmarks((await ComputeAsync(await scope.WorkPeopleAsync(ct), period, null, withSelfGap: false, ct)).Values));
         var person = (await scope.PeopleAsync([userId], ct))[userId];
         if (userId != scope.Me)   // Q27: looking at someone else's page is audited (not the team table)
             await audit.LogAsync(AuditAction.PerformanceViewed, AuditOutcome.Success, "Performance", userId.ToString(),
                 $"Viewed the performance of {person.User.FullNameEn}.", newValues: new { period.From, period.To }, ct: ct);
-        return new PersonPerformance(period, person, kpis, userId == scope.Me, Benchmarks(team.Values));
+        return new PersonPerformance(period, person, kpis, userId == scope.Me, benchmarks);
     }
 
     public async Task<Result<PerformanceTeam>> TeamAsync(string? preset, DateOnly? from, DateOnly? to, CancellationToken ct = default)
@@ -57,12 +63,15 @@ internal sealed class PerformanceService(ApplicationDbContext db, KpiScope scope
         if (!scope.CanViewTeam) return KpiErrors.Forbidden;
         var (period, error) = await scope.PeriodAsync(preset, from, to, ct);
         if (error is not null) return error;
+        return await scope.CachedAsync($"perf-team:{period.From:yyyyMMdd}-{period.To:yyyyMMdd}", KpiCache.Numbers, () => TeamCoreAsync(period, ct));
+    }
+
+    private async Task<Result<PerformanceTeam>> TeamCoreAsync(KpiPeriod period, CancellationToken ct)
+    {
         var people = await scope.WorkPeopleAsync(ct);
-        // People inactive now with facts in the period stay listed, marked inactive (K12).
-        var withFacts = await db.KpiFacts.AsNoTracking().Where(f => f.OccurredOn >= period.From && f.OccurredOn <= period.To)
-            .Select(f => f.UserId).Distinct().ToListAsync(ct);
-        var ids = people.Union(withFacts).ToList();
-        var kpis = await ComputeAsync(ids, period, null, withSelfGap: false, ct);
+        // People inactive now with facts in the period stay listed, marked inactive (K12): the fact pass adds them.
+        var kpis = await ComputeAsync(people, period, null, withSelfGap: false, ct, anyoneWithFacts: true);
+        var ids = kpis.Keys.ToList();
         var persons = await scope.PeopleAsync(ids, ct);
         var rows = ids.Where(persons.ContainsKey).Select(id => new PerformanceRow(persons[id], kpis[id]));
         var active = persons.Where(x => !x.Value.Inactive).Select(x => x.Key).ToHashSet();
@@ -98,7 +107,7 @@ internal sealed class PerformanceService(ApplicationDbContext db, KpiScope scope
     }
 
     private async Task<Dictionary<Guid, PerformanceKpis>> ComputeAsync(IReadOnlyCollection<Guid> ids, KpiPeriod p, Guid? self, bool withSelfGap,
-        CancellationToken ct)
+        CancellationToken ct, bool anyoneWithFacts = false)
     {
         var list = ids.ToList();
         var s = await scope.SettingsAsync(ct);
@@ -106,11 +115,36 @@ internal sealed class PerformanceService(ApplicationDbContext db, KpiScope scope
         var today = await scope.TodayAsync(ct);
         var dayMinutes = Math.Max(1, cal.AverageWorkingDayMinutes);
 
-        var facts = await scope.Countable(db.KpiFacts.AsNoTracking(), self)
-            .Where(f => list.Contains(f.UserId) && f.OccurredOn >= p.From && f.OccurredOn <= p.To)
-            .Select(f => new F(f.UserId, f.Kind, f.OccurredOn, f.Outcome, f.OnTime, f.DueDate, f.Extended, f.Excused, f.WorkingMinutes, f.Reviewed,
-                f.ReworkCount, f.EstimatedHours, f.ActualHours, f.Score, f.RecordId))
-            .ToListAsync(ct);
+        var inPeriod = scope.Countable(db.KpiFacts.AsNoTracking(), self).Where(f => f.OccurredOn >= p.From && f.OccurredOn <= p.To);
+        if (!anyoneWithFacts) inPeriod = inPeriod.Where(f => list.Contains(f.UserId));
+        var aggs = (await inPeriod
+            .GroupBy(f => new { f.UserId, f.Kind, f.Outcome, HasDue = f.DueDate != null })
+            .Select(g => new Agg(g.Key.UserId, g.Key.Kind, g.Key.Outcome, g.Key.HasDue, g.Count(),
+                g.Count(f => f.OnTime == true), g.Count(f => f.Extended == true), g.Count(f => f.Excused == true),
+                g.Count(f => f.Reviewed == true), g.Count(f => f.Reviewed == true && (f.ReworkCount ?? 0) == 0),
+                g.Sum(f => f.Reviewed == true ? (int)(f.ReworkCount ?? 0) : 0),
+                g.Count(f => f.EstimatedHours > 0 && f.ActualHours != null),
+                g.Sum(f => f.EstimatedHours > 0 && f.ActualHours != null ? f.EstimatedHours!.Value : 0m),
+                g.Sum(f => f.EstimatedHours > 0 && f.ActualHours != null ? f.ActualHours!.Value : 0m)))
+            .ToListAsync(ct)).ToLookup(a => a.UserId);
+        // Values behind the medians, one array per person and measure (array_agg): far fewer rows to read than one per fact.
+        var values = (await inPeriod
+            .Where(f => (f.Kind == KpiFactKinds.TaskFinished && f.Outcome == KpiOutcomes.Done && f.WorkingMinutes != null)
+                        || ((f.Kind == KpiFactKinds.ReviewDecided || f.Kind == KpiFactKinds.RoutingFinished) && f.WorkingMinutes != null)
+                        || (f.Kind == KpiFactKinds.TaskEvaluated && f.Score != null))
+            .Select(f => new
+            {
+                f.UserId,
+                What = f.Kind == KpiFactKinds.TaskFinished ? 1 : f.Kind == KpiFactKinds.ReviewDecided ? 2 : f.Kind == KpiFactKinds.RoutingFinished ? 3 : 4,
+                Value = f.Kind == KpiFactKinds.TaskEvaluated ? (int)(f.Score!.Value * 100) : f.WorkingMinutes!.Value,
+            })
+            .GroupBy(f => new { f.UserId, f.What })
+            .Select(g => new { g.Key.UserId, g.Key.What, Values = EF.Functions.ArrayAgg(g.Select(f => f.Value)) })
+            .ToListAsync(ct))
+            .SelectMany(g => g.Values.Select(v => new V(g.UserId, g.What, g.What == 4 ? v / 100d : v)))
+            .ToLookup(v => v.UserId);
+        if (anyoneWithFacts)
+            list = [.. list.Union(aggs.Select(g => g.Key))];
         // Completion rate: done tasks DUE in the period (done any time) + open tasks due in the period (current assignee).
         var dueDone = await scope.Countable(db.KpiFacts.AsNoTracking(), self)
             .Where(f => list.Contains(f.UserId) && f.Kind == KpiFactKinds.TaskFinished && f.Outcome == KpiOutcomes.Done
@@ -133,7 +167,7 @@ internal sealed class PerformanceService(ApplicationDbContext db, KpiScope scope
         Dictionary<Guid, double> gaps = [];
         if (withSelfGap)
         {
-            var evaluated = facts.Where(f => f.Kind == KpiFactKinds.TaskEvaluated).Select(f => f.RecordId).ToList();
+            var evaluated = await inPeriod.Where(f => f.Kind == KpiFactKinds.TaskEvaluated).Select(f => f.RecordId).ToListAsync(ct);
             var pairs = await db.TaskEvaluations.AsNoTracking()
                 .Where(e => evaluated.Contains(e.TaskId) && e.EvaluatorId != null && e.SelfAtUtc != null).ToListAsync(ct);
             gaps = pairs.GroupBy(e => e.AssigneeId).ToDictionary(g => g.Key, g => g.Average(e => (double)(e.SelfAverage!.Value - e.Average!.Value)));
@@ -142,43 +176,46 @@ internal sealed class PerformanceService(ApplicationDbContext db, KpiScope scope
         var result = new Dictionary<Guid, PerformanceKpis>();
         foreach (var id in list)
         {
-            var mine = facts.Where(f => f.UserId == id).ToList();
-            var finished = mine.Where(f => f.Kind == KpiFactKinds.TaskFinished && f.Outcome == KpiOutcomes.Done).ToList();
-            var withDue = finished.Where(f => f.DueDate is not null).ToList();
-            var reviewedDone = finished.Where(f => f.Reviewed == true).ToList();
-            var reviews = mine.Where(f => f.Kind == KpiFactKinds.ReviewDecided && f.WorkingMinutes is not null).Select(f => f.WorkingMinutes!.Value / 60d).ToList();
-            var routings = mine.Where(f => f.Kind == KpiFactKinds.RoutingFinished).ToList();
-            var routingDue = routings.Where(f => f.DueDate is not null).ToList();
-            var items = mine.Where(f => f.Kind == KpiFactKinds.WorkItemFinished && f.Outcome == KpiOutcomes.Closed).ToList();
-            var itemsDue = items.Where(f => f.DueDate is not null).ToList();
-            var effort = finished.Where(f => f.Estimated is > 0 && f.Actual is not null).ToList();
-            var quality = mine.Where(f => f.Kind == KpiFactKinds.TaskEvaluated && f.Score is not null).Select(f => (double)f.Score!.Value).ToList();
+            var mine = aggs[id].ToList();
+            var finished = mine.Where(a => a.Kind == KpiFactKinds.TaskFinished && a.Outcome == KpiOutcomes.Done).ToList();
+            var withDue = finished.Where(a => a.HasDue).ToList();
+            var routingDue = mine.Where(a => a.Kind == KpiFactKinds.RoutingFinished && a.HasDue).ToList();
+            var items = mine.Where(a => a.Kind == KpiFactKinds.WorkItemFinished && a.Outcome == KpiOutcomes.Closed).ToList();
+            var itemsDue = items.Where(a => a.HasDue).ToList();
+            var reviewedDone = finished.Sum(a => a.Reviewed);
+            var effortN = finished.Sum(a => a.Effort);
+            var estimated = finished.Sum(a => a.Estimated);
+            var v = values[id].ToList();
+            List<double> Of(int what, double divide) => [.. v.Where(x => x.What == what).Select(x => x.Value / divide)];
+            var quality = Of(4, 1);
+            var finishedN = finished.Sum(a => a.N);
+            var withDueN = withDue.Sum(a => a.N);
             var doneDue = dueDone.GetValueOrDefault(id);
             var pendingNow = pending.GetValueOrDefault(id);
 
             result[id] = new PerformanceKpis(
-                Assigned: mine.Count(f => f.Kind == KpiFactKinds.TaskAssigned),
-                Completed: finished.Count,
+                Assigned: mine.Where(a => a.Kind == KpiFactKinds.TaskAssigned).Sum(a => a.N),
+                Completed: finishedN,
                 CompletionRate: KpiScope.Rate(KpiMath.Rate(doneDue, doneDue + dueOpen.GetValueOrDefault(id), s.MinRecords)),
-                OnTimeRate: KpiScope.Rate(KpiMath.Rate(withDue.Count(f => f.OnTime == true), withDue.Count, s.MinRecords)),
-                Extended: withDue.Count(f => f.Extended == true),
-                WithoutDeadline: finished.Count - withDue.Count,
-                Excused: finished.Count(f => f.Excused == true),
+                OnTimeRate: KpiScope.Rate(KpiMath.Rate(withDue.Sum(a => a.OnTime), withDueN, s.MinRecords)),
+                Extended: withDue.Sum(a => a.Extended),
+                WithoutDeadline: finishedN - withDueN,
+                Excused: finished.Sum(a => a.Excused),
                 OverdueNow: overdue.GetValueOrDefault(id),
-                CompletionDays: KpiScope.Median([.. finished.Where(f => f.WorkingMinutes is not null).Select(f => f.WorkingMinutes!.Value / (double)dayMinutes)]),
-                ReviewTurnaroundHours: KpiScope.Median(reviews),
+                CompletionDays: KpiScope.Median(Of(1, dayMinutes)),
+                ReviewTurnaroundHours: KpiScope.Median(Of(2, 60)),
                 PendingReviewsNow: pendingNow?.N ?? 0,
                 OldestPendingReviewHours: pendingNow is null ? null
                     : KpiScope.Round(cal.WorkingMinutesBetween(pendingNow.Oldest, scope.Now) / 60d),
-                FirstPassRate: KpiScope.Rate(KpiMath.Rate(reviewedDone.Count(f => (f.ReworkCount ?? 0) == 0), reviewedDone.Count, s.MinRecords)),
-                AvgRework: reviewedDone.Count == 0 ? null : KpiScope.Round(reviewedDone.Average(f => (double)(f.ReworkCount ?? 0))),
-                RoutingResponseHours: KpiScope.Median([.. routings.Where(f => f.WorkingMinutes is not null).Select(f => f.WorkingMinutes!.Value / 60d)]),
-                RoutingOnTimeRate: KpiScope.Rate(KpiMath.Rate(routingDue.Count(f => f.OnTime == true), routingDue.Count, s.MinRecords)),
-                ItemsClosed: items.Count,
-                ItemsOnTimeRate: KpiScope.Rate(KpiMath.Rate(itemsDue.Count(f => f.OnTime == true), itemsDue.Count, s.MinRecords)),
-                EffortAccuracy: effort.Count == 0 ? new KpiRate(null, 0, false)
-                    : new KpiRate((int)Math.Round(effort.Sum(f => f.Actual!.Value) * 100m / effort.Sum(f => f.Estimated!.Value), MidpointRounding.AwayFromZero),
-                        effort.Count, effort.Count < s.MinRecords),
+                FirstPassRate: KpiScope.Rate(KpiMath.Rate(finished.Sum(a => a.FirstPass), reviewedDone, s.MinRecords)),
+                AvgRework: reviewedDone == 0 ? null : KpiScope.Round(finished.Sum(a => a.Rework) / (double)reviewedDone),
+                RoutingResponseHours: KpiScope.Median(Of(3, 60)),
+                RoutingOnTimeRate: KpiScope.Rate(KpiMath.Rate(routingDue.Sum(a => a.OnTime), routingDue.Sum(a => a.N), s.MinRecords)),
+                ItemsClosed: items.Sum(a => a.N),
+                ItemsOnTimeRate: KpiScope.Rate(KpiMath.Rate(itemsDue.Sum(a => a.OnTime), itemsDue.Sum(a => a.N), s.MinRecords)),
+                EffortAccuracy: effortN == 0 || estimated <= 0 ? new KpiRate(null, 0, false)
+                    : new KpiRate((int)Math.Round(finished.Sum(a => a.Actual) * 100m / estimated, MidpointRounding.AwayFromZero),
+                        effortN, effortN < s.MinRecords),
                 HoursLogged: Math.Round(hours.GetValueOrDefault(id) / 60m, 1),
                 Quality: KpiScope.Median(quality) with { Median = KpiScope.Round(KpiMath.Average(quality)) },
                 SelfGap: gaps.TryGetValue(id, out var gap) ? KpiScope.Round(gap) : null);

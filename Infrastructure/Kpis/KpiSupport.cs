@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Caching.Memory;
 using Domain.Errors;
 using Application.Abstractions.Authentication;
 using Application.DTOs.Admin;
@@ -14,6 +15,7 @@ namespace Infrastructure.Kpis;
 /// numbers, and rule V (a record counts only if the viewer can see it now; one's own numbers count everything).
 /// </summary>
 internal sealed class KpiScope(
+    KpiCache cache,
     ApplicationDbContext db,
     ICurrentUser currentUser,
     IWorkItemAccess items,
@@ -47,6 +49,27 @@ internal sealed class KpiScope(
     public bool CanViewTeam => Viewer.Has(Permissions.Performance.ViewTeam);
     public bool CanViewWorkload => Viewer.Has(Permissions.Workload.View);
     public bool CanViewDashboard => Viewer.Has(Permissions.Dashboard.View);
+
+    // ── cache (02-architecture A8) ──
+
+    public KpiCache Cache => cache;
+
+    /// <summary>A viewer's own copy for <paramref name="ttl"/>; failures are never kept.</summary>
+    public async Task<Result<T>> CachedAsync<T>(string key, TimeSpan ttl, Func<Task<Result<T>>> make)
+    {
+        if (cache.TryGet<T>(Me, key, out var hit)) return hit!;
+        var r = await make();
+        if (r.IsSuccess) cache.Set(Me, key, ttl, r.Value);
+        return r;
+    }
+
+    public async Task<T> CachedValueAsync<T>(string key, TimeSpan ttl, Func<Task<T>> make)
+    {
+        if (cache.TryGet<T>(Me, key, out var hit)) return hit!;
+        var v = await make();
+        cache.Set(Me, key, ttl, v);
+        return v;
+    }
 
     // ── rule V ──
 
@@ -148,4 +171,37 @@ internal sealed class KpiScope(
         new(Round(KpiMath.Median(values)), Round(KpiMath.Average(values)), values.Count);
 
     public static double? Round(double? v) => v is { } x ? Math.Round(x, 1, MidpointRounding.AwayFromZero) : null;
+}
+
+/// <summary>
+/// 02-architecture A8: numbers kept in <see cref="IMemoryCache"/> per viewer (workload 60 s, performance / dashboard 5 min).
+/// A viewer's copies are dropped when they write (redistribute, evaluation); settings, targets and capacity drop everyone's.
+/// <c>Kpi:CacheEnabled</c> = false turns it off (integration tests read their own writes at once).
+/// </summary>
+internal sealed class KpiCache(IMemoryCache cache, IConfiguration configuration)
+{
+    public static readonly TimeSpan Workload = TimeSpan.FromSeconds(60);
+    public static readonly TimeSpan Numbers = TimeSpan.FromMinutes(5);
+
+    private readonly bool _enabled = configuration.GetValue("Kpi:CacheEnabled", true);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, long> _versions = new();
+    private long _generation;
+
+    private string Key(Guid viewer, string key) =>
+        $"kpi:{Interlocked.Read(ref _generation)}:{viewer:N}:{_versions.GetValueOrDefault(viewer)}:{key}";
+
+    public bool TryGet<T>(Guid viewer, string key, out T? value)
+    {
+        value = default;
+        return _enabled && cache.TryGetValue(Key(viewer, key), out value);
+    }
+
+    public void Set<T>(Guid viewer, string key, TimeSpan ttl, T value)
+    {
+        if (_enabled) cache.Set(Key(viewer, key), value, new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = ttl, Size = 1 });
+    }
+
+    public void Forget(Guid viewer) => _versions.AddOrUpdate(viewer, 1, (_, v) => v + 1);
+
+    public void ForgetAll() => Interlocked.Increment(ref _generation);
 }

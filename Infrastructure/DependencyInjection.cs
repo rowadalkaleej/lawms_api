@@ -252,6 +252,7 @@ public static class DependencyInjection
         services.AddScoped<ITaskLifecycleHook>(sp => sp.GetRequiredService<Kpis.KpiRecordHooks>());
         services.AddScoped<Kpis.IKpiBackfill, Kpis.KpiBackfill>();
         services.AddScoped<ITaskKpiService, Kpis.TaskKpiService>();
+        services.AddSingleton<Kpis.KpiCache>();
         services.AddScoped<Kpis.KpiScope>();
         services.AddScoped<IWorkloadService, Kpis.WorkloadService>();
         services.AddScoped<IPerformanceService, Kpis.PerformanceService>();

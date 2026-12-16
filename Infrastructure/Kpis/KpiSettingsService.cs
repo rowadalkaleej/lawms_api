@@ -28,6 +28,7 @@ internal sealed class KpiSettingsService(ApplicationDbContext db, KpiScope scope
         row.Update(values, scope.Me, scope.Now);
         await audit.LogAsync(AuditAction.KpiSettingsChanged, AuditOutcome.Success, "KpiSettings", KpiSettings.SingletonId.ToString(),
             "Changed the workload and KPI settings.", oldValues: before, newValues: values, ct: ct);
+        scope.Cache.ForgetAll();   // weights, capacity, thresholds change everyone's numbers
         return ToDto(row);
     }
 

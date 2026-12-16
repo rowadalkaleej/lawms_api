@@ -18,9 +18,12 @@ internal sealed class WorkloadService(ApplicationDbContext db, KpiScope scope, I
     public async Task<Result<WorkloadTeam>> TeamAsync(CancellationToken ct = default)
     {
         if (!scope.CanViewWorkload) return KpiErrors.Forbidden;
-        var people = await scope.WorkPeopleAsync(ct);
-        var rows = await RowsAsync(people, null, ct);
-        return new WorkloadTeam(scope.Now, (await scope.SettingsAsync(ct)).CapacityPoints, [.. KpiScope.ByName(rows, r => r.Person)]);
+        return await scope.CachedAsync("workload", KpiCache.Workload, async () =>
+        {
+            var people = await scope.WorkPeopleAsync(ct);
+            var rows = await RowsAsync(people, null, ct);
+            return Result.Success(new WorkloadTeam(scope.Now, (await scope.SettingsAsync(ct)).CapacityPoints, [.. KpiScope.ByName(rows, r => r.Person)]));
+        });
     }
 
     public async Task<Result<WorkloadRow>> MeAsync(CancellationToken ct = default) => (await RowsAsync([scope.Me], scope.Me, ct)).Single();
@@ -145,6 +148,7 @@ internal sealed class WorkloadService(ApplicationDbContext db, KpiScope scope, I
             $"Reassigned {changes.Count} task(s) from the workload page.",
             newValues: new { Count = changes.Count, People = changes.Select(c => c.AssigneeId).Distinct().Count() }, ct: ct);
         await tx.CommitAsync(ct);
+        scope.Cache.Forget(scope.Me);
         return new RedistributeResult(changes.Count, []);
     }
 }

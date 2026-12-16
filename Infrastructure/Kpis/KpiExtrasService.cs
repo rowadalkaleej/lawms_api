@@ -38,6 +38,7 @@ internal sealed class KpiExtrasService(
         row.Set(r.CapacityPoints, r.Reason, r.ValidUntil, scope.Me, scope.Now);
         await audit.LogAsync(AuditAction.KpiCapacityChanged, AuditOutcome.Success, "KpiCapacity", userId.ToString(),
             "Changed a person's capacity.", oldValues: before, newValues: new { r.CapacityPoints, Reason = r.Reason.Trim(), r.ValidUntil }, ct: ct);
+        scope.Cache.ForgetAll();
         return new PersonCapacity(userId, row.CapacityPoints, row.Reason, row.ValidUntil, (await scope.SettingsAsync(ct)).CapacityPoints);
     }
 
@@ -49,6 +50,7 @@ internal sealed class KpiExtrasService(
         db.KpiPersonCapacities.Remove(row);
         await audit.LogAsync(AuditAction.KpiCapacityChanged, AuditOutcome.Success, "KpiCapacity", userId.ToString(),
             "Removed a person's own capacity.", oldValues: new { row.CapacityPoints, row.Reason, row.ValidUntil }, ct: ct);
+        scope.Cache.ForgetAll();
         return Result.Success();
     }
 
@@ -91,6 +93,7 @@ internal sealed class KpiExtrasService(
         }
         await audit.LogAsync(AuditAction.KpiTargetChanged, AuditOutcome.Success, "KpiTarget", null, "Changed KPI targets.",
             oldValues: before, newValues: inputs, ct: ct);
+        scope.Cache.ForgetAll();
         return Result.Success<IReadOnlyList<KpiTargetDto>>(await TargetsAsync(ct));
     }
 

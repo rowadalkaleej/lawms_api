@@ -62,9 +62,13 @@ internal sealed class KpiFactConfiguration : IEntityTypeConfiguration<KpiFact>
             .HasFilter("kind = 'task_assigned'");
         b.HasIndex(x => new { x.UserId, x.Kind, x.OccurredOn }, "ix_kpi_facts_user_kind_day")
             .IncludeProperties(x => new { x.WorkItemId, x.Level, x.Outcome, x.OnTime, x.WorkingMinutes });
+        // Covers the team page's median values (03-design §14): an index-only scan instead of reading the table.
         b.HasIndex(x => new { x.Kind, x.OccurredOn }, "ix_kpi_facts_kind_day")
-            .IncludeProperties(x => new { x.CategoryId, x.WorkItemId, x.Level });
+            .IncludeProperties(x => new { x.CategoryId, x.WorkItemId, x.Level, x.UserId, x.Outcome, x.WorkingMinutes, x.Score });
         b.HasIndex(x => x.WorkItemId, "ix_kpi_facts_item").HasFilter("work_item_id IS NOT NULL");
+        // Completion rate counts done tasks DUE in the period, whenever they were finished (03-design §6.2).
+        b.HasIndex(x => new { x.Kind, x.DueDate }, "ix_kpi_facts_kind_due").HasFilter("due_date IS NOT NULL")
+            .IncludeProperties(x => new { x.UserId, x.Outcome, x.WorkItemId, x.Level });
         b.HasIndex(x => x.RecordId, "ix_kpi_facts_record");
     }
 }

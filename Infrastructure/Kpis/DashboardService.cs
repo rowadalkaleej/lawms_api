@@ -18,6 +18,12 @@ internal sealed class DashboardService(ApplicationDbContext db, KpiScope scope) 
         if (userId is not null && userId != scope.Me && !(scope.CanViewTeam || scope.CanViewWorkload)) return KpiErrors.Forbidden;   // Q12
         var (period, error) = await scope.PeriodAsync(preset, from, to, ct);
         if (error is not null) return error;
+        return await scope.CachedAsync($"dashboard:{period.From:yyyyMMdd}-{period.To:yyyyMMdd}:{categoryId:N}:{userId:N}", KpiCache.Numbers,
+            () => BuildAsync(period, categoryId, userId, ct));
+    }
+
+    private async Task<Result<Dashboard>> BuildAsync(KpiPeriod period, Guid? categoryId, Guid? userId, CancellationToken ct)
+    {
         var s = await scope.SettingsAsync(ct);
         var today = await scope.TodayAsync(ct);
         var cal = await scope.CalendarAsync(ct);

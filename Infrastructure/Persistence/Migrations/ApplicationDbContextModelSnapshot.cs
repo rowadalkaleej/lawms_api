@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216090755_AddWorkloadAndKpis";
+    public override string LastMigrationId => "20261216101903_TuneKpiFactIndexes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1359,13 +1359,18 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
 
                 var index = b.HasIndex(new[] { "Kind", "OccurredOn" }, "ix_kpi_facts_kind_day");
 
-                NpgsqlIndexBuilderExtensions.IncludeProperties(index, new[] { "CategoryId", "WorkItemId", "Level" });
+                NpgsqlIndexBuilderExtensions.IncludeProperties(index, new[] { "CategoryId", "WorkItemId", "Level", "UserId", "Outcome", "WorkingMinutes", "Score" });
+
+                var index0 = b.HasIndex(new[] { "Kind", "DueDate" }, "ix_kpi_facts_kind_due")
+                    .HasFilter("due_date IS NOT NULL");
+
+                NpgsqlIndexBuilderExtensions.IncludeProperties(index0, new[] { "UserId", "Outcome", "WorkItemId", "Level" });
 
                 b.HasIndex(new[] { "RecordId" }, "ix_kpi_facts_record");
 
-                var index0 = b.HasIndex(new[] { "UserId", "Kind", "OccurredOn" }, "ix_kpi_facts_user_kind_day");
+                var index1 = b.HasIndex(new[] { "UserId", "Kind", "OccurredOn" }, "ix_kpi_facts_user_kind_day");
 
-                NpgsqlIndexBuilderExtensions.IncludeProperties(index0, new[] { "WorkItemId", "Level", "Outcome", "OnTime", "WorkingMinutes" });
+                NpgsqlIndexBuilderExtensions.IncludeProperties(index1, new[] { "WorkItemId", "Level", "Outcome", "OnTime", "WorkingMinutes" });
 
                 b.HasIndex(new[] { "SubjectId", "UserId", "OccurredOn" }, "ux_kpi_facts_assigned")
                     .IsUnique()

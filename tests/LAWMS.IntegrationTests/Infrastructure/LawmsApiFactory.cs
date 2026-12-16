@@ -107,6 +107,7 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         ("Routing:JobEnabled", "false"), // tests call IRoutingJobRunner directly
         ("Kpi:BackfillEnabled", "false"), // tests call IKpiBackfill directly
         ("Kpi:JobsEnabled", "false"),     // tests call IKpiJobRunner directly
+        ("Kpi:CacheEnabled", "false"),    // tests read their own writes at once (A8 cache: 60 s / 5 min)
     ];
 
     /// <summary>Attachment files of this test run (feature 05); a fresh temp folder per run.</summary>

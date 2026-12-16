@@ -27,6 +27,7 @@ internal sealed class TaskKpiService(
     IPendingActionTracker tracker,
     IKpiRecorder kpis,
     IAuditService audit,
+    KpiCache cache,
     TimeProvider time) : ITaskKpiService
 {
     private const int MaxExcuseDeciders = 20;
@@ -332,6 +333,7 @@ internal sealed class TaskKpiService(
         var c = await LoadAsync(taskId, ct);
         if (c is null) return TaskErrors.NotFound;
         var ev = await db.TaskEvaluations.AsNoTracking().FirstOrDefaultAsync(e => e.TaskId == taskId, ct);
+        cache.Forget(Me);
         return await EvaluationDtoAsync(c, ev, ct);
     }
 
@@ -393,6 +395,7 @@ internal sealed class TaskKpiService(
         await kpis.EvaluationChangedAsync(null, taskId, ct);
         await audit.LogAsync(AuditAction.TaskEvaluationDeleted, AuditOutcome.Success, TaskTexts.EntityName, taskId.ToString(),
             $"Removed the evaluation of task {c.Task.Reference}.", oldValues: removed, newValues: new { Reason = r.Reason?.Trim() }, ct: ct);
+        cache.Forget(Me);
         return Result.Success();
     }
 
