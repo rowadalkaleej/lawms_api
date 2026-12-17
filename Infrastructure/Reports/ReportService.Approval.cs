@@ -288,17 +288,8 @@ internal sealed partial class ReportService
         if (version != l.Report.Version) return ReportErrors.Concurrency;
         var report = l.Report;
         var revision = report.VersionNumber;
-        var inForce = await db.ReportVersions.AsNoTracking()
-            .FirstOrDefaultAsync(v => v.ReportId == id && v.VersionNumber == report.ApprovedVersion, ct);
-        if (inForce is null) return ReportErrors.VersionNotFound;
-        var snapshot = ReportSnapshots.Parse(inForce.Snapshot);
-        var done = report.DiscardRevision(Now);
-        if (done.IsFailure) return done.Error;
-        report.RestoreHeader(snapshot.Title, snapshot.AddressedTo, snapshot.ReportTypeId);
-        report.RestoreContent(snapshot.Sections.ToDictionary(s => s.Key, s => s.Body),
-            [.. snapshot.Recommendations.OrderBy(x => x.Number).Select(x => (x.Id, x.Text))], report.VersionNumber);
-        var row = await db.ReportVersions.FirstOrDefaultAsync(v => v.ReportId == id && v.VersionNumber == revision, ct);
-        row?.MarkDiscarded();
+        var discarded = await ReportRevisions.DiscardAsync(db, report, Now, ct);
+        if (discarded.IsFailure) return discarded.Error;
         Activity(report, ReportActivityKinds.RevisionDiscarded, new { discarded = revision, inForce = report.VersionNumber });
         await tracker.ResolveAllAsync(ReportPendingKinds.Revise, id.ToString(), PendingActionOutcome.Cancelled, ct);
         return await SaveAsync(l, () => audit.LogAsync(AuditAction.ReportRevisionDiscarded, AuditOutcome.Success, ReportTexts.EntityName,
@@ -553,7 +544,7 @@ internal sealed partial class ReportService
             await db.PendingActions.Where(p => p.SubjectId == subjectId && p.Kind.StartsWith("report.")).ExecuteDeleteAsync(ct);
             await db.Notifications.Where(n => n.SubjectKind == ReportTexts.SubjectKind && n.SubjectId == subjectId).ExecuteDeleteAsync(ct);
             var kpiRemoved = kpiHistory == KpiHistoryChoices.Remove ? await kpis.RemoveForReportsAsync([id], ct) : 0;
-            await db.Routings.Where(x => x.SubjectKind == ReportTexts.SubjectKind && x.SubjectId == id).ExecuteDeleteAsync(ct);
+            await ReportRoutingCleanup.RemoveAsync(db, [id], ct);
             var removed = await db.Reports.Where(x => x.Id == id && x.ArchivedAtUtc != null).ExecuteDeleteAsync(ct);
             if (removed == 0) return ReportErrors.NotFound;
             tombstone.RecordKpiChoice(kpiHistory, kpiRemoved);

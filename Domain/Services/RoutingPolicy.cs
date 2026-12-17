@@ -28,6 +28,8 @@ public static class RoutingPolicy
     public static bool CanSend(string purpose, RoutingSenderFacts s, WorkItemViewer v)
     {
         if (!v.Has(Constants.Permissions.Inbox.Read)) return false;
+        if (s.SubjectKind == RoutingSubjectKinds.Report)
+            return purpose == RoutingPurposes.Information;   // feature 09: reports are distributed for information only
         if (s.SubjectKind == RoutingSubjectKinds.WorkItem)
             return purpose switch
             {

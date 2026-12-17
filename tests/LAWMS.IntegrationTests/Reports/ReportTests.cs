@@ -26,7 +26,7 @@ public sealed class ReportTests(LawmsApiFactory factory)
     private static readonly string[] Reader = [P.WorkItems.Read, P.Tasks.Read, P.Reports.Read];
     private static readonly string[] Manager =
         [P.WorkItems.Read, P.WorkItems.Create, P.WorkItems.Manage, P.Tasks.Read, P.Tasks.Create, P.Reports.Read, P.Reports.Create, P.Reports.Manage,
-         P.Reports.Issue, P.Reports.Archive, P.Reports.Delete, P.ReportTemplates.Manage, P.Records.ViewConfidential];
+         P.Reports.Issue, P.Reports.Archive, P.WorkItems.CloseWithoutApproval, P.WorkItems.Archive, P.Reports.Delete, P.ReportTemplates.Manage, P.Records.ViewConfidential];
 
     private sealed record Person(ApplicationUser User, string Token)
     {
@@ -46,6 +46,13 @@ public sealed class ReportTests(LawmsApiFactory factory)
         await _data.ExecuteAsync(async db => { db.LookupItems.Add(item); await db.SaveChangesAsync(); });
         return item.Id;
     }
+
+    private Task FollowUpTypeAsync() => _data.ExecuteAsync(async db =>
+    {
+        if (await db.LookupItems.AnyAsync(l => l.ListKey == LookupLists.TaskTypes && l.Code == "followup")) return;
+        db.LookupItems.Add(LookupItem.Create(LookupLists.TaskTypes, "followup", "Follow-up", "متابعة", null, 1));
+        try { await db.SaveChangesAsync(); } catch (DbUpdateException) { /* another test added it */ }
+    });
 
     private Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, Person who, object? body = null) =>
         _client.SendAsBearerAsync(method, url, who.Token, body);
@@ -307,7 +314,7 @@ public sealed class ReportTests(LawmsApiFactory factory)
         var admin = await PersonAsync(Manager);
         var author = await PersonAsync(Writer);
         var outsider = await PersonAsync(Writer);
-        await LookupAsync(LookupLists.TaskTypes, "followup");
+        await FollowUpTypeAsync();
         var template = await TemplateAsync(admin);
         var created = await CreateAsync(author, template.Id, level: Confidentiality.Confidential);
 

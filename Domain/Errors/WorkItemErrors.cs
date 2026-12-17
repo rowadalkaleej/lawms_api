@@ -40,6 +40,9 @@ public static class WorkItemErrors
 
     // archive and delete (11)
     public static readonly Error Archived = Error.Conflict("WorkItem.Archived", "This work item is archived and read-only. Restore it first.");
+    public static Error ArchiveBlocked(IReadOnlyList<string> blocking) =>
+        Error.Conflict("WorkItem.ArchiveBlocked", "Some reports on this work item are not finished. Finish, issue or cancel them first.")
+            with { Metadata = new Dictionary<string, object?> { ["blocking"] = blocking } };
     public static readonly Error ArchiveNotAllowed = Error.Conflict("WorkItem.ArchiveNotAllowed", "Only closed or cancelled work items can be archived.");
     public static readonly Error NotArchived = Error.Conflict("WorkItem.NotArchived", "Archive the work item before deleting it.");
     public static readonly Error ConfirmMismatch = Error.BadRequest("WorkItem.ConfirmMismatch", "Type the work item's reference exactly to confirm.");

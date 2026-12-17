@@ -256,6 +256,13 @@ public static class DependencyInjection
         services.AddScoped<IReportTemplateService, Reports.ReportTemplateService>();
         services.AddScoped<IReportSettingsService, Reports.ReportSettingsService>();
         services.AddScoped<IReportAttachmentService, Reports.ReportAttachmentService>();
+        services.AddScoped<Reports.ReportWorkItemHooks>();
+        services.AddScoped<IWorkItemCloseGuard>(sp => sp.GetRequiredService<Reports.ReportWorkItemHooks>());
+        services.AddScoped<IWorkItemArchiveGuard>(sp => sp.GetRequiredService<Reports.ReportWorkItemHooks>());
+        services.AddScoped<IWorkItemLifecycleHook>(sp => sp.GetRequiredService<Reports.ReportWorkItemHooks>());
+        services.AddScoped<ICalendarSource, Reports.ReportCalendarSource>();
+        services.AddScoped<IReportJobRunner, Reports.ReportJobRunner>();
+        services.AddHostedService<Reports.ReportDeadlineJob>();
         return services;
     }
 

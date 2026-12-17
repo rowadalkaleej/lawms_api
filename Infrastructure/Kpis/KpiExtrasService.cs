@@ -282,7 +282,16 @@ internal sealed class KpiExtrasService(
             team = new OverviewTeam(rows.Count(r => r.LoadLevel == LoadLevels.High), rows.Sum(r => r.Overdue),
                 await db.PendingActions.AsNoTracking().CountAsync(p => p.ResolvedAtUtc == null && reviewKinds.Contains(p.Kind), ct));
         }
-        return new OverviewKpis(load, dueSoon, KpiScope.Rate(KpiMath.Rate(onTime?.On ?? 0, onTime?.N ?? 0, s.MinRecords)), target, reviews, team);
+        int? reports = null;
+        if (scope.Viewer.Has(Permissions.Reports.Read))
+            reports = await db.Reports.AsNoTracking().CountAsync(r => r.ArchivedAtUtc == null
+                && (r.Status == ReportStatuses.Draft || r.Status == ReportStatuses.InApproval)
+                && db.ReportPeople.Any(p => p.ReportId == r.Id && p.UserId == me
+                                            && (p.Role == ReportPersonRoles.Author || p.Role == ReportPersonRoles.Contributor)), ct);
+        return new OverviewKpis(load, dueSoon, KpiScope.Rate(KpiMath.Rate(onTime?.On ?? 0, onTime?.N ?? 0, s.MinRecords)), target, reviews, team)
+        {
+            MyReportsInPreparation = reports,
+        };
     }
 
     // ── X14 summary (audit only) ──

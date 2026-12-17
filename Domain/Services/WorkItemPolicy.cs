@@ -84,6 +84,8 @@ public static class WorkItemPolicy
             a.Add(WorkItemActions.Archive);
         if (editable && v.Has(Constants.Permissions.Tasks.Create) && (s.ViewerRole is WorkItemRoles.Owner or WorkItemRoles.Member || v.Manages))
             a.Add(WorkItemActions.AddTask);   // feature 06 (Q7)
+        if (editable && v.Has(Constants.Permissions.Reports.Create))
+            a.Add(WorkItemActions.AddReport);   // feature 09: anyone who sees an open item and may create reports
         return a;
     }
 }

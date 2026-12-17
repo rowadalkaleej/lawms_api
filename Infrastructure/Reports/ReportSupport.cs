@@ -1,3 +1,4 @@
+using Domain.Errors;
 using System.Text.Json;
 using Application.Abstractions.Notifications;
 using Application.DTOs.Reports;
@@ -153,4 +154,44 @@ internal static class ReportSnapshots
 
     public static ReportSnapshot Parse(string json) =>
         JsonSerializer.Deserialize<ReportSnapshot>(json, ReportTexts.Json) ?? throw new InvalidOperationException("Empty report snapshot.");
+}
+
+/// <summary>Discard a revision draft (Q15): back to the version in force, live rows restored from its snapshot. Never saves.</summary>
+internal static class ReportRevisions
+{
+    public static async Task<Result> DiscardAsync(ApplicationDbContext db, Report report, DateTime nowUtc, CancellationToken ct)
+    {
+        var revision = report.VersionNumber;
+        var inForce = await db.ReportVersions.AsNoTracking()
+            .FirstOrDefaultAsync(v => v.ReportId == report.Id && v.VersionNumber == report.ApprovedVersion, ct);
+        if (inForce is null) return ReportErrors.VersionNotFound;
+        var snapshot = ReportSnapshots.Parse(inForce.Snapshot);
+        var done = report.DiscardRevision(nowUtc);
+        if (done.IsFailure) return done.Error;
+        report.RestoreHeader(snapshot.Title, snapshot.AddressedTo, snapshot.ReportTypeId);
+        report.RestoreContent(snapshot.Sections.ToDictionary(s => s.Key, s => s.Body),
+            [.. snapshot.Recommendations.OrderBy(x => x.Number).Select(x => (x.Id, x.Text))], report.VersionNumber);
+        var row = await db.ReportVersions.FirstOrDefaultAsync(v => v.ReportId == report.Id && v.VersionNumber == revision, ct);
+        row?.MarkDiscarded();
+        return Result.Success();
+    }
+}
+
+/// <summary>Removes the information routings of deleted reports: their reminders, notifications and sends (routings cascade).</summary>
+internal static class ReportRoutingCleanup
+{
+    public static async Task RemoveAsync(ApplicationDbContext db, IReadOnlyCollection<Guid> reportIds, CancellationToken ct)
+    {
+        var ids = reportIds.ToList();
+        if (ids.Count == 0) return;
+        var routingIds = (await db.Routings.Where(r => r.SubjectKind == RoutingSubjectKinds.Report && ids.Contains(r.SubjectId))
+            .Select(r => r.Id).ToListAsync(ct)).Select(i => i.ToString()).ToList();
+        if (routingIds.Count > 0)
+        {
+            await db.PendingActions.Where(p => p.Kind == RoutingPendingKinds.Act && routingIds.Contains(p.SubjectId)).ExecuteDeleteAsync(ct);
+            await db.Notifications.Where(n => n.SubjectKind == "routing" && routingIds.Contains(n.SubjectId!)).ExecuteDeleteAsync(ct);
+        }
+        await db.RoutingSends.Where(s => s.SubjectKind == RoutingSubjectKinds.Report && ids.Contains(s.SubjectId)).ExecuteDeleteAsync(ct);
+        await db.Routings.Where(r => r.SubjectKind == RoutingSubjectKinds.Report && ids.Contains(r.SubjectId)).ExecuteDeleteAsync(ct);
+    }
 }

@@ -40,6 +40,12 @@ public interface IWorkItemCloseGuard
     Task<IReadOnlyList<string>> BlockingWorkAsync(Guid workItemId, CancellationToken ct = default);
 }
 
+/// <summary>Feature 09 (03-design §11, Q26): records that must be finished before their work item can be archived.</summary>
+public interface IWorkItemArchiveGuard
+{
+    Task<IReadOnlyList<string>> BlockingArchiveAsync(Guid workItemId, CancellationToken ct = default);
+}
+
 /// <summary>Writes on work items (03-design §5–§10). Each call is one commit: change → publish → track → audit last.</summary>
 public interface IWorkItemService
 {

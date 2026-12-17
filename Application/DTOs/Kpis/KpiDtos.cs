@@ -141,7 +141,11 @@ public sealed record RoutingReport(KpiPeriod Period, IReadOnlyList<RoutingReport
 
 public sealed record OverviewTeam(int Overloaded, int OverdueTotal, int ReviewsWaiting);
 
-public sealed record OverviewKpis(WorkloadRow Load, int DueSoon, KpiRate OnTimeRate, decimal? OnTimeTarget, int ReviewsWaiting, OverviewTeam? Team);
+public sealed record OverviewKpis(WorkloadRow Load, int DueSoon, KpiRate OnTimeRate, decimal? OnTimeTarget, int ReviewsWaiting, OverviewTeam? Team)
+{
+    /// <summary>Feature 09 (Q27): open reports (draft / in approval) where I am author or contributor; null without reports.read.</summary>
+    public int? MyReportsInPreparation { get; init; }
+}
 
 public sealed record SummaryGeneratedRequest(DateOnly From, DateOnly To);
 
