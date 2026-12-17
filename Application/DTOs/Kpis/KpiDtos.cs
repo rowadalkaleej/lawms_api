@@ -48,7 +48,8 @@ public sealed record PerformanceKpis(
     int Assigned, int Completed, KpiRate CompletionRate, KpiRate OnTimeRate, int Extended, int WithoutDeadline, int Excused, int OverdueNow,
     KpiMedian CompletionDays, KpiMedian ReviewTurnaroundHours, int PendingReviewsNow, double? OldestPendingReviewHours,
     KpiRate FirstPassRate, double? AvgRework, KpiMedian RoutingResponseHours, KpiRate RoutingOnTimeRate, int ItemsClosed,
-    KpiRate ItemsOnTimeRate, KpiRate EffortAccuracy, decimal HoursLogged, KpiMedian Quality, double? SelfGap);
+    KpiRate ItemsOnTimeRate, KpiRate EffortAccuracy, decimal HoursLogged, KpiMedian Quality, double? SelfGap,
+    int ReportsSubmitted = 0, int ReportsApproved = 0, KpiRate? ReportFirstPassRate = null);
 
 public sealed record PerformanceRow(KpiPerson Person, PerformanceKpis Kpis);
 

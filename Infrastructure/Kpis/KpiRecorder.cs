@@ -209,23 +209,35 @@ internal sealed class KpiRecorder(ApplicationDbContext db, WorkingTimeStore work
 
     // ── reports (X1 contract, filled by the Reports feature) ──
 
-    public async Task ReportSubmittedAsync(Guid reportId, Guid authorId, Guid? workItemId, DateOnly? dueDate, CancellationToken ct = default)
+    public async Task ReportSubmittedAsync(Guid reportId, Guid authorId, Guid? workItemId, string level, DateOnly? dueDate, CancellationToken ct = default)
     {
         var cal = await CalendarAsync(ct);
         var now = Now;
         var item = await ItemAsync(workItemId, ct);
         db.KpiFacts.Add(KpiFact.Create(new KpiFactDraft(KpiFactKinds.ReportSubmitted, authorId, now, cal.LocalDate(now), KpiSubjectKinds.Report,
-            reportId, reportId, workItemId, item.Level, item.CategoryId, DueDate: dueDate, OnTime: KpiMath.OnTime(dueDate, cal.LocalDate(now)))));
+            reportId, reportId, workItemId, level, item.CategoryId, DueDate: dueDate, OnTime: KpiMath.OnTime(dueDate, cal.LocalDate(now)))));
     }
 
-    public async Task ReportDecidedAsync(Guid reportId, Guid authorId, Guid? workItemId, bool approved, short rounds, CancellationToken ct = default)
+    public async Task ReportDecidedAsync(Guid reportId, Guid authorId, Guid? workItemId, string level, bool approved, short rounds,
+        CancellationToken ct = default)
     {
         var cal = await CalendarAsync(ct);
         var now = Now;
         var item = await ItemAsync(workItemId, ct);
         db.KpiFacts.Add(KpiFact.Create(new KpiFactDraft(KpiFactKinds.ReportDecided, authorId, now, cal.LocalDate(now), KpiSubjectKinds.Report,
-            reportId, reportId, workItemId, item.Level, item.CategoryId, Outcome: approved ? KpiOutcomes.Approved : KpiOutcomes.ChangesRequested,
+            reportId, reportId, workItemId, level, item.CategoryId, Outcome: approved ? KpiOutcomes.Approved : KpiOutcomes.ChangesRequested,
             ReworkCount: rounds)));
+    }
+
+    public async Task ReportStepDecidedAsync(Guid reportId, Guid? workItemId, string level, Guid approverId, bool approved, DateTime waitingSinceUtc,
+        CancellationToken ct = default)
+    {
+        var cal = await CalendarAsync(ct);
+        var now = Now;
+        var item = await ItemAsync(workItemId, ct);
+        db.KpiFacts.Add(KpiFact.Create(new KpiFactDraft(KpiFactKinds.ReviewDecided, approverId, now, cal.LocalDate(now), KpiSubjectKinds.Report,
+            reportId, reportId, workItemId, level, item.CategoryId, Outcome: approved ? KpiOutcomes.Approved : KpiOutcomes.ChangesRequested,
+            WorkingMinutes: cal.WorkingMinutesBetween(waitingSinceUtc, now))));
     }
 
     // ── delete (Q8) ──
@@ -242,6 +254,12 @@ internal sealed class KpiRecorder(ApplicationDbContext db, WorkingTimeStore work
 
     public Task<int> RemoveForTasksAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken ct = default) =>
         taskIds.Count == 0 ? Task.FromResult(0) : OfTasks(taskIds).ExecuteDeleteAsync(ct);
+
+    public Task<int> RemoveForReportsAsync(IReadOnlyCollection<Guid> reportIds, CancellationToken ct = default) =>
+        reportIds.Count == 0 ? Task.FromResult(0) : OfTasks(reportIds).ExecuteDeleteAsync(ct);
+
+    public async Task<(int Facts, int People)> CountForReportsAsync(IReadOnlyCollection<Guid> reportIds, CancellationToken ct = default) =>
+        await CountForTasksAsync(reportIds, ct);
 
     public async Task<(int Facts, int People)> CountForWorkItemAsync(Guid workItemId, CancellationToken ct = default)
     {

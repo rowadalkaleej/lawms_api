@@ -35,11 +35,23 @@ public interface IKpiRecorder
     /// <summary>X11: an approved excuse marks the task's completion fact as excused / on time.</summary>
     Task DelayExcusedAsync(Guid taskId, CancellationToken ct = default);
 
-    /// <summary>X1 contract for the Reports feature (Q31): a report was submitted by its author.</summary>
-    Task ReportSubmittedAsync(Guid reportId, Guid authorId, Guid? workItemId, DateOnly? dueDate, CancellationToken ct = default);
+    /// <summary>
+    /// X1 contract for the Reports feature (Q31): a report was submitted by its author. Feature 09 C1: <paramref name="level"/> is the
+    /// report's effective level (a report can be stricter than its item), kept on the fact as the snapshot.
+    /// </summary>
+    Task ReportSubmittedAsync(Guid reportId, Guid authorId, Guid? workItemId, string level, DateOnly? dueDate, CancellationToken ct = default);
 
-    /// <summary>X1: a report was approved (or sent back) after <paramref name="rounds"/> change requests.</summary>
-    Task ReportDecidedAsync(Guid reportId, Guid authorId, Guid? workItemId, bool approved, short rounds, CancellationToken ct = default);
+    /// <summary>X1: a report was approved after <paramref name="rounds"/> returns for changes (C1: report level).</summary>
+    Task ReportDecidedAsync(Guid reportId, Guid authorId, Guid? workItemId, string level, bool approved, short rounds, CancellationToken ct = default);
+
+    /// <summary>Feature 09 C2: an approver approved or returned a report step (review turnaround, subject kind report).</summary>
+    Task ReportStepDecidedAsync(Guid reportId, Guid? workItemId, string level, Guid approverId, bool approved, DateTime waitingSinceUtc,
+        CancellationToken ct = default);
+
+    /// <summary>Q8 "remove" for reports (F08 Q8 applied to report deletes). Returns how many went.</summary>
+    Task<int> RemoveForReportsAsync(IReadOnlyCollection<Guid> reportIds, CancellationToken ct = default);
+
+    Task<(int Facts, int People)> CountForReportsAsync(IReadOnlyCollection<Guid> reportIds, CancellationToken ct = default);
 
     /// <summary>Q8 "remove": deletes the facts of a work item and of everything under it. Returns how many went.</summary>
     Task<int> RemoveForWorkItemAsync(Guid workItemId, CancellationToken ct = default);

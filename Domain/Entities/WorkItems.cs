@@ -638,5 +638,28 @@ public sealed class DeletedRecord
         FilesPurgedAtUtc = hasFiles ? null : nowUtc,
     };
 
+    /// <summary>Tombstone of a report (feature 09, 03-design §20). The title is kept only for internal reports.</summary>
+    public static DeletedRecord ForReport(Report report, string? typeCode, string summaryJson, Guid deletedBy, string reason,
+        DateTime nowUtc, bool hasFiles) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        RecordKind = "report",
+        RecordId = report.Id,
+        Reference = report.Reference,
+        Title = report.EffectiveLevel == Constants.Confidentiality.Internal ? report.Title : report.Reference,
+        Confidentiality = report.EffectiveLevel,
+        CategoryCode = typeCode,
+        CreatedAtUtc = report.CreatedAtUtc,
+        CreatedById = report.CreatedById,
+        ArchivedAtUtc = report.ArchivedAtUtc ?? nowUtc,
+        ArchivedById = report.ArchivedById ?? deletedBy,
+        ArchiveReason = report.ArchiveReason ?? string.Empty,
+        DeletedAtUtc = nowUtc,
+        DeletedById = deletedBy,
+        DeleteReason = reason.Trim(),
+        Summary = summaryJson,
+        FilesPurgedAtUtc = hasFiles ? null : nowUtc,
+    };
+
     public void MarkFilesPurged(DateTime nowUtc) => FilesPurgedAtUtc = nowUtc;
 }

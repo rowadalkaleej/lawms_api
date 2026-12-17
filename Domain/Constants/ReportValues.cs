@@ -199,6 +199,7 @@ public static class ReportLimits
     public const int MaxRequiredAttachments = 10;
     public const int RequiredAttachmentNameMax = 200;
     public const int MaxDistribution = 50;
+    public const int MaxCandidates = 200;
     public const int MessageMax = 1000;
     public const int FollowUpTitleMax = 200;
 

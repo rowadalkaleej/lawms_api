@@ -482,6 +482,14 @@ public sealed class Report
         return Result.Success();
     }
 
+    /// <summary>Restore the header from a version snapshot (discard revision). The level is never lowered (Q6).</summary>
+    public void RestoreHeader(string title, string? addressedTo, Guid reportTypeId)
+    {
+        Title = title.Trim();
+        AddressedTo = Clean(addressedTo);
+        ReportTypeId = reportTypeId;
+    }
+
     /// <summary>Restore live rows from a version snapshot (discard revision).</summary>
     public void RestoreContent(IReadOnlyDictionary<string, string?> bodies, IReadOnlyList<(Guid Id, string Text)> recommendations, int version)
     {
@@ -542,6 +550,9 @@ public sealed class Report
         Touch(nowUtc);
         return Result.Success();
     }
+
+    public DateOnly? DeleteAvailableFrom(int daysAfterArchive) =>
+        ArchivedAtUtc is { } at ? DateOnly.FromDateTime(at.AddDays(daysAfterArchive)) : null;
 
     public void ClearTask() => TaskId = null;
 

@@ -140,6 +140,7 @@ public static class DependencyInjection
         services.AddTasks();
         services.AddRouting();
         services.AddKpis();
+        services.AddReports();
 
         services.AddHostedService<SessionCleanupService>();
         services.AddHostedService<DailyMaintenanceService>();
@@ -244,6 +245,20 @@ public static class DependencyInjection
     /// Feature 08: workload and KPIs. The record hooks are registered after the task and routing hooks, so the tasks an item
     /// close cancels are already changed when their KPI facts are written.
     /// </summary>
+    private static IServiceCollection AddReports(this IServiceCollection services)
+    {
+        services.AddScoped<IReportAccess, Reports.ReportAccess>();
+        services.AddScoped<Reports.ReportReferenceGenerator>();
+        services.AddScoped<Reports.ReportSettingsStore>();
+        services.AddScoped<Application.Abstractions.Notifications.INotificationSubjectAccess, Reports.ReportNotificationSubjectAccess>();
+        services.AddScoped<IReportService, Reports.ReportService>();
+        services.AddScoped<IReportQueryService, Reports.ReportQueryService>();
+        services.AddScoped<IReportTemplateService, Reports.ReportTemplateService>();
+        services.AddScoped<IReportSettingsService, Reports.ReportSettingsService>();
+        services.AddScoped<IReportAttachmentService, Reports.ReportAttachmentService>();
+        return services;
+    }
+
     private static IServiceCollection AddKpis(this IServiceCollection services)
     {
         services.AddScoped<IKpiRecorder, Kpis.KpiRecorder>();

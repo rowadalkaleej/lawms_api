@@ -76,6 +76,10 @@ public static class ReportErrors
         Error.Conflict("Report.DeleteTooEarly", $"This report can be deleted from {availableFrom:yyyy-MM-dd}.")
             with { Metadata = new Dictionary<string, object?> { ["availableFrom"] = availableFrom.ToString("yyyy-MM-dd") } };
 
+    public static Error DeleteBlocked(IReadOnlyList<string> reasons) =>
+        Error.Conflict("Report.DeleteBlocked", "Something linked to this report prevents deleting it.")
+            with { Metadata = new Dictionary<string, object?> { ["reasons"] = reasons } };
+
     /// <summary>RP14 (F06 T4): people on a report of a confidential / restricted item must be on the item.</summary>
     public static Error PersonNotOnItem(IReadOnlyList<Guid> people, bool canAdd) =>
         Error.BadRequest("Report.PersonNotOnItem", canAdd
