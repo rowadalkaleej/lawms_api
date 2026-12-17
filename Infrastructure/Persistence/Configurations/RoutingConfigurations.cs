@@ -12,7 +12,7 @@ internal sealed class RoutingConfiguration : IEntityTypeConfiguration<Routing>
     {
         b.ToTable("routings", t =>
         {
-            t.HasCheckConstraint("ck_routings_subject_kind", "subject_kind IN ('work_item','task')");
+            t.HasCheckConstraint("ck_routings_subject_kind", "subject_kind IN ('work_item','task','report')");
             t.HasCheckConstraint("ck_routings_purpose", $"purpose IN {Purposes}");
             t.HasCheckConstraint("ck_routings_priority", "priority IN ('low','medium','high','urgent')");
             t.HasCheckConstraint("ck_routings_status", "status IN ('received','in_action','completed','returned','cancelled')");
@@ -101,7 +101,7 @@ internal sealed class RoutingSendConfiguration : IEntityTypeConfiguration<Routin
     {
         b.ToTable("routing_sends", t =>
         {
-            t.HasCheckConstraint("ck_routing_sends_subject_kind", "subject_kind IN ('work_item','task')");
+            t.HasCheckConstraint("ck_routing_sends_subject_kind", "subject_kind IN ('work_item','task','report')");
             t.HasCheckConstraint("ck_routing_sends_purpose",
                 "purpose IN ('action','response','coordination','information','delegation','transfer')");
             t.HasCheckConstraint("ck_routing_sends_count", "recipient_count BETWEEN 1 AND 50");

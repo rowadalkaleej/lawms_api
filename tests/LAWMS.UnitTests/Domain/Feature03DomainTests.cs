@@ -98,7 +98,8 @@ public sealed class AuditEventCatalogTests
             [AuditAction.LockedOut, AuditAction.RefreshTokenReused, AuditAction.JobTitleRolesChanged, AuditAction.AuditSettingsChanged,
              AuditAction.NotificationSettingsChanged,   // feature 04
              AuditAction.AttachmentRejectedInfected, AuditAction.AttachmentIntegrityFailed, AuditAction.WorkItemDeleted,   // feature 05
-             AuditAction.TaskDeleted]);   // feature 06
+             AuditAction.TaskDeleted,   // feature 06
+             AuditAction.ReportDeleted]);   // feature 09
     }
 
     [Fact]

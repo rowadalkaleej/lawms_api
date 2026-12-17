@@ -72,6 +72,21 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<KpiTarget> KpiTargets => Set<KpiTarget>();
     public DbSet<TaskDelayExcuse> TaskDelayExcuses => Set<TaskDelayExcuse>();
     public DbSet<TaskTimeEntry> TaskTimeEntries => Set<TaskTimeEntry>();
+    public DbSet<ReportTemplate> ReportTemplates => Set<ReportTemplate>();
+    public DbSet<ReportTemplateSection> ReportTemplateSections => Set<ReportTemplateSection>();
+    public DbSet<ReportTemplateStep> ReportTemplateSteps => Set<ReportTemplateStep>();
+    public DbSet<Report> Reports => Set<Report>();
+    public DbSet<ReportPerson> ReportPeople => Set<ReportPerson>();
+    public DbSet<ReportSection> ReportSections => Set<ReportSection>();
+    public DbSet<ReportRecommendation> ReportRecommendations => Set<ReportRecommendation>();
+    public DbSet<ReportApprovalStep> ReportApprovalSteps => Set<ReportApprovalStep>();
+    public DbSet<ReportVersion> ReportVersions => Set<ReportVersion>();
+    public DbSet<ReportApprovalHistory> ReportApprovalHistory => Set<ReportApprovalHistory>();
+    public DbSet<ReportActivity> ReportActivities => Set<ReportActivity>();
+    public DbSet<ReportComment> ReportComments => Set<ReportComment>();
+    public DbSet<ReportAttachment> ReportAttachments => Set<ReportAttachment>();
+    public DbSet<ReportSettings> ReportSettings => Set<ReportSettings>();
+    public DbSet<ReportDeadlineNotice> ReportDeadlineNotices => Set<ReportDeadlineNotice>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

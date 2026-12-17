@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216101903_TuneKpiFactIndexes";
+    public override string LastMigrationId => "20261217091152_AddReports";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2126,6 +2126,1122 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Domain.Entities.Report", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("AddressedTo")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("addressed_to");
+
+                b.Property<int?>("ApprovedVersion")
+                    .HasColumnType("integer")
+                    .HasColumnName("approved_version");
+
+                b.Property<string>("ArchiveReason")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("archive_reason");
+
+                b.Property<DateTime?>("ArchivedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("archived_at_utc");
+
+                b.Property<Guid?>("ArchivedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("archived_by_id");
+
+                b.Property<Guid>("AuthorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("author_id");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<Guid>("CreatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("created_by_id");
+
+                b.Property<short?>("CurrentStep")
+                    .HasColumnType("smallint")
+                    .HasColumnName("current_step");
+
+                b.Property<DateOnly?>("DueDate")
+                    .HasColumnType("date")
+                    .HasColumnName("due_date");
+
+                b.Property<string>("EffectiveLevel")
+                    .IsRequired()
+                    .HasMaxLength(12)
+                    .HasColumnType("character varying(12)")
+                    .HasColumnName("effective_level");
+
+                b.Property<Guid?>("IssuedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("issued_by_id");
+
+                b.Property<DateOnly?>("IssuedOn")
+                    .HasColumnType("date")
+                    .HasColumnName("issued_on");
+
+                b.Property<string>("Level")
+                    .IsRequired()
+                    .HasMaxLength(12)
+                    .HasColumnType("character varying(12)")
+                    .HasColumnName("level");
+
+                b.Property<string>("Reference")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("reference");
+
+                b.Property<int>("ReferenceNumber")
+                    .HasColumnType("integer")
+                    .HasColumnName("reference_number");
+
+                b.Property<int>("ReferenceYear")
+                    .HasColumnType("integer")
+                    .HasColumnName("reference_year");
+
+                b.Property<Guid>("ReportTypeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("report_type_id");
+
+                b.Property<short>("ReturnsCount")
+                    .HasColumnType("smallint")
+                    .HasColumnName("returns_count");
+
+                b.Property<short>("Round")
+                    .HasColumnType("smallint")
+                    .HasColumnName("round");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(12)
+                    .HasColumnType("character varying(12)")
+                    .HasColumnName("status");
+
+                b.Property<string>("StatusReason")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("status_reason");
+
+                b.Property<Guid?>("TaskId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("task_id");
+
+                b.Property<Guid?>("TemplateId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("template_id");
+
+                b.Property<int?>("TemplateVersion")
+                    .HasColumnType("integer")
+                    .HasColumnName("template_version");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("title");
+
+                b.Property<DateTime?>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.Property<int>("VersionNumber")
+                    .HasColumnType("integer")
+                    .HasColumnName("version_number");
+
+                b.Property<Guid?>("WorkItemId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("work_item_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_reports");
+
+                b.HasIndex("ArchivedById")
+                    .HasDatabaseName("ix_reports_archived_by")
+                    .HasFilter("archived_by_id IS NOT NULL");
+
+                b.HasIndex("CreatedById")
+                    .HasDatabaseName("ix_reports_created_by");
+
+                b.HasIndex("DueDate")
+                    .HasDatabaseName("ix_reports_open_due")
+                    .HasFilter("due_date IS NOT NULL AND status IN ('draft','in_approval')");
+
+                b.HasIndex("IssuedById")
+                    .HasDatabaseName("ix_reports_issued_by")
+                    .HasFilter("issued_by_id IS NOT NULL");
+
+                b.HasIndex("Reference")
+                    .IsUnique()
+                    .HasDatabaseName("ux_reports_reference");
+
+                b.HasIndex("ReportTypeId")
+                    .HasDatabaseName("ix_reports_type");
+
+                b.HasIndex("TaskId")
+                    .HasDatabaseName("ix_reports_task")
+                    .HasFilter("task_id IS NOT NULL");
+
+                b.HasIndex("TemplateId")
+                    .HasDatabaseName("ix_reports_template")
+                    .HasFilter("template_id IS NOT NULL");
+
+                b.HasIndex("WorkItemId")
+                    .HasDatabaseName("ix_reports_item")
+                    .HasFilter("work_item_id IS NOT NULL");
+
+                b.HasIndex("AuthorId", "Status")
+                    .HasDatabaseName("ix_reports_author_status")
+                    .HasFilter("archived_at_utc IS NULL");
+
+                b.HasIndex("EffectiveLevel", "Id")
+                    .HasDatabaseName("ix_reports_effective_level")
+                    .HasFilter("effective_level <> 'internal'");
+
+                b.HasIndex("ReferenceYear", "ReferenceNumber")
+                    .IsUnique()
+                    .HasDatabaseName("ux_reports_year_number");
+
+                b.HasIndex("Status", "CreatedAtUtc")
+                    .IsDescending(false, true)
+                    .HasDatabaseName("ix_reports_status_created")
+                    .HasFilter("archived_at_utc IS NULL");
+
+                b.ToTable("reports", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_reports_archived", "archived_at_utc IS NULL OR status IN ('issued','cancelled')");
+
+                        t.HasCheckConstraint("ck_reports_archived_by", "(archived_at_utc IS NULL) = (archived_by_id IS NULL)");
+
+                        t.HasCheckConstraint("ck_reports_effective_level", "effective_level IN ('internal','confidential','restricted')");
+
+                        t.HasCheckConstraint("ck_reports_issued", "(status = 'issued') = (issued_on IS NOT NULL) OR status IN ('draft','in_approval')");
+
+                        t.HasCheckConstraint("ck_reports_level", "level IN ('internal','confidential','restricted')");
+
+                        t.HasCheckConstraint("ck_reports_status", "status IN ('draft','in_approval','approved','issued','cancelled')");
+
+                        t.HasCheckConstraint("ck_reports_step", "(status = 'in_approval') = (current_step IS NOT NULL)");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportActivity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("ActorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("actor_id");
+
+                b.Property<string>("Data")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("data");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("kind");
+
+                b.Property<DateTime>("OccurredAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("occurred_at_utc");
+
+                b.Property<Guid>("ReportId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("report_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_report_activities");
+
+                b.HasIndex("ActorId")
+                    .HasDatabaseName("ix_report_activities_actor");
+
+                b.HasIndex("ReportId", "OccurredAtUtc", "Id")
+                    .IsDescending(false, true, true)
+                    .HasDatabaseName("ix_report_activities_report");
+
+                b.ToTable("report_activities", "lawms");
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportApprovalHistory", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Action")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("action");
+
+                b.Property<Guid>("ActorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("actor_id");
+
+                b.Property<Guid?>("ApproverId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("approver_id");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)")
+                    .HasColumnName("note");
+
+                b.Property<DateTime>("OccurredAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("occurred_at_utc");
+
+                b.Property<short?>("Position")
+                    .HasColumnType("smallint")
+                    .HasColumnName("position");
+
+                b.Property<Guid>("ReportId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("report_id");
+
+                b.Property<int>("VersionNumber")
+                    .HasColumnType("integer")
+                    .HasColumnName("version_number");
+
+                b.HasKey("Id")
+                    .HasName("pk_report_approval_history");
+
+                b.HasIndex("ActorId")
+                    .HasDatabaseName("ix_report_approval_history_actor");
+
+                b.HasIndex("ApproverId")
+                    .HasDatabaseName("ix_report_approval_history_approver")
+                    .HasFilter("approver_id IS NOT NULL");
+
+                b.HasIndex("ReportId", "OccurredAtUtc")
+                    .HasDatabaseName("ix_report_approval_history_report");
+
+                b.ToTable("report_approval_history", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_report_approval_history_action", "action IN ('submitted','approved','returned','recalled','approver_changed','finalised')");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportApprovalStep", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("ApproverId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("approver_id");
+
+                b.Property<string>("NameAr")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("name_ar");
+
+                b.Property<string>("NameEn")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("name_en");
+
+                b.Property<short>("Position")
+                    .HasColumnType("smallint")
+                    .HasColumnName("position");
+
+                b.Property<Guid>("ReportId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("report_id");
+
+                b.Property<Guid?>("RoleId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("role_id");
+
+                b.Property<Guid?>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_report_approval_steps");
+
+                b.HasIndex("ApproverId")
+                    .HasDatabaseName("ix_report_approval_steps_approver")
+                    .HasFilter("approver_id IS NOT NULL");
+
+                b.HasIndex("RoleId")
+                    .HasDatabaseName("ix_report_approval_steps_role")
+                    .HasFilter("role_id IS NOT NULL");
+
+                b.HasIndex("UserId")
+                    .HasDatabaseName("ix_report_approval_steps_user")
+                    .HasFilter("user_id IS NOT NULL");
+
+                b.HasIndex("ReportId", "Position")
+                    .IsUnique()
+                    .HasDatabaseName("ux_report_approval_steps_position");
+
+                b.ToTable("report_approval_steps", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_report_approval_steps_who", "(role_id IS NULL) <> (user_id IS NULL)");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportAttachment", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("ContentType")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("content_type");
+
+                b.Property<string>("Description")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("description");
+
+                b.Property<string>("Extension")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("extension");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("kind");
+
+                b.Property<string>("OriginalName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("original_name");
+
+                b.Property<DateTime?>("PurgedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("purged_at_utc");
+
+                b.Property<string>("RemovalReason")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("removal_reason");
+
+                b.Property<DateTime?>("RemovedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("removed_at_utc");
+
+                b.Property<Guid?>("RemovedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("removed_by_id");
+
+                b.Property<Guid>("ReportId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("report_id");
+
+                b.Property<string>("ScanEngine")
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("scan_engine");
+
+                b.Property<string>("ScanStatus")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("scan_status");
+
+                b.Property<DateTime?>("ScannedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("scanned_at_utc");
+
+                b.Property<string>("Sha256")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character(64)")
+                    .HasColumnName("sha256")
+                    .IsFixedLength();
+
+                b.Property<long>("SizeBytes")
+                    .HasColumnType("bigint")
+                    .HasColumnName("size_bytes");
+
+                b.Property<string>("StorageKey")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("storage_key");
+
+                b.Property<DateTime>("UploadedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("uploaded_at_utc");
+
+                b.Property<Guid>("UploadedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("uploaded_by_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_report_attachments");
+
+                b.HasIndex("RemovedAtUtc")
+                    .HasDatabaseName("ix_report_attachments_purge")
+                    .HasFilter("removed_at_utc IS NOT NULL AND purged_at_utc IS NULL");
+
+                b.HasIndex("RemovedById")
+                    .HasDatabaseName("ix_report_attachments_removed_by");
+
+                b.HasIndex("StorageKey")
+                    .IsUnique()
+                    .HasDatabaseName("ux_report_attachments_storage");
+
+                b.HasIndex("UploadedAtUtc")
+                    .HasDatabaseName("ix_report_attachments_pending_scan")
+                    .HasFilter("scan_status = 'pending'");
+
+                b.HasIndex("UploadedById")
+                    .HasDatabaseName("ix_report_attachments_uploaded_by");
+
+                b.HasIndex("ReportId", "Sha256")
+                    .IsUnique()
+                    .HasDatabaseName("ux_report_attachments_active_hash")
+                    .HasFilter("removed_at_utc IS NULL");
+
+                b.HasIndex("ReportId", "UploadedAtUtc")
+                    .IsDescending(false, true)
+                    .HasDatabaseName("ix_report_attachments_report");
+
+                b.ToTable("report_attachments", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_report_attachments_kind", "kind IN ('pdf','word','excel','powerpoint','markdown','text','csv','image')");
+
+                        t.HasCheckConstraint("ck_report_attachments_removed", "(removed_at_utc IS NULL) = (removed_by_id IS NULL)");
+
+                        t.HasCheckConstraint("ck_report_attachments_scan", "scan_status IN ('clean','pending','skipped')");
+
+                        t.HasCheckConstraint("ck_report_attachments_size", "size_bytes > 0");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportComment", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("AuthorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("author_id");
+
+                b.Property<string>("Body")
+                    .HasMaxLength(4000)
+                    .HasColumnType("character varying(4000)")
+                    .HasColumnName("body");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<DateTime?>("DeletedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("deleted_at_utc");
+
+                b.Property<DateTime?>("EditedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("edited_at_utc");
+
+                b.PrimitiveCollection<Guid[]>("MentionedUserIds")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid[]")
+                    .HasColumnName("mentioned_user_ids")
+                    .HasDefaultValueSql("'{}'::uuid[]");
+
+                b.Property<Guid>("ReportId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("report_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_report_comments");
+
+                b.HasIndex("AuthorId")
+                    .HasDatabaseName("ix_report_comments_author");
+
+                b.HasIndex("ReportId", "CreatedAtUtc", "Id")
+                    .HasDatabaseName("ix_report_comments_report");
+
+                b.ToTable("report_comments", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_report_comments_body", "(deleted_at_utc IS NULL) = (body IS NOT NULL)");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportDeadlineNotice", b =>
+            {
+                b.Property<Guid>("ReportId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("report_id");
+
+                b.Property<string>("Step")
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("step");
+
+                b.Property<DateOnly>("DueDate")
+                    .HasColumnType("date")
+                    .HasColumnName("due_date");
+
+                b.Property<DateTime>("SentAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("sent_at_utc");
+
+                b.HasKey("ReportId", "Step", "DueDate")
+                    .HasName("pk_report_deadline_notices");
+
+                b.ToTable("report_deadline_notices", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_report_deadline_notices_step", "step IN ('due_soon','overdue')");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportPerson", b =>
+            {
+                b.Property<Guid>("ReportId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("report_id");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
+                b.Property<DateTime>("AddedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("added_at_utc");
+
+                b.Property<Guid>("AddedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("added_by_id");
+
+                b.Property<string>("Role")
+                    .IsRequired()
+                    .HasMaxLength(12)
+                    .HasColumnType("character varying(12)")
+                    .HasColumnName("role");
+
+                b.HasKey("ReportId", "UserId")
+                    .HasName("pk_report_people");
+
+                b.HasIndex("AddedById")
+                    .HasDatabaseName("ix_report_people_added_by");
+
+                b.HasIndex("UserId", "ReportId")
+                    .HasDatabaseName("ix_report_people_user");
+
+                b.ToTable("report_people", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_report_people_role", "role IN ('author','contributor','reader')");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportRecommendation", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<int>("FirstVersion")
+                    .HasColumnType("integer")
+                    .HasColumnName("first_version");
+
+                b.Property<DateTime?>("FollowUpAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("follow_up_at_utc");
+
+                b.Property<Guid?>("FollowUpById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("follow_up_by_id");
+
+                b.Property<Guid?>("FollowUpTaskId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("follow_up_task_id");
+
+                b.Property<int?>("LastVersion")
+                    .HasColumnType("integer")
+                    .HasColumnName("last_version");
+
+                b.Property<short?>("Position")
+                    .HasColumnType("smallint")
+                    .HasColumnName("position");
+
+                b.Property<Guid>("ReportId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("report_id");
+
+                b.Property<string>("Text")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("text");
+
+                b.HasKey("Id")
+                    .HasName("pk_report_recommendations");
+
+                b.HasIndex("FollowUpById")
+                    .HasDatabaseName("ix_report_recommendations_follow_up_by")
+                    .HasFilter("follow_up_by_id IS NOT NULL");
+
+                b.HasIndex("FollowUpTaskId")
+                    .IsUnique()
+                    .HasDatabaseName("ux_report_recommendations_task")
+                    .HasFilter("follow_up_task_id IS NOT NULL");
+
+                b.HasIndex("ReportId", "Position")
+                    .HasDatabaseName("ix_report_recommendations_report");
+
+                b.ToTable("report_recommendations", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_report_recommendations_follow_up", "(follow_up_task_id IS NULL) OR (follow_up_by_id IS NOT NULL AND follow_up_at_utc IS NOT NULL)");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportSection", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Body")
+                    .HasColumnType("text")
+                    .HasColumnName("body");
+
+                b.Property<string>("Guidance")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("guidance");
+
+                b.Property<bool>("IsRequired")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_required");
+
+                b.Property<string>("Key")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("key");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("kind");
+
+                b.Property<short>("Position")
+                    .HasColumnType("smallint")
+                    .HasColumnName("position");
+
+                b.Property<Guid>("ReportId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("report_id");
+
+                b.Property<string>("TitleAr")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("title_ar");
+
+                b.Property<string>("TitleEn")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("title_en");
+
+                b.Property<DateTime?>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<Guid?>("UpdatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("updated_by_id");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("Id")
+                    .HasName("pk_report_sections");
+
+                b.HasIndex("UpdatedById")
+                    .HasDatabaseName("ix_report_sections_updated_by")
+                    .HasFilter("updated_by_id IS NOT NULL");
+
+                b.HasIndex("ReportId", "Key")
+                    .IsUnique()
+                    .HasDatabaseName("ux_report_sections_key");
+
+                b.ToTable("report_sections", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_report_sections_body", "body IS NULL OR char_length(body) <= 50000");
+
+                        t.HasCheckConstraint("ck_report_sections_kind", "kind IN ('text','recommendations')");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportSettings", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("integer")
+                    .HasColumnName("id");
+
+                b.Property<short>("DecisionDays")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)3)
+                    .HasColumnName("decision_days");
+
+                b.Property<short>("DueSoonDays")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)3)
+                    .HasColumnName("due_soon_days");
+
+                b.Property<short>("MaxAttachmentsPerReport")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)30)
+                    .HasColumnName("max_attachments_per_report");
+
+                b.Property<DateTime?>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<Guid?>("UpdatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("updated_by_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_report_settings");
+
+                b.HasIndex("UpdatedById")
+                    .HasDatabaseName("ix_report_settings_updated_by");
+
+                b.ToTable("report_settings", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_report_settings_attachments", "max_attachments_per_report BETWEEN 1 AND 100");
+
+                        t.HasCheckConstraint("ck_report_settings_decision", "decision_days BETWEEN 1 AND 30");
+
+                        t.HasCheckConstraint("ck_report_settings_due_soon", "due_soon_days BETWEEN 1 AND 30");
+
+                        t.HasCheckConstraint("ck_report_settings_singleton", "id = 1");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportTemplate", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<Guid>("CreatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("created_by_id");
+
+                b.Property<string>("Description")
+                    .HasColumnType("text")
+                    .HasColumnName("description");
+
+                b.Property<bool>("IsActive")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_active");
+
+                b.Property<string>("NameAr")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("name_ar");
+
+                b.Property<string>("NameEn")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("name_en");
+
+                b.Property<Guid>("ReportTypeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("report_type_id");
+
+                b.PrimitiveCollection<string[]>("RequiredAttachments")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("text[]")
+                    .HasColumnName("required_attachments")
+                    .HasDefaultValueSql("'{}'::text[]");
+
+                b.Property<int>("TemplateVersion")
+                    .HasColumnType("integer")
+                    .HasColumnName("template_version");
+
+                b.Property<DateTime?>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<Guid?>("UpdatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("updated_by_id");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("Id")
+                    .HasName("pk_report_templates");
+
+                b.HasIndex("CreatedById")
+                    .HasDatabaseName("ix_report_templates_created_by");
+
+                b.HasIndex("ReportTypeId")
+                    .HasDatabaseName("ix_report_templates_type");
+
+                b.HasIndex("UpdatedById")
+                    .HasDatabaseName("ix_report_templates_updated_by");
+
+                b.ToTable("report_templates", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_report_templates_attachments", "cardinality(required_attachments) <= 10");
+
+                        t.HasCheckConstraint("ck_report_templates_description", "char_length(description) <= 1000");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportTemplateSection", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("DefaultText")
+                    .HasColumnType("text")
+                    .HasColumnName("default_text");
+
+                b.Property<string>("Guidance")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("guidance");
+
+                b.Property<bool>("IsRequired")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_required");
+
+                b.Property<string>("Key")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("key");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("kind");
+
+                b.Property<short>("Position")
+                    .HasColumnType("smallint")
+                    .HasColumnName("position");
+
+                b.Property<Guid>("TemplateId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("template_id");
+
+                b.Property<string>("TitleAr")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("title_ar");
+
+                b.Property<string>("TitleEn")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("title_en");
+
+                b.HasKey("Id")
+                    .HasName("pk_report_template_sections");
+
+                b.HasIndex("TemplateId")
+                    .IsUnique()
+                    .HasDatabaseName("ux_report_template_sections_one_recs")
+                    .HasFilter("kind = 'recommendations'");
+
+                b.HasIndex("TemplateId", "Key")
+                    .IsUnique()
+                    .HasDatabaseName("ux_report_template_sections_key");
+
+                b.HasIndex("TemplateId", "Position")
+                    .IsUnique()
+                    .HasDatabaseName("ux_report_template_sections_position");
+
+                b.ToTable("report_template_sections", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_report_template_sections_default", "char_length(default_text) <= 20000");
+
+                        t.HasCheckConstraint("ck_report_template_sections_kind", "kind IN ('text','recommendations')");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportTemplateStep", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("NameAr")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("name_ar");
+
+                b.Property<string>("NameEn")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("name_en");
+
+                b.Property<short>("Position")
+                    .HasColumnType("smallint")
+                    .HasColumnName("position");
+
+                b.Property<Guid?>("RoleId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("role_id");
+
+                b.Property<Guid>("TemplateId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("template_id");
+
+                b.Property<Guid?>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_report_template_steps");
+
+                b.HasIndex("RoleId")
+                    .HasDatabaseName("ix_report_template_steps_role")
+                    .HasFilter("role_id IS NOT NULL");
+
+                b.HasIndex("UserId")
+                    .HasDatabaseName("ix_report_template_steps_user")
+                    .HasFilter("user_id IS NOT NULL");
+
+                b.HasIndex("TemplateId", "Position")
+                    .IsUnique()
+                    .HasDatabaseName("ux_report_template_steps_position");
+
+                b.ToTable("report_template_steps", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_report_template_steps_position", "position BETWEEN 1 AND 3");
+
+                        t.HasCheckConstraint("ck_report_template_steps_who", "(role_id IS NULL) <> (user_id IS NULL)");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportVersion", b =>
+            {
+                b.Property<Guid>("ReportId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("report_id");
+
+                b.Property<int>("VersionNumber")
+                    .HasColumnType("integer")
+                    .HasColumnName("version_number");
+
+                b.Property<DateTime?>("ApprovedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("approved_at_utc");
+
+                b.Property<Guid?>("ApprovedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("approved_by_id");
+
+                b.Property<DateOnly?>("IssuedOn")
+                    .HasColumnType("date")
+                    .HasColumnName("issued_on");
+
+                b.Property<short>("Returns")
+                    .HasColumnType("smallint")
+                    .HasColumnName("returns");
+
+                b.Property<string>("RevisionReason")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("revision_reason");
+
+                b.Property<short>("Rounds")
+                    .HasColumnType("smallint")
+                    .HasColumnName("rounds");
+
+                b.Property<string>("Snapshot")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("snapshot");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(12)
+                    .HasColumnType("character varying(12)")
+                    .HasColumnName("status");
+
+                b.Property<DateTime>("SubmittedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("submitted_at_utc");
+
+                b.Property<Guid>("SubmittedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("submitted_by_id");
+
+                b.HasKey("ReportId", "VersionNumber")
+                    .HasName("pk_report_versions");
+
+                b.HasIndex("ApprovedById")
+                    .HasDatabaseName("ix_report_versions_approved_by")
+                    .HasFilter("approved_by_id IS NOT NULL");
+
+                b.HasIndex("SubmittedById")
+                    .HasDatabaseName("ix_report_versions_submitted_by");
+
+                b.ToTable("report_versions", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_report_versions_status", "status IN ('submitted','approved','superseded','discarded')");
+                    });
+            });
+
         modelBuilder.Entity("Domain.Entities.Routing", b =>
             {
                 b.Property<Guid>("Id")
@@ -2338,7 +3454,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_routings_status", "status IN ('received','in_action','completed','returned','cancelled')");
 
-                        t.HasCheckConstraint("ck_routings_subject_kind", "subject_kind IN ('work_item','task')");
+                        t.HasCheckConstraint("ck_routings_subject_kind", "subject_kind IN ('work_item','task','report')");
                     });
             });
 
@@ -2396,7 +3512,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_routing_sends_purpose", "purpose IN ('action','response','coordination','information','delegation','transfer')");
 
-                        t.HasCheckConstraint("ck_routing_sends_subject_kind", "subject_kind IN ('work_item','task')");
+                        t.HasCheckConstraint("ck_routing_sends_subject_kind", "subject_kind IN ('work_item','task','report')");
                     });
             });
 
@@ -4418,6 +5534,14 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("series_id");
 
+                b.Property<Guid?>("SourceRecommendationId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("source_recommendation_id");
+
+                b.Property<Guid?>("SourceReportId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("source_report_id");
+
                 b.Property<DateOnly>("StartDate")
                     .HasColumnType("date")
                     .HasColumnName("start_date");
@@ -4499,6 +5623,14 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("SeriesId")
                     .HasDatabaseName("ix_tasks_series")
                     .HasFilter("series_id IS NOT NULL");
+
+                b.HasIndex("SourceRecommendationId")
+                    .HasDatabaseName("ix_tasks_source_recommendation")
+                    .HasFilter("source_recommendation_id IS NOT NULL");
+
+                b.HasIndex("SourceReportId")
+                    .HasDatabaseName("ix_tasks_source_report")
+                    .HasFilter("source_report_id IS NOT NULL");
 
                 b.HasIndex("TypeId")
                     .HasDatabaseName("ix_tasks_type");
@@ -5027,6 +6159,326 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired()
                     .HasConstraintName("fk_refresh_tokens_user_sessions");
+            });
+
+        modelBuilder.Entity("Domain.Entities.Report", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("ArchivedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_reports_archived_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("AuthorId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_reports_author");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("CreatedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_reports_created_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("IssuedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_reports_issued_by");
+
+                b.HasOne("Domain.Entities.LookupItem", null)
+                    .WithMany()
+                    .HasForeignKey("ReportTypeId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_reports_type");
+
+                b.HasOne("Domain.Entities.WorkTask", null)
+                    .WithMany()
+                    .HasForeignKey("TaskId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_reports_tasks");
+
+                b.HasOne("Domain.Entities.ReportTemplate", null)
+                    .WithMany()
+                    .HasForeignKey("TemplateId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_reports_template");
+
+                b.HasOne("Domain.Entities.WorkItem", null)
+                    .WithMany()
+                    .HasForeignKey("WorkItemId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .HasConstraintName("fk_reports_work_items");
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportActivity", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("ActorId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_report_activities_actor");
+
+                b.HasOne("Domain.Entities.Report", null)
+                    .WithMany()
+                    .HasForeignKey("ReportId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_report_activities_reports");
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportApprovalHistory", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("ActorId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_report_approval_history_actor");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("ApproverId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_report_approval_history_approver");
+
+                b.HasOne("Domain.Entities.Report", null)
+                    .WithMany()
+                    .HasForeignKey("ReportId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_report_approval_history_reports");
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportApprovalStep", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("ApproverId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_report_approval_steps_approver");
+
+                b.HasOne("Domain.Entities.Report", null)
+                    .WithMany("ApprovalSteps")
+                    .HasForeignKey("ReportId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_report_approval_steps_reports");
+
+                b.HasOne("Domain.Entities.ApplicationRole", null)
+                    .WithMany()
+                    .HasForeignKey("RoleId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_report_approval_steps_role");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_report_approval_steps_user");
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportAttachment", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("RemovedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_report_attachments_removed_by");
+
+                b.HasOne("Domain.Entities.Report", null)
+                    .WithMany()
+                    .HasForeignKey("ReportId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_report_attachments_reports");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UploadedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_report_attachments_uploaded_by");
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportComment", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("AuthorId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_report_comments_author");
+
+                b.HasOne("Domain.Entities.Report", null)
+                    .WithMany()
+                    .HasForeignKey("ReportId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_report_comments_reports");
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportDeadlineNotice", b =>
+            {
+                b.HasOne("Domain.Entities.Report", null)
+                    .WithMany()
+                    .HasForeignKey("ReportId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_report_deadline_notices_reports");
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportPerson", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("AddedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_report_people_added_by");
+
+                b.HasOne("Domain.Entities.Report", null)
+                    .WithMany("People")
+                    .HasForeignKey("ReportId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_report_people_reports");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_report_people_users");
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportRecommendation", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("FollowUpById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_report_recommendations_follow_up_by");
+
+                b.HasOne("Domain.Entities.WorkTask", null)
+                    .WithMany()
+                    .HasForeignKey("FollowUpTaskId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_report_recommendations_task");
+
+                b.HasOne("Domain.Entities.Report", null)
+                    .WithMany("Recommendations")
+                    .HasForeignKey("ReportId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_report_recommendations_reports");
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportSection", b =>
+            {
+                b.HasOne("Domain.Entities.Report", null)
+                    .WithMany("Sections")
+                    .HasForeignKey("ReportId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_report_sections_reports");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UpdatedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_report_sections_updated_by");
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportSettings", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UpdatedById")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_report_settings_updated_by");
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportTemplate", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("CreatedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_report_templates_created_by");
+
+                b.HasOne("Domain.Entities.LookupItem", null)
+                    .WithMany()
+                    .HasForeignKey("ReportTypeId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_report_templates_type");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UpdatedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_report_templates_updated_by");
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportTemplateSection", b =>
+            {
+                b.HasOne("Domain.Entities.ReportTemplate", null)
+                    .WithMany("Sections")
+                    .HasForeignKey("TemplateId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_report_template_sections_templates");
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportTemplateStep", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationRole", null)
+                    .WithMany()
+                    .HasForeignKey("RoleId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_report_template_steps_role");
+
+                b.HasOne("Domain.Entities.ReportTemplate", null)
+                    .WithMany("Steps")
+                    .HasForeignKey("TemplateId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_report_template_steps_templates");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_report_template_steps_user");
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportVersion", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("ApprovedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_report_versions_approved_by");
+
+                b.HasOne("Domain.Entities.Report", null)
+                    .WithMany()
+                    .HasForeignKey("ReportId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_report_versions_reports");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("SubmittedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_report_versions_submitted_by");
             });
 
         modelBuilder.Entity("Domain.Entities.Routing", b =>
@@ -5672,6 +7124,18 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.SetNull)
                     .HasConstraintName("fk_tasks_series");
 
+                b.HasOne("Domain.Entities.ReportRecommendation", null)
+                    .WithMany()
+                    .HasForeignKey("SourceRecommendationId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_tasks_source_recommendation");
+
+                b.HasOne("Domain.Entities.Report", null)
+                    .WithMany()
+                    .HasForeignKey("SourceReportId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_tasks_source_report");
+
                 b.HasOne("Domain.Entities.LookupItem", null)
                     .WithMany()
                     .HasForeignKey("TypeId")
@@ -5746,6 +7210,24 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Domain.Entities.CalendarEvent", b =>
             {
                 b.Navigation("People");
+            });
+
+        modelBuilder.Entity("Domain.Entities.Report", b =>
+            {
+                b.Navigation("ApprovalSteps");
+
+                b.Navigation("People");
+
+                b.Navigation("Recommendations");
+
+                b.Navigation("Sections");
+            });
+
+        modelBuilder.Entity("Domain.Entities.ReportTemplate", b =>
+            {
+                b.Navigation("Sections");
+
+                b.Navigation("Steps");
             });
 
         modelBuilder.Entity("Domain.Entities.WorkItem", b =>

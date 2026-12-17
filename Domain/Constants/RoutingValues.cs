@@ -85,8 +85,9 @@ public static class RoutingSubjectKinds
 {
     public const string WorkItem = "work_item";
     public const string Task = "task";
+    public const string Report = "report";
 
-    public static bool IsValid(string? value) => value is WorkItem or Task;
+    public static bool IsValid(string? value) => value is WorkItem or Task or Report;
 }
 
 /// <summary>Action keys returned with each routing (03-design §9).</summary>

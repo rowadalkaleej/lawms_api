@@ -28,6 +28,10 @@ public sealed class WorkTask
     public Guid? WorkItemId { get; private set; }
     public Guid? ParentId { get; private set; }
     public Guid? SeriesId { get; private set; }
+
+    /// <summary>Feature 09: the report (and recommendation) this follow-up task came from. Cleared when the report is deleted.</summary>
+    public Guid? SourceReportId { get; private set; }
+    public Guid? SourceRecommendationId { get; private set; }
     public string Title { get; private set; } = string.Empty;
     public string? Description { get; private set; }
     public Guid TypeId { get; private set; }
@@ -110,6 +114,13 @@ public sealed class WorkTask
         foreach (var userId in d.ParticipantIds.Distinct().Where(u => u != d.AssigneeId))
             task._participants.Add(TaskParticipant.Create(task.Id, userId, createdById, nowUtc));
         return task;
+    }
+
+    /// <summary>Feature 09 follow-up (RP11): set once, right after creation.</summary>
+    public void LinkReport(Guid reportId, Guid recommendationId)
+    {
+        SourceReportId = reportId;
+        SourceRecommendationId = recommendationId;
     }
 
     public static string FormatReference(int year, int number) =>

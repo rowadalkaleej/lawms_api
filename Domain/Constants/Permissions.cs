@@ -103,6 +103,18 @@ public static class Permissions
     {
         public const string Read = "reports.read";
         public const string Issue = "reports.issue";
+
+        /// <summary>Feature 09 (Q4): create reports (become the author).</summary>
+        public const string Create = "reports.create";
+
+        /// <summary>Feature 09 (Q4): act as author on any report one can see.</summary>
+        public const string Manage = "reports.manage";
+
+        /// <summary>Feature 09 (Q30): archive / restore issued or cancelled reports.</summary>
+        public const string Archive = "reports.archive";
+
+        /// <summary>Feature 09 (Q30): permanently delete archived reports.</summary>
+        public const string Delete = "reports.delete";
     }
 
     public static class Correspondence
