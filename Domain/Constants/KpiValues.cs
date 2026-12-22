@@ -263,13 +263,13 @@ public static class KpiCatalog
             "Average evaluation of the person's tasks evaluated in the period.", "متوسط تقييم مهام الشخص المقيّمة خلال الفترة.",
             KpiDirections.Higher, KpiUnits.Score),
         new(ReportsSubmitted, "reports", "Reports submitted", "التقارير المقدمة",
-            "Reports submitted in the period (counted once the Reports module exists).", "التقارير المقدمة خلال الفترة (تُحتسب عند توفر وحدة التقارير).",
-            KpiDirections.Neutral, KpiUnits.Count, Available: false),
+            "Reports the person submitted for approval in the period (each version once).", "التقارير التي رفعها الشخص للاعتماد خلال الفترة (كل إصدار مرة واحدة).",
+            KpiDirections.Neutral, KpiUnits.Count),
         new(ReportsApproved, "reports", "Reports approved", "التقارير المعتمدة",
-            "Reports approved in the period.", "التقارير المعتمدة خلال الفترة.", KpiDirections.Higher, KpiUnits.Count, Available: false),
+            "Reports approved in the period.", "التقارير المعتمدة خلال الفترة.", KpiDirections.Higher, KpiUnits.Count),
         new(ReportFirstPass, "reports", "Reports approved first time", "التقارير المعتمدة من أول مرة",
             "Reports approved without changes, divided by reports decided.", "التقارير المعتمدة دون تعديل مقسومة على التقارير التي بُت فيها.",
-            KpiDirections.Higher, KpiUnits.Percent, Available: false),
+            KpiDirections.Higher, KpiUnits.Percent),
     ];
 
     public static bool IsValid(string? code) => All.Any(k => k.Code == code);

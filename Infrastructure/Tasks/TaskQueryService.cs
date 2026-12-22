@@ -25,7 +25,8 @@ internal sealed class TaskQueryService(
     AppCalendar calendar,
     IAvailabilityReader availability,
     IPeopleQueryService people,
-    IEnumerable<IWorkItemLifecycleHook> hooks) : ITaskQueryService
+    IEnumerable<IWorkItemLifecycleHook> hooks,
+    IReportAccess reports) : ITaskQueryService
 {
     private static readonly IReadOnlyList<LabeledOption> PriorityLabels =
     [
@@ -374,6 +375,16 @@ internal sealed class TaskQueryService(
         var allowed = TaskPolicy.AllowedActions(facts, Viewer).ToList();
         if (task.IsScheduled && !TaskPolicy.CanSeeScheduled(facts, Viewer)) return TaskErrors.NotFound;
 
+        TaskSourceReport? source = null;
+        if (task.SourceReportId is { } srid && Viewer.Has(Permissions.Reports.Read))
+        {
+            var recId = task.SourceRecommendationId;
+            source = await reports.Visible(db.Reports.AsNoTracking(), Viewer).Where(r => r.Id == srid)
+                .Select(r => new TaskSourceReport(r.Id, r.Reference, r.Title,
+                    db.ReportRecommendations.Where(x => x.Id == recId).Select(x => (int?)x.Position).FirstOrDefault()))
+                .FirstOrDefaultAsync(ct);
+        }
+
         var settings = itemSettingsRow;
         return new TaskDetail(task.Id, task.Reference, task.Title, task.Description, task.Status, task.Priority, task.Complexity,
             (await TypesAsync([task.TypeId], ct))[task.TypeId], Ref(items, task.WorkItemId), item?.Confidentiality ?? Confidentiality.Internal,
@@ -387,7 +398,7 @@ internal sealed class TaskQueryService(
             task.ArchivedAtUtc is { } at
                 ? new TaskArchiveInfo(at, P(task.ArchivedById), task.ArchiveReason, task.DeleteAvailableFrom(settings.DeleteAfterArchiveDays)!.Value)
                 : null,
-            allowed, warnings, task.Version);
+            allowed, warnings, task.Version) { SourceReport = source };
     }
 
     private async Task<bool> CanSeeAsync(Guid id, CancellationToken ct) =>

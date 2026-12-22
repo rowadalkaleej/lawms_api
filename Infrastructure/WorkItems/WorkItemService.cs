@@ -24,6 +24,7 @@ internal sealed class WorkItemService(
     AppCalendar calendar,
     IAvailabilityReader availability,
     IEnumerable<IWorkItemCloseGuard> closeGuards,
+    IEnumerable<IWorkItemArchiveGuard> archiveGuards,
     IEnumerable<IWorkItemLifecycleHook> hooks,
     IKpiRecorder kpis,
     INotificationPublisher publisher,
@@ -574,6 +575,10 @@ internal sealed class WorkItemService(
         if (item is null) return error!;
         if (request.Version != item.Version) return WorkItemErrors.Concurrency;
         var reason = request.Reason!.Trim();
+        var blocking = new List<string>();
+        foreach (var guard in archiveGuards)
+            blocking.AddRange(await guard.BlockingArchiveAsync(item.Id, ct));
+        if (blocking.Count > 0 && !item.IsArchived && WorkItemStatuses.IsFinished(item.Status)) return WorkItemErrors.ArchiveBlocked(blocking);
         var archived = item.Archive(reason, Me, Now);
         if (archived.IsFailure) return archived.Error;
 

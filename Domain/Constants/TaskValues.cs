@@ -259,9 +259,10 @@ public static class CalendarEntryKinds
     public const string Task = "task";
     public const string WorkItem = "work_item";
     public const string Event = "event";
+    public const string Report = "report";
     public const string NonWorking = "non_working";
 
-    public static IReadOnlyList<string> All { get; } = [Task, WorkItem, Event, NonWorking];
+    public static IReadOnlyList<string> All { get; } = [Task, WorkItem, Event, Report, NonWorking];
 }
 
 public static class CalendarLimits

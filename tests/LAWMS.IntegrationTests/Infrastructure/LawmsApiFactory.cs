@@ -88,6 +88,7 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         ("RateLimits:TaskWritesPerUserPerMinute", "10000"),
         ("RateLimits:RoutingWritesPerUserPerMinute", "10000"),
         ("RateLimits:KpiWritesPerUserPerMinute", "10000"),
+        ("RateLimits:ReportWritesPerUserPerMinute", "10000"),
         ("RateLimits:KpiExportsPerUserPerMinute", "10000"),
         ("RateLimits:WorkItemDeletesPerUserPerHour", "10000"),
         // Tests build their own roles; DefaultRoleSeederTests cover the startup seed.
@@ -107,6 +108,7 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         ("Routing:JobEnabled", "false"), // tests call IRoutingJobRunner directly
         ("Kpi:BackfillEnabled", "false"), // tests call IKpiBackfill directly
         ("Kpi:JobsEnabled", "false"),     // tests call IKpiJobRunner directly
+        ("Report:JobEnabled", "false"),   // tests call IReportJobRunner directly
         ("Kpi:CacheEnabled", "false"),    // tests read their own writes at once (A8 cache: 60 s / 5 min)
     ];
 
@@ -158,6 +160,7 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         }
         Services.GetRequiredService<global::Infrastructure.Services.AuditSettingsCache>().Invalidate();
         Services.GetRequiredService<global::Infrastructure.Notifications.NotificationSettingsCache>().Invalidate();
+        Services.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>().Remove("reports:settings");
     }
 
     private static async Task TruncateAsync(ApplicationDbContext db)
@@ -178,6 +181,8 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                      lawms.deleted_records CASCADE;
             INSERT INTO lawms.work_item_settings (id) VALUES (1);
             INSERT INTO lawms.inbox_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+            TRUNCATE lawms.report_counters, lawms.report_settings;
+            INSERT INTO lawms.report_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
             TRUNCATE lawms.kpi_settings, lawms.kpi_targets;
             INSERT INTO lawms.kpi_settings (id, capacity_points, weight_simple, weight_moderate, weight_complex, light_below_percent,
                 high_above_percent, due_soon_days, min_records, good_rate_percent, warn_rate_percent, default_period, evaluation_edit_days,

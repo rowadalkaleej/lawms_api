@@ -148,6 +148,9 @@ public sealed class UploadSession
     /// <summary>Feature 06: set when the files go to a task.</summary>
     public Guid TaskId { get; init; }
 
+    /// <summary>Feature 09: set when the files go to a report.</summary>
+    public Guid ReportId { get; init; }
+
     public required Abstractions.Files.FileRules Rules { get; init; }
     public required int MaxFiles { get; init; }
     public int Seen { get; set; }

@@ -421,6 +421,49 @@ internal static class NotificationTemplates
                        : $"{L(c, "name")}'s overdue tasks reached the alert count. Check the workload.", PersonLink(c), null);
             case NotificationTypes.KpiWeeklyDigest:
                 return (ar ? "ملخص العبء والأداء الأسبوعي" : "Your weekly workload and performance digest", Digest(c), "/workload", null);
+            // ── feature 09: reports (03-design §12, 09 §6). Section text and notes never travel; titles only for internal reports. ──
+            case NotificationTypes.ReportApprovalRequested:
+                return (ar ? $"{Rp(c)} بانتظار اعتمادك" : $"{Cap(Rp(c))} is waiting for your approval",
+                    ar ? $"رفع {Actor(c)} {Rp(c)} للاعتماد. الخطوة: {L(c, "step")}.{Due(c)}"
+                       : $"{Actor(c)} submitted {Rp(c)} for approval. Step: {L(c, "step")}.{Due(c)}", c.SubjectLink, null);
+            case NotificationTypes.ReportApproved:
+                return (ar ? $"اعتُمد {Rp(c)}" : $"{Cap(Rp(c))} was approved",
+                    ar ? $"اعتمد {Actor(c)} {Rp(c)} في آخر خطوة. يمكن إصداره الآن." : $"{Actor(c)} gave the last approval of {Rp(c)}. It can be issued now.",
+                    c.SubjectLink, null);
+            case NotificationTypes.ReportReturned:
+                return (ar ? $"أُعيد {Rp(c)} للتعديل" : $"{Cap(Rp(c))} was returned for changes",
+                    ar ? $"أعاد {Actor(c)} {Rp(c)} للتعديل. افتحه لقراءة الملاحظة ثم أعد رفعه."
+                       : $"{Actor(c)} returned {Rp(c)} for changes. Open it to read the note, then submit it again.", c.SubjectLink, null);
+            case NotificationTypes.ReportRecalled:
+                return (ar ? $"استُرجع {Rp(c)}" : $"{Cap(Rp(c))} was taken back",
+                    ar ? $"استرجع {Actor(c)} {Rp(c)} قبل اعتمادك، فلم يعد بانتظارك." : $"{Actor(c)} took {Rp(c)} back, so it no longer waits for you.",
+                    c.SubjectLink, null);
+            case NotificationTypes.ReportIssued:
+                return (ar ? $"صدر {Rp(c)}" : $"{Cap(Rp(c))} was issued",
+                    ar ? $"أصدر {Actor(c)} {Rp(c)} بتاريخ {Get(c, "date")}." : $"{Actor(c)} issued {Rp(c)} on {Get(c, "date")}.", c.SubjectLink, null);
+            case NotificationTypes.ReportContributorAdded:
+                return (ar ? $"أُضفت إلى {Rp(c)}" : $"You were added to {Rp(c)}",
+                    ar ? $"أضافك {Actor(c)} مشاركًا في كتابة {Rp(c)}." : $"{Actor(c)} added you as a contributor to {Rp(c)}.", c.SubjectLink, null);
+            case NotificationTypes.ReportAuthorChanged:
+                return Get(c, "change") == "removed"
+                    ? (ar ? $"لم تعد كاتب {Rp(c)}" : $"You are no longer the author of {Rp(c)}",
+                        ar ? $"أسند {Actor(c)} {Rp(c)} إلى شخص آخر." : $"{Actor(c)} gave {Rp(c)} to someone else.", c.SubjectLink, null)
+                    : (ar ? $"أصبحت كاتب {Rp(c)}" : $"You are now the author of {Rp(c)}",
+                        ar ? $"أسند إليك {Actor(c)} {Rp(c)}.{Due(c)}" : $"{Actor(c)} gave {Rp(c)} to you.{Due(c)}", c.SubjectLink, null);
+            case NotificationTypes.ReportDueSoon:
+                return (ar ? $"يقترب موعد {Rp(c)}" : $"{Cap(Rp(c))} is due soon",
+                    ar ? $"موعد {Rp(c)} {Get(c, "due")}." : $"{Cap(Rp(c))} is due on {Get(c, "due")}.", c.SubjectLink, null);
+            case NotificationTypes.ReportOverdue:
+                return (ar ? $"تأخر {Rp(c)}" : $"{Cap(Rp(c))} is overdue",
+                    ar ? $"كان موعد {Rp(c)} {Get(c, "due")}." : $"{Cap(Rp(c))} was due on {Get(c, "due")}.", c.SubjectLink, null);
+            case NotificationTypes.ReportCancelled:
+                return (ar ? $"أُلغي {Rp(c)}" : $"{Cap(Rp(c))} was cancelled",
+                    Get(c, "cause") == "record_cancelled"
+                        ? (ar ? $"أُلغي {Rp(c)} لأن موضوع العمل أُلغي." : $"{Cap(Rp(c))} was cancelled because its work item was cancelled.")
+                        : (ar ? $"ألغى {Actor(c)} {Rp(c)}." : $"{Actor(c)} cancelled {Rp(c)}."), c.SubjectLink, null);
+            case NotificationTypes.ReportMentioned:
+                return (ar ? $"أشار إليك {Actor(c)} في {Rp(c)}" : $"{Actor(c)} mentioned you on {Rp(c)}",
+                    ar ? "افتح التقرير لقراءة التعليق." : "Open the report to read the comment.", c.SubjectLink, null);
             default:
                 return (ar ? c.Type.NameAr : c.Type.NameEn, null, c.SubjectLink, null);
         }
@@ -455,11 +498,27 @@ internal static class NotificationTemplates
         var reference = Get(c, "rec", "-");
         var title = Get(c, "title");
         var task = Get(c, "kind") == RoutingSubjectKinds.Task;
+        if (Get(c, "kind") == RoutingSubjectKinds.Report)
+            return Get(c, "conf") == Confidentiality.Internal && title.Length > 0
+                ? (c.Arabic ? $"التقرير {reference} · {title}" : $"report {reference} · {title}")
+                : (c.Arabic ? $"تقرير سري ({reference})" : $"a confidential report ({reference})");
         if (Get(c, "conf") == Confidentiality.Internal && title.Length > 0)
             return task ? (c.Arabic ? $"المهمة {reference} · {title}" : $"task {reference} · {title}") : $"{reference} · {title}";
         return task ? (c.Arabic ? $"مهمة سرية ({reference})" : $"a confidential task ({reference})")
                     : (c.Arabic ? $"موضوع عمل سري ({reference})" : $"a confidential work item ({reference})");
     }
+
+    /// <summary>Reports (03-design §12): "report RPT-… · title" when internal, else "a confidential report (RPT-…)".</summary>
+    private static string Rp(TemplateContext c)
+    {
+        var reference = Get(c, "ref", c.SubjectReference ?? "-");
+        var title = Get(c, "title");
+        if (Get(c, "conf") == Confidentiality.Internal && title.Length > 0)
+            return c.Arabic ? $"التقرير {reference} · {title}" : $"report {reference} · {title}";
+        return c.Arabic ? $"تقرير سري ({reference})" : $"a confidential report ({reference})";
+    }
+
+    private static string Cap(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
     private static string Purpose(TemplateContext c) =>
         RoutingPurposes.All.FirstOrDefault(p => p.Key == Get(c, "purpose")) is { } p ? (c.Arabic ? p.NameAr : p.NameEn) : Get(c, "purpose");

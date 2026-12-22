@@ -48,7 +48,8 @@ public sealed record PerformanceKpis(
     int Assigned, int Completed, KpiRate CompletionRate, KpiRate OnTimeRate, int Extended, int WithoutDeadline, int Excused, int OverdueNow,
     KpiMedian CompletionDays, KpiMedian ReviewTurnaroundHours, int PendingReviewsNow, double? OldestPendingReviewHours,
     KpiRate FirstPassRate, double? AvgRework, KpiMedian RoutingResponseHours, KpiRate RoutingOnTimeRate, int ItemsClosed,
-    KpiRate ItemsOnTimeRate, KpiRate EffortAccuracy, decimal HoursLogged, KpiMedian Quality, double? SelfGap);
+    KpiRate ItemsOnTimeRate, KpiRate EffortAccuracy, decimal HoursLogged, KpiMedian Quality, double? SelfGap,
+    int ReportsSubmitted = 0, int ReportsApproved = 0, KpiRate? ReportFirstPassRate = null);
 
 public sealed record PerformanceRow(KpiPerson Person, PerformanceKpis Kpis);
 
@@ -140,7 +141,11 @@ public sealed record RoutingReport(KpiPeriod Period, IReadOnlyList<RoutingReport
 
 public sealed record OverviewTeam(int Overloaded, int OverdueTotal, int ReviewsWaiting);
 
-public sealed record OverviewKpis(WorkloadRow Load, int DueSoon, KpiRate OnTimeRate, decimal? OnTimeTarget, int ReviewsWaiting, OverviewTeam? Team);
+public sealed record OverviewKpis(WorkloadRow Load, int DueSoon, KpiRate OnTimeRate, decimal? OnTimeTarget, int ReviewsWaiting, OverviewTeam? Team)
+{
+    /// <summary>Feature 09 (Q27): open reports (draft / in approval) where I am author or contributor; null without reports.read.</summary>
+    public int? MyReportsInPreparation { get; init; }
+}
 
 public sealed record SummaryGeneratedRequest(DateOnly From, DateOnly To);
 

@@ -20,6 +20,7 @@ internal sealed class KpiScope(
     ICurrentUser currentUser,
     IWorkItemAccess items,
     ITaskAccess tasks,
+    IReportAccess reports,
     PermissionHolders holders,
     IAvailabilityReader availability,
     AppCalendar calendar,
@@ -79,14 +80,27 @@ internal sealed class KpiScope(
         if (person == Me) return facts;
         var hidden = items.HiddenIds(Viewer);
         var confidential = Viewer.CanViewConfidential;
+        // Feature 09 C3: a report can be stricter than its item, so report facts follow the report's own visibility; facts of a
+        // deleted report follow their level snapshot (and their item, when it still exists).
+        var hiddenReports = reports.HiddenIds(Viewer);
+        var existingReports = db.Reports.Select(r => r.Id);
         return facts.Where(f =>
-            (f.WorkItemId != null && !hidden.Contains(f.WorkItemId.Value))
-            || (f.WorkItemId == null && (f.Level == Confidentiality.Internal || (confidential && f.Level == Confidentiality.Confidential))));
+            (f.SubjectKind != KpiSubjectKinds.Report
+             && ((f.WorkItemId != null && !hidden.Contains(f.WorkItemId.Value))
+                 || (f.WorkItemId == null && (f.Level == Confidentiality.Internal || (confidential && f.Level == Confidentiality.Confidential)))))
+            || (f.SubjectKind == KpiSubjectKinds.Report
+                && (existingReports.Contains(f.SubjectId)
+                    ? !hiddenReports.Contains(f.SubjectId)
+                    : (f.WorkItemId == null || !hidden.Contains(f.WorkItemId.Value))
+                      && (f.Level == Confidentiality.Internal || (confidential && f.Level == Confidentiality.Confidential)))));
     }
 
     /// <summary>Tasks the viewer may see (F06 rule); one's own tasks always.</summary>
     public IQueryable<WorkTask> VisibleTasks(Guid? person) =>
         person == Me ? db.Tasks.AsNoTracking() : tasks.Visible(db.Tasks.AsNoTracking(), Viewer);
+
+    public IQueryable<Report> VisibleReports(Guid? person) =>
+        person == Me ? db.Reports.AsNoTracking() : reports.Visible(db.Reports.AsNoTracking(), Viewer);
 
     public IQueryable<WorkItem> VisibleItems(Guid? person) =>
         person == Me ? db.WorkItems.AsNoTracking() : items.Visible(db.WorkItems.AsNoTracking(), Viewer);

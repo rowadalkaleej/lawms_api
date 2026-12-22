@@ -31,6 +31,10 @@ public sealed class SchemaTests(LawmsApiFactory factory)
         // feature 08
         "kpi_facts", "task_evaluations", "kpi_settings", "kpi_person_capacity", "kpi_targets", "task_delay_excuses",
         "task_time_entries",
+        // feature 09: reports
+        "report_templates", "report_template_sections", "report_template_steps", "reports", "report_counters", "report_people",
+        "report_sections", "report_recommendations", "report_approval_steps", "report_versions", "report_approval_history",
+        "report_activities", "report_comments", "report_attachments", "report_settings", "report_deadline_notices",
     ];
 
     [Fact]

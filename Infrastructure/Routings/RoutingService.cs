@@ -363,10 +363,17 @@ internal sealed class RoutingService(
         if (candidates.Count == 0) return result;
 
         var sees = await subjects.WhoCanSeeAsync(s, candidates, ct);
-        var read = await holders.AmongAsync(s.Kind == RoutingSubjectKinds.Task ? Permissions.Tasks.Read : Permissions.WorkItems.Read, candidates, ct);
+        var readPermission = s.Kind switch
+        {
+            RoutingSubjectKinds.Task => Permissions.Tasks.Read,
+            RoutingSubjectKinds.Report => Permissions.Reports.Read,
+            _ => Permissions.WorkItems.Read,
+        };
+        var read = await holders.AmongAsync(readPermission, candidates, ct);
         if (s.Kind == RoutingSubjectKinds.Task && s.WorkItemId is not null)
             read.IntersectWith(await holders.AmongAsync(Permissions.WorkItems.Read, candidates, ct));
-        var managesPeople = s.WorkItemId is not null && !s.Archived && !s.Finished && !s.Cancelled && (s.ItemOwnerId == Me || Viewer.Manages);
+        // Reports add their readers in the report module (Distribute), never item members here.
+        var managesPeople = s.Kind != RoutingSubjectKinds.Report && s.WorkItemId is not null && !s.Archived && !s.Finished && !s.Cancelled && (s.ItemOwnerId == Me || Viewer.Manages);
         foreach (var id in candidates)
         {
             var state = RoutingPolicy.RecipientAccess(s.Confidentiality, sees.Contains(id), read.Contains(id), managesPeople);

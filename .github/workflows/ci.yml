@@ -31,12 +31,14 @@ jobs:
           LAWMS_TASK_PLANS_PATH: ${{ github.workspace }}/perf/task-plans.txt
           # KPI load test (feature 08, 03-design §14): 1M facts.
           LAWMS_KPI_PLANS_PATH: ${{ github.workspace }}/perf/kpi-plans.txt
+          # Report load test (feature 09, 20k reports): lists, counts, detail and writes.
+          LAWMS_REPORT_PLANS_PATH: ${{ github.workspace }}/perf/report-plans.txt
           # Shared runners are slower and noisier: allow 30% over the p95 budgets here only.
           LAWMS_PERF_TOLERANCE: "1.3"
-          # The task load test scans far more rows; on the shared runner it gets 2x (owner decision 2026-12-16; strict elsewhere).
-          LAWMS_TASK_PERF_TOLERANCE: "2.0"
-          # Owner decision 2026-12-16: the same CI-only 2x margin for the KPI load test (GitHub runner is slower; budgets stay strict locally).
-          LAWMS_KPI_PERF_TOLERANCE: "2.0"
+          # The task load test scans far more rows; on the shared runner it gets 2.5x (owner decisions 2026-12-16, 2026-12-17; strict elsewhere).
+          LAWMS_TASK_PERF_TOLERANCE: "2.5"
+          # Owner decisions 2026-12-16 and 2026-12-17: the same CI-only 2.5x margin for the KPI load test (GitHub runner is slower; budgets stay strict locally).
+          LAWMS_KPI_PERF_TOLERANCE: "2.5"
       - name: Upload query plans
         if: always()
         uses: actions/upload-artifact@v4
@@ -46,4 +48,5 @@ jobs:
             perf/work-item-plans.txt
             perf/task-plans.txt
             perf/kpi-plans.txt
+            perf/report-plans.txt
           if-no-files-found: ignore

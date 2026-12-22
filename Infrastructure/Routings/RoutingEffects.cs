@@ -25,6 +25,8 @@ internal sealed class RoutingEffects(
         var json = RoutingTexts.Data(data);
         if (s.Kind == RoutingSubjectKinds.Task)
             db.TaskActivities.Add(TaskActivity.Create(s.Id, kind, actor, json, Now));
+        else if (s.Kind == RoutingSubjectKinds.Report)
+            db.ReportActivities.Add(ReportActivity.Create(s.Id, kind, actor, json, Now));
         else if (actor is { } a)
             db.WorkItemActivities.Add(WorkItemActivity.Create(s.Id, kind, a, json, Now));
         else if (s.ItemOwnerId is { } owner)

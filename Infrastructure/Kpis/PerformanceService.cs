@@ -13,7 +13,7 @@ internal sealed class PerformanceService(ApplicationDbContext db, KpiScope scope
 {
     /// <summary>Counts per person, kind, outcome and "has a due date", summed in SQL (03-design §14: no fact rows in memory).</summary>
     private sealed record Agg(Guid UserId, string Kind, string? Outcome, bool HasDue, int N, int OnTime, int Extended, int Excused, int Reviewed,
-        int FirstPass, int Rework, int Effort, decimal Estimated, decimal Actual);
+        int FirstPass, int Rework, int Effort, decimal Estimated, decimal Actual, int ReportFirstPass);
 
     /// <summary>One value behind a median: 1 completion minutes, 2 review minutes, 3 routing minutes, 4 quality score.</summary>
     private sealed record V(Guid UserId, int What, double Value);
@@ -96,6 +96,9 @@ internal sealed class PerformanceService(ApplicationDbContext db, KpiScope scope
             [KpiCatalog.ItemsOnTime] = list.Select(k => (double?)k.ItemsOnTimeRate.Value),
             [KpiCatalog.EffortAccuracy] = list.Select(k => (double?)k.EffortAccuracy.Value),
             [KpiCatalog.Quality] = list.Select(k => k.Quality.Median),
+            [KpiCatalog.ReportsSubmitted] = list.Select(k => (double?)k.ReportsSubmitted),
+            [KpiCatalog.ReportsApproved] = list.Select(k => (double?)k.ReportsApproved),
+            [KpiCatalog.ReportFirstPass] = list.Select(k => (double?)k.ReportFirstPassRate?.Value),
         };
         var result = new Dictionary<string, double>();
         foreach (var (code, raw) in values)
@@ -125,7 +128,8 @@ internal sealed class PerformanceService(ApplicationDbContext db, KpiScope scope
                 g.Sum(f => f.Reviewed == true ? (int)(f.ReworkCount ?? 0) : 0),
                 g.Count(f => f.EstimatedHours > 0 && f.ActualHours != null),
                 g.Sum(f => f.EstimatedHours > 0 && f.ActualHours != null ? f.EstimatedHours!.Value : 0m),
-                g.Sum(f => f.EstimatedHours > 0 && f.ActualHours != null ? f.ActualHours!.Value : 0m)))
+                g.Sum(f => f.EstimatedHours > 0 && f.ActualHours != null ? f.ActualHours!.Value : 0m),
+                g.Count(f => f.Kind == KpiFactKinds.ReportDecided && (f.ReworkCount ?? 0) == 0)))
             .ToListAsync(ct)).ToLookup(a => a.UserId);
         // Values behind the medians, one array per person and measure (array_agg): far fewer rows to read than one per fact.
         var values = (await inPeriod
@@ -192,6 +196,8 @@ internal sealed class PerformanceService(ApplicationDbContext db, KpiScope scope
             var withDueN = withDue.Sum(a => a.N);
             var doneDue = dueDone.GetValueOrDefault(id);
             var pendingNow = pending.GetValueOrDefault(id);
+            // Feature 09 (Q28): submitted = first submit of each version; approved = last step approved; first pass = approved with no return.
+            var reportsApproved = mine.Where(a => a.Kind == KpiFactKinds.ReportDecided && a.Outcome == KpiOutcomes.Approved).ToList();
 
             result[id] = new PerformanceKpis(
                 Assigned: mine.Where(a => a.Kind == KpiFactKinds.TaskAssigned).Sum(a => a.N),
@@ -218,7 +224,10 @@ internal sealed class PerformanceService(ApplicationDbContext db, KpiScope scope
                         effortN, effortN < s.MinRecords),
                 HoursLogged: Math.Round(hours.GetValueOrDefault(id) / 60m, 1),
                 Quality: KpiScope.Median(quality) with { Median = KpiScope.Round(KpiMath.Average(quality)) },
-                SelfGap: gaps.TryGetValue(id, out var gap) ? KpiScope.Round(gap) : null);
+                SelfGap: gaps.TryGetValue(id, out var gap) ? KpiScope.Round(gap) : null,
+                ReportsSubmitted: mine.Where(a => a.Kind == KpiFactKinds.ReportSubmitted).Sum(a => a.N),
+                ReportsApproved: reportsApproved.Sum(a => a.N),
+                ReportFirstPassRate: KpiScope.Rate(KpiMath.Rate(reportsApproved.Sum(a => a.ReportFirstPass), reportsApproved.Sum(a => a.N), s.MinRecords)));
         }
         return result;
     }
@@ -269,6 +278,8 @@ internal sealed class PerformanceService(ApplicationDbContext db, KpiScope scope
             KpiCatalog.RoutingResponse or KpiCatalog.RoutingOnTime => (KpiFactKinds.RoutingFinished, null),
             KpiCatalog.ItemsClosed or KpiCatalog.ItemsOnTime => (KpiFactKinds.WorkItemFinished, KpiOutcomes.Closed),
             KpiCatalog.Quality => (KpiFactKinds.TaskEvaluated, null),
+            KpiCatalog.ReportsSubmitted => (KpiFactKinds.ReportSubmitted, null),
+            KpiCatalog.ReportsApproved or KpiCatalog.ReportFirstPass => (KpiFactKinds.ReportDecided, KpiOutcomes.Approved),
             _ => (KpiFactKinds.TaskFinished, (string?)KpiOutcomes.Done),
         };
         page = Math.Max(1, page);
@@ -289,6 +300,9 @@ internal sealed class PerformanceService(ApplicationDbContext db, KpiScope scope
             .ToDictionaryAsync(w => w.Id, ct);
         var routings = await db.Routings.AsNoTracking().Where(r => routingIds.Contains(r.Id)).Select(r => new { r.Id, r.Reference })
             .ToDictionaryAsync(r => r.Id, ct);
+        var reportIds = rows.Where(f => f.SubjectKind == KpiSubjectKinds.Report).Select(f => f.RecordId).ToList();
+        var reports = await scope.VisibleReports(userId).Where(x => reportIds.Contains(x.Id)).Select(x => new { x.Id, x.Reference, x.Title })
+            .ToDictionaryAsync(x => x.Id, ct);
         var list = rows.Select(f =>
         {
             string? reference = null, title = null, link = null;
@@ -296,6 +310,8 @@ internal sealed class PerformanceService(ApplicationDbContext db, KpiScope scope
                 (reference, title, link) = (t.Reference, t.Title, $"/tasks/{t.Reference}");
             else if (f.SubjectKind == KpiSubjectKinds.WorkItem && items.TryGetValue(f.RecordId, out var w))
                 (reference, title, link) = (w.Reference, w.Title, $"/work-items/{w.Reference}");
+            else if (f.SubjectKind == KpiSubjectKinds.Report && reports.TryGetValue(f.RecordId, out var rp))
+                (reference, title, link) = (rp.Reference, rp.Title, $"/reports/{rp.Reference}");
             else if (f.SubjectKind == KpiSubjectKinds.Routing && routings.TryGetValue(f.SubjectId, out var r))
                 (reference, link) = (r.Reference, $"/inbox/{r.Reference}");   // routings open for their parties only (F07)
             double? value = f.Kind == KpiFactKinds.TaskEvaluated ? (double?)f.Score : f.WorkingMinutes is { } wm ? Math.Round(wm / 60d, 1) : null;

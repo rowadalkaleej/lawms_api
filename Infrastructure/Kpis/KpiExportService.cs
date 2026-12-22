@@ -72,6 +72,8 @@ internal sealed class KpiExportService(
                 T(ar, "Routings on time %", "الإحالات في موعدها %"), T(ar, "Work items closed", "مواضيع العمل المغلقة"),
                 T(ar, "Work items on time %", "مواضيع العمل في موعدها %"), T(ar, "Effort accuracy %", "دقة تقدير الجهد %"),
                 T(ar, "Hours logged", "الساعات المسجلة"), T(ar, "Quality (median)", "الجودة (الوسيط)"),
+                T(ar, "Reports submitted", "التقارير المقدمة"), T(ar, "Reports approved", "التقارير المعتمدة"),
+                T(ar, "Reports approved first time %", "التقارير المعتمدة من أول مرة %"),
             ],
             rows.Select(x => new object?[]
             {
@@ -80,6 +82,7 @@ internal sealed class KpiExportService(
                 x.Kpis.CompletionDays.Median, x.Kpis.ReviewTurnaroundHours.Median, x.Kpis.FirstPassRate.Value, x.Kpis.AvgRework,
                 x.Kpis.RoutingResponseHours.Median, x.Kpis.RoutingOnTimeRate.Value, x.Kpis.ItemsClosed, x.Kpis.ItemsOnTimeRate.Value,
                 x.Kpis.EffortAccuracy.Value, x.Kpis.HoursLogged, x.Kpis.Quality.Median,
+                x.Kpis.ReportsSubmitted, x.Kpis.ReportsApproved, x.Kpis.ReportFirstPassRate?.Value,
             }), r.Value.Period);
         return await DoneAsync(book, "performance", r.Value.Period, rows.Count, ct);
     }

@@ -67,6 +67,19 @@ public static class NotificationTypes
     public const string KpiWeeklyDigest = "kpi.weekly_digest";
     public const string KpiOverloaded = "kpi.overloaded";
     public const string KpiOverdueThreshold = "kpi.overdue_threshold";
+
+    // Feature 09: reports (03-design §12, 09 §6)
+    public const string ReportApprovalRequested = "report.approval_requested";
+    public const string ReportApproved = "report.approved";
+    public const string ReportReturned = "report.returned";
+    public const string ReportRecalled = "report.recalled";
+    public const string ReportIssued = "report.issued";
+    public const string ReportContributorAdded = "report.contributor_added";
+    public const string ReportAuthorChanged = "report.author_changed";
+    public const string ReportDueSoon = "report.due_soon";
+    public const string ReportOverdue = "report.overdue";
+    public const string ReportCancelled = "report.cancelled";
+    public const string ReportMentioned = "report.mentioned";
 }
 
 public static class NotificationCategories
@@ -80,6 +93,7 @@ public static class NotificationCategories
     public const string Tasks = "tasks";
     public const string Inbox = "inbox";
     public const string Performance = "performance";
+    public const string Reports = "reports";
 
     public sealed record Definition(string Key, string NameEn, string NameAr, int Order);
 
@@ -94,6 +108,7 @@ public static class NotificationCategories
         new(Tasks, "Tasks", "المهام", 16),
         new(Inbox, "Inbox", "صندوق الوارد", 17),
         new(Performance, "Workload & performance", "عبء العمل والأداء", 18),
+        new(Reports, "Reports", "التقارير", 19),
     ];
 
     public static Definition Get(string key) => All.First(c => c.Key == key);
@@ -302,7 +317,35 @@ public static class NotificationCatalog
             NotificationChannel.InApp, NotificationChannel.InApp),
         P(NotificationTypes.KpiOverdueThreshold, "Many overdue tasks", "مهام متأخرة كثيرة",
             "When a person's overdue tasks reach the alert count.", "عند بلوغ المهام المتأخرة لموظف حد التنبيه.", Both, Both),
+
+        R(NotificationTypes.ReportApprovalRequested, "Report waiting for your approval", "تقرير بانتظار اعتمادك",
+            "When a report reaches the approval step you were chosen for.", "عند وصول تقرير إلى خطوة الاعتماد المختار لها.", Both, high: true),
+        R(NotificationTypes.ReportApproved, "Report approved", "اعتماد تقرير",
+            "When a report you write passes its last approval step.", "عند اعتماد تقرير تكتبه في آخر خطوة.", Both),
+        R(NotificationTypes.ReportReturned, "Report returned for changes", "إعادة تقرير للتعديل",
+            "When an approver returns a report you write, with a note.", "عند إعادة معتمد تقريرًا تكتبه مع ملاحظة.", Both, high: true),
+        R(NotificationTypes.ReportRecalled, "Report taken back", "استرجاع تقرير",
+            "When a report waiting for your approval is taken back by its author.", "عند استرجاع الكاتب تقريرًا كان بانتظار اعتمادك.", InApp),
+        R(NotificationTypes.ReportIssued, "Report issued", "إصدار تقرير",
+            "When a report you wrote or approved is issued.", "عند إصدار تقرير كتبته أو اعتمدته.", InApp),
+        R(NotificationTypes.ReportContributorAdded, "Added to a report", "إضافتك إلى تقرير",
+            "When you are added to a report as a contributor.", "عند إضافتك مشاركًا في كتابة تقرير.", InApp),
+        R(NotificationTypes.ReportAuthorChanged, "Report author changed", "تغيير كاتب تقرير",
+            "When a report is given to you, or taken from you.", "عند إسناد تقرير إليك أو سحبه منك.", Both),
+        R(NotificationTypes.ReportDueSoon, "Report due soon", "تقرير يقترب موعده",
+            "A few days before a report you write is due.", "قبل موعد تقرير تكتبه بأيام قليلة.", InApp),
+        R(NotificationTypes.ReportOverdue, "Report overdue", "تقرير متأخر",
+            "When a report you write passes its due date.", "عند تجاوز تقرير تكتبه موعده.", Both, high: true),
+        R(NotificationTypes.ReportCancelled, "Report cancelled", "إلغاء تقرير",
+            "When a report you are on is cancelled.", "عند إلغاء تقرير أنت فيه.", InApp),
+        R(NotificationTypes.ReportMentioned, "Mentioned on a report", "الإشارة إليك في تقرير",
+            "When someone mentions you in a report comment.", "عند الإشارة إليك في تعليق على تقرير.", InApp),
     ];
+
+    private static NotificationTypeDefinition R(string key, string en, string ar, string descEn, string descAr,
+        NotificationChannel defaultOn, bool high = false) =>
+        new(key, NotificationCategories.Reports, en, ar, descEn, descAr, Both, defaultOn, None,
+            NotificationAudience.Personal, NotifyActor: false, IsHighPriority: high, Throttle: null);
 
     private static NotificationTypeDefinition P(string key, string en, string ar, string descEn, string descAr,
         NotificationChannel channels, NotificationChannel defaultOn) =>
