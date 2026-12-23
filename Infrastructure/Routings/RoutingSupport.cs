@@ -2,6 +2,7 @@ using System.Text.Json;
 using Application.Abstractions.Notifications;
 using Application.DTOs.Routings;
 using Application.Interfaces;
+using Infrastructure.Correspondence;
 using Infrastructure.Persistence;
 using Infrastructure.Reports;
 using Infrastructure.Tasks;
@@ -16,7 +17,8 @@ namespace Infrastructure.Routings;
 /// </summary>
 internal sealed record RoutingSubject(
     string Kind, Guid Id, string Reference, string Title, string Confidentiality, Guid? WorkItemId, Guid? ItemOwnerId, string Status,
-    bool Archived, bool Cancelled, bool Finished, bool Scheduled, string Priority, DateOnly? DueDate, Guid? TaskAssigneeId, Guid? TaskCreatedById)
+    bool Archived, bool Cancelled, bool Finished, bool Scheduled, string Priority, DateOnly? DueDate, Guid? TaskAssigneeId, Guid? TaskCreatedById,
+    bool ItemFinished = false)
 {
     public RoutingRecordState State => new(Archived, Cancelled, Finished);
     public bool Routable => State.Open && !Scheduled;
@@ -24,14 +26,16 @@ internal sealed record RoutingSubject(
     {
         RoutingSubjectKinds.Task => TaskTexts.Link(Reference),
         RoutingSubjectKinds.Report => ReportTexts.Link(Reference),
+        RoutingSubjectKinds.Correspondence => CorrespondenceTexts.Link(Reference),
         _ => WorkItemTexts.Link(Reference),
     };
 
     public RoutingSubjectDto ToDto() => new(Kind, Id, Reference, Title, Confidentiality, Link);
 }
 
-/// <summary>Loads routed records (work items, tasks and reports) by id, singly or in batches, with visibility when asked.</summary>
-internal sealed class RoutingSubjects(ApplicationDbContext db, IWorkItemAccess items, ITaskAccess tasks, IReportAccess reports)
+/// <summary>Loads routed records (work items, tasks, reports and letters) by id, singly or in batches, with visibility when asked.</summary>
+internal sealed class RoutingSubjects(ApplicationDbContext db, IWorkItemAccess items, ITaskAccess tasks, IReportAccess reports,
+    ICorrespondenceAccess correspondence)
 {
     public async Task<RoutingSubject?> LoadAsync(string kind, Guid id, WorkItemViewer? viewer, CancellationToken ct)
     {
@@ -46,6 +50,7 @@ internal sealed class RoutingSubjects(ApplicationDbContext db, IWorkItemAccess i
         RoutingSubjectKinds.Task => await tasks.Visible(db.Tasks.AsNoTracking(), viewer).AnyAsync(t => t.Id == s.Id, ct),
         RoutingSubjectKinds.Report => viewer.Has(Domain.Constants.Permissions.Reports.Read)
                                       && await reports.Visible(db.Reports.AsNoTracking(), viewer).AnyAsync(r => r.Id == s.Id, ct),
+        RoutingSubjectKinds.Correspondence => await correspondence.Visible(db.Letters.AsNoTracking(), viewer).AnyAsync(l => l.Id == s.Id, ct),
         _ => await items.Visible(db.WorkItems.AsNoTracking(), viewer).AnyAsync(w => w.Id == s.Id, ct),
     };
 
@@ -54,6 +59,7 @@ internal sealed class RoutingSubjects(ApplicationDbContext db, IWorkItemAccess i
     {
         RoutingSubjectKinds.Task => tasks.WhoCanSeeAsync(s.Id, userIds, ct),
         RoutingSubjectKinds.Report => reports.WhoCanSeeAsync(s.Id, userIds, ct),
+        RoutingSubjectKinds.Correspondence => correspondence.WhoCanSeeAsync(s.Id, userIds, ct),
         _ => items.WhoCanSeeAsync(s.Id, userIds, ct),
     };
 
@@ -64,6 +70,8 @@ internal sealed class RoutingSubjects(ApplicationDbContext db, IWorkItemAccess i
         var taskIds = list.Where(k => k.Kind == RoutingSubjectKinds.Task).Select(k => k.Id).ToList();
         var itemIds = list.Where(k => k.Kind == RoutingSubjectKinds.WorkItem).Select(k => k.Id).ToList();
         var reportIds = list.Where(k => k.Kind == RoutingSubjectKinds.Report).Select(k => k.Id).ToList();
+        var letterIds = list.Where(k => k.Kind == RoutingSubjectKinds.Correspondence).Select(k => k.Id).ToList();
+        var letterRows = letterIds.Count == 0 ? [] : await db.Letters.AsNoTracking().Where(l => letterIds.Contains(l.Id)).ToListAsync(ct);
         var reportRows = reportIds.Count == 0 ? [] : await db.Reports.AsNoTracking().Where(r => reportIds.Contains(r.Id))
             .Select(r => new { r.Id, r.Reference, r.Title, r.Status, r.WorkItemId, r.ArchivedAtUtc, r.EffectiveLevel, r.DueDate })
             .ToListAsync(ct);
@@ -71,7 +79,8 @@ internal sealed class RoutingSubjects(ApplicationDbContext db, IWorkItemAccess i
             .Select(t => new { t.Id, t.Reference, t.Title, t.Status, t.WorkItemId, t.ArchivedAtUtc, t.Priority, t.DueDate, t.AssigneeId, t.CreatedById })
             .ToListAsync(ct);
         var allItemIds = itemIds.Concat(taskRows.Where(t => t.WorkItemId != null).Select(t => t.WorkItemId!.Value))
-            .Concat(reportRows.Where(r => r.WorkItemId != null).Select(r => r.WorkItemId!.Value)).Distinct().ToList();
+            .Concat(reportRows.Where(r => r.WorkItemId != null).Select(r => r.WorkItemId!.Value))
+            .Concat(letterRows.Where(l => l.WorkItemId != null).Select(l => l.WorkItemId!.Value)).Distinct().ToList();
         var itemRows = allItemIds.Count == 0 ? [] : await db.WorkItems.AsNoTracking().Where(w => allItemIds.Contains(w.Id))
             .Select(w => new { w.Id, w.Reference, w.Title, w.Status, w.Confidentiality, w.ArchivedAtUtc, w.OwnerId, w.Priority, w.DueDate })
             .ToListAsync(ct);
@@ -98,6 +107,15 @@ internal sealed class RoutingSubjects(ApplicationDbContext db, IWorkItemAccess i
                 r.EffectiveLevel, r.WorkItemId, item?.OwnerId, r.Status, r.ArchivedAtUtc != null || item?.ArchivedAtUtc != null,
                 r.Status == ReportStatuses.Cancelled, false, r.Status is not (ReportStatuses.Approved or ReportStatuses.Issued),
                 Priorities.Medium, r.DueDate, null, null);
+        }
+        // Letters (feature 10): a closed or cancelled work item does not end their routings (V2), only its archive does.
+        foreach (var l in letterRows)
+        {
+            var item = l.WorkItemId is { } wi ? byItem.GetValueOrDefault(wi) : null;
+            result[(RoutingSubjectKinds.Correspondence, l.Id)] = new RoutingSubject(RoutingSubjectKinds.Correspondence, l.Id, l.Reference, l.Subject,
+                item?.Confidentiality ?? Confidentiality.Internal, l.WorkItemId, item?.OwnerId, l.Status, l.IsArchived || item?.ArchivedAtUtc != null,
+                l.Status == CorrespondenceStatuses.Cancelled, CorrespondencePolicy.IsRoutingFinished(l.Status), false, Priorities.Medium,
+                l.AwaitsReply ? l.ReplyDueDate : null, null, null, item is not null && WorkItemStatuses.IsFinished(item.Status));
         }
         return result;
     }
@@ -231,6 +249,7 @@ internal static class RoutingTexts
         {
             RoutingSubjectKinds.Task => ("task", "مهمة سرية"),
             RoutingSubjectKinds.Report => ("report", "تقرير سري"),
+            RoutingSubjectKinds.Correspondence => ("letter", "مراسلة سرية"),
             _ => ("work item", "موضوع عمل سري"),
         };
         var en = internalRecord ? $"{s.Reference} · {s.Title}" : $"confidential {kindEn} {s.Reference}";

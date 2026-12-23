@@ -26,7 +26,8 @@ internal sealed class TaskQueryService(
     IAvailabilityReader availability,
     IPeopleQueryService people,
     IEnumerable<IWorkItemLifecycleHook> hooks,
-    IReportAccess reports) : ITaskQueryService
+    IReportAccess reports,
+    ICorrespondenceAccess correspondence) : ITaskQueryService
 {
     private static readonly IReadOnlyList<LabeledOption> PriorityLabels =
     [
@@ -385,6 +386,11 @@ internal sealed class TaskQueryService(
                 .FirstOrDefaultAsync(ct);
         }
 
+        var letter = task.SourceCorrespondenceId is { } letterId
+            ? await correspondence.Visible(db.Letters.AsNoTracking(), Viewer).Where(l => l.Id == letterId)
+                .Select(l => new TaskSourceCorrespondence(l.Id, l.Reference, l.Subject)).FirstOrDefaultAsync(ct)
+            : null;
+
         var settings = itemSettingsRow;
         return new TaskDetail(task.Id, task.Reference, task.Title, task.Description, task.Status, task.Priority, task.Complexity,
             (await TypesAsync([task.TypeId], ct))[task.TypeId], Ref(items, task.WorkItemId), item?.Confidentiality ?? Confidentiality.Internal,
@@ -398,7 +404,7 @@ internal sealed class TaskQueryService(
             task.ArchivedAtUtc is { } at
                 ? new TaskArchiveInfo(at, P(task.ArchivedById), task.ArchiveReason, task.DeleteAvailableFrom(settings.DeleteAfterArchiveDays)!.Value)
                 : null,
-            allowed, warnings, task.Version) { SourceReport = source };
+            allowed, warnings, task.Version) { SourceReport = source, SourceCorrespondence = letter };
     }
 
     private async Task<bool> CanSeeAsync(Guid id, CancellationToken ct) =>
