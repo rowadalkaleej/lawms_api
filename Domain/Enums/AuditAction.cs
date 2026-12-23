@@ -158,6 +158,28 @@ public enum AuditAction
     ReportTemplateChanged,
     ReportTemplateActivation,
     ReportSettingsChanged,
+
+    // Feature 10: correspondence
+    CorrespondenceRegistered,
+    CorrespondenceUpdated,
+    CorrespondenceStarted,
+    CorrespondenceDeadlineChanged,
+    CorrespondenceSubmitted,
+    CorrespondenceDecided,
+    CorrespondenceRecalled,
+    CorrespondenceSent,
+    CorrespondenceAnswered,
+    CorrespondenceClosed,
+    CorrespondenceReopened,
+    CorrespondenceCancelled,
+    CorrespondenceResponsibleChanged,
+    CorrespondenceLinked,
+    CorrespondenceFollowUpCreated,
+    CorrespondenceAttachmentAdded,
+    CorrespondenceAttachmentRemoved,
+    CorrespondenceAttachmentRestored,
+    CorrespondenceArchived,
+    CorrespondenceUnarchived,
 }
 
 public static class AuditActions

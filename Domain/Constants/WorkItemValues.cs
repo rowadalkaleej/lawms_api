@@ -122,6 +122,7 @@ public static class WorkItemActions
     public const string Delete = "delete";
     public const string AddTask = "add_task";
     public const string AddReport = "add_report";
+    public const string AddCorrespondence = "add_correspondence";
 }
 
 /// <summary>Kinds of rows in a work item's activity history (03-design §10).</summary>

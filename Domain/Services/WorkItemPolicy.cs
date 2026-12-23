@@ -86,6 +86,8 @@ public static class WorkItemPolicy
             a.Add(WorkItemActions.AddTask);   // feature 06 (Q7)
         if (editable && v.Has(Constants.Permissions.Reports.Create))
             a.Add(WorkItemActions.AddReport);   // feature 09: anyone who sees an open item and may create reports
+        if (editable && v.Has(Constants.Permissions.Correspondence.Create))
+            a.Add(WorkItemActions.AddCorrespondence);   // feature 10: the same for letters
         return a;
     }
 }
