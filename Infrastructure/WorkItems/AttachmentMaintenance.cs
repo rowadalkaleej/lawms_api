@@ -43,8 +43,16 @@ internal sealed class AttachmentMaintenance(
             files.Delete(a.StorageKey);
             a.MarkPurged(Now);
         }
+        // Report files (feature 09, Q13) follow the same keep period.
+        var reportRows = await db.ReportAttachments.Where(a => a.RemovedAtUtc != null && a.RemovedAtUtc < before && a.PurgedAtUtc == null)
+            .OrderBy(a => a.RemovedAtUtc).Take(500).ToListAsync(ct);
+        foreach (var a in reportRows)
+        {
+            files.Delete(a.StorageKey);
+            a.MarkPurged(Now);
+        }
         await db.SaveChangesAsync(ct);
-        return rows.Count + taskRows.Count;
+        return rows.Count + taskRows.Count + reportRows.Count;
     }
 
     /// <summary>Deleted work items (11 D9): delete the files listed in the tombstone that are still on disk, then mark it done.</summary>
@@ -68,7 +76,10 @@ internal sealed class AttachmentMaintenance(
         return done;
     }
 
-    /// <summary>Files without a row (a save failed after the move) and quarantine left-overs, older than an hour.</summary>
+    /// <summary>
+    /// Files without a row (a save failed after the move) and quarantine left-overs, older than an hour. Every table that
+    /// stores a <c>storage_key</c> must be listed here: a file whose owner is not listed is deleted as an orphan.
+    /// </summary>
     public async Task<int> DeleteOrphansAsync(CancellationToken ct)
     {
         var deleted = files.DeleteStaleTemp(OrphanAge);
@@ -80,6 +91,9 @@ internal sealed class AttachmentMaintenance(
                 .Select(a => a.StorageKey).ToListAsync(ct);
             // Task files (feature 06, 10 TA9) share the store.
             known.AddRange(await db.TaskAttachments.AsNoTracking().Where(a => list.Contains(a.StorageKey) && a.PurgedAtUtc == null)
+                .Select(a => a.StorageKey).ToListAsync(ct));
+            // Report files (feature 09, Q13) share the store too.
+            known.AddRange(await db.ReportAttachments.AsNoTracking().Where(a => list.Contains(a.StorageKey) && a.PurgedAtUtc == null)
                 .Select(a => a.StorageKey).ToListAsync(ct));
             foreach (var key in list.Except(known))
             {

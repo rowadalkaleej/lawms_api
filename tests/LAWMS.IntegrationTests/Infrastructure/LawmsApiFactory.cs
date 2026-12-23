@@ -139,6 +139,13 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         return await scope.ServiceProvider.GetRequiredService<global::Infrastructure.WorkItems.AttachmentMaintenance>().PurgeRemovedAsync(CancellationToken.None);
     }
 
+    /// <summary>Runs the orphan file cleanup once (the hosted job is off in tests).</summary>
+    public async Task<int> RunAttachmentOrphanCleanupAsync()
+    {
+        using var scope = Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<global::Infrastructure.WorkItems.AttachmentMaintenance>().DeleteOrphansAsync(CancellationToken.None);
+    }
+
     public async Task ResetDatabaseAsync()
     {
         await using var scope = Services.CreateAsyncScope();
