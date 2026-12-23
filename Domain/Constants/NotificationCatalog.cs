@@ -80,6 +80,18 @@ public static class NotificationTypes
     public const string ReportOverdue = "report.overdue";
     public const string ReportCancelled = "report.cancelled";
     public const string ReportMentioned = "report.mentioned";
+
+    // Feature 10: correspondence (03-design §12)
+    public const string CorrespondenceAssigned = "correspondence.assigned";
+    public const string CorrespondenceUnassigned = "correspondence.unassigned";
+    public const string CorrespondenceApprovalRequested = "correspondence.approval_requested";
+    public const string CorrespondenceApproved = "correspondence.approved";
+    public const string CorrespondenceReturned = "correspondence.returned";
+    public const string CorrespondenceRecalled = "correspondence.recalled";
+    public const string CorrespondenceAnswered = "correspondence.answered";
+    public const string CorrespondenceDueSoon = "correspondence.due_soon";
+    public const string CorrespondenceOverdue = "correspondence.overdue";
+    public const string CorrespondenceCancelled = "correspondence.cancelled";
 }
 
 public static class NotificationCategories
@@ -94,6 +106,7 @@ public static class NotificationCategories
     public const string Inbox = "inbox";
     public const string Performance = "performance";
     public const string Reports = "reports";
+    public const string Correspondence = "correspondence";
 
     public sealed record Definition(string Key, string NameEn, string NameAr, int Order);
 
@@ -109,6 +122,7 @@ public static class NotificationCategories
         new(Inbox, "Inbox", "صندوق الوارد", 17),
         new(Performance, "Workload & performance", "عبء العمل والأداء", 18),
         new(Reports, "Reports", "التقارير", 19),
+        new(Correspondence, "Correspondence", "المراسلات", 19),
     ];
 
     public static Definition Get(string key) => All.First(c => c.Key == key);
@@ -340,7 +354,33 @@ public static class NotificationCatalog
             "When a report you are on is cancelled.", "عند إلغاء تقرير أنت فيه.", InApp),
         R(NotificationTypes.ReportMentioned, "Mentioned on a report", "الإشارة إليك في تقرير",
             "When someone mentions you in a report comment.", "عند الإشارة إليك في تعليق على تقرير.", InApp),
+
+        C(NotificationTypes.CorrespondenceAssigned, "A letter is given to you", "إسناد مراسلة إليك",
+            "When you become the responsible person of a letter.", "عند تعيينك مسؤولًا عن مراسلة.", Both),
+        C(NotificationTypes.CorrespondenceUnassigned, "A letter was taken from you", "سحب مراسلة منك",
+            "When a letter you were responsible for is given to someone else.", "عند إسناد مراسلة كنت مسؤولًا عنها إلى شخص آخر.", InApp),
+        C(NotificationTypes.CorrespondenceApprovalRequested, "Letter waiting for your approval", "مراسلة بانتظار اعتمادك",
+            "When you are chosen to approve a letter.", "عند اختيارك لاعتماد مراسلة.", Both, high: true),
+        C(NotificationTypes.CorrespondenceApproved, "Letter approved", "اعتماد مراسلة",
+            "When a letter you registered or are responsible for is approved.", "عند اعتماد مراسلة سجلتها أو أنت المسؤول عنها.", Both),
+        C(NotificationTypes.CorrespondenceReturned, "Letter returned for changes", "إعادة مراسلة للتعديل",
+            "When the approver returns a letter of yours, with a note.", "عند إعادة المعتمد مراسلة تخصك مع ملاحظة.", Both, high: true),
+        C(NotificationTypes.CorrespondenceRecalled, "Letter taken back", "استرجاع مراسلة",
+            "When a letter waiting for your approval is taken back.", "عند استرجاع مراسلة كانت بانتظار اعتمادك.", InApp),
+        C(NotificationTypes.CorrespondenceAnswered, "Your letter was answered", "تم الرد على مراسلتك",
+            "When someone else sends the reply to a letter you are responsible for.", "عند إرسال غيرك الرد على مراسلة أنت المسؤول عنها.", InApp),
+        C(NotificationTypes.CorrespondenceDueSoon, "Reply due soon", "موعد رد يقترب",
+            "A few working days before a reply you are responsible for is due.", "قبل موعد رد أنت المسؤول عنه بأيام عمل قليلة.", InApp),
+        C(NotificationTypes.CorrespondenceOverdue, "Reply overdue", "رد متأخر",
+            "When a reply you are responsible for passes its date.", "عند تجاوز رد أنت المسؤول عنه موعده.", Both, high: true),
+        C(NotificationTypes.CorrespondenceCancelled, "Letter cancelled", "إلغاء مراسلة",
+            "When a letter you handle or approve is cancelled.", "عند إلغاء مراسلة تعالجها أو تعتمدها.", InApp),
     ];
+
+    private static NotificationTypeDefinition C(string key, string en, string ar, string descEn, string descAr,
+        NotificationChannel defaultOn, bool high = false) =>
+        new(key, NotificationCategories.Correspondence, en, ar, descEn, descAr, Both, defaultOn, None,
+            NotificationAudience.Personal, NotifyActor: false, IsHighPriority: high, Throttle: null);
 
     private static NotificationTypeDefinition R(string key, string en, string ar, string descEn, string descAr,
         NotificationChannel defaultOn, bool high = false) =>

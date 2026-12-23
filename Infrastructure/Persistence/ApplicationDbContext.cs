@@ -87,6 +87,10 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<ReportAttachment> ReportAttachments => Set<ReportAttachment>();
     public DbSet<ReportSettings> ReportSettings => Set<ReportSettings>();
     public DbSet<ReportDeadlineNotice> ReportDeadlineNotices => Set<ReportDeadlineNotice>();
+    public DbSet<Letter> Letters => Set<Letter>();
+    public DbSet<LetterActivity> LetterActivities => Set<LetterActivity>();
+    public DbSet<LetterAttachment> LetterAttachments => Set<LetterAttachment>();
+    public DbSet<LetterDeadlineNotice> LetterDeadlineNotices => Set<LetterDeadlineNotice>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

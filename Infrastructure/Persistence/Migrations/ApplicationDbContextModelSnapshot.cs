@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217091152_AddReports";
+    public override string LastMigrationId => "20261223130147_AddCorrespondence";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1581,6 +1581,437 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("ck_kpi_targets_direction", "direction IN ('higher','lower')");
 
                         t.HasCheckConstraint("ck_kpi_targets_margin", "warn_margin >= 0");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.Letter", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTime?>("AnsweredAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("answered_at_utc");
+
+                b.Property<DateTime?>("ApprovedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("approved_at_utc");
+
+                b.Property<Guid?>("ApproverId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("approver_id");
+
+                b.Property<string>("ArchiveReason")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("archive_reason");
+
+                b.Property<DateTime?>("ArchivedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("archived_at_utc");
+
+                b.Property<Guid?>("ArchivedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("archived_by_id");
+
+                b.Property<DateTime?>("ClosedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("closed_at_utc");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<Guid>("CreatedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("created_by_id");
+
+                b.Property<string>("Direction")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("direction");
+
+                b.Property<DateOnly>("LetterDate")
+                    .HasColumnType("date")
+                    .HasColumnName("letter_date");
+
+                b.Property<string>("Party")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("party");
+
+                b.Property<string>("PartyReference")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("party_reference");
+
+                b.Property<string>("Reference")
+                    .IsRequired()
+                    .HasMaxLength(24)
+                    .HasColumnType("character varying(24)")
+                    .HasColumnName("reference");
+
+                b.Property<int>("ReferenceNumber")
+                    .HasColumnType("integer")
+                    .HasColumnName("reference_number");
+
+                b.Property<int>("ReferenceYear")
+                    .HasColumnType("integer")
+                    .HasColumnName("reference_year");
+
+                b.Property<DateOnly?>("ReplyDueDate")
+                    .HasColumnType("date")
+                    .HasColumnName("reply_due_date");
+
+                b.Property<bool>("ReplyRequired")
+                    .HasColumnType("boolean")
+                    .HasColumnName("reply_required");
+
+                b.Property<Guid?>("ReplyToId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("reply_to_id");
+
+                b.Property<Guid>("ResponsibleId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("responsible_id");
+
+                b.Property<DateOnly?>("SentOn")
+                    .HasColumnType("date")
+                    .HasColumnName("sent_on");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(12)
+                    .HasColumnType("character varying(12)")
+                    .HasColumnName("status");
+
+                b.Property<string>("StatusReason")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("status_reason");
+
+                b.Property<string>("Subject")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("subject");
+
+                b.Property<DateTime?>("SubmittedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("submitted_at_utc");
+
+                b.Property<Guid?>("SubmittedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("submitted_by_id");
+
+                b.Property<string>("Summary")
+                    .HasMaxLength(5000)
+                    .HasColumnType("character varying(5000)")
+                    .HasColumnName("summary");
+
+                b.Property<Guid?>("TaskId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("task_id");
+
+                b.Property<string>("Type")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("type");
+
+                b.Property<DateTime?>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.Property<Guid?>("WorkItemId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("work_item_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_correspondence");
+
+                b.HasIndex("ApproverId")
+                    .HasDatabaseName("ix_correspondence_approver")
+                    .HasFilter("approver_id IS NOT NULL");
+
+                b.HasIndex("ArchivedById")
+                    .HasDatabaseName("ix_correspondence_archived_by")
+                    .HasFilter("archived_by_id IS NOT NULL");
+
+                b.HasIndex("CreatedById")
+                    .HasDatabaseName("ix_correspondence_created_by");
+
+                b.HasIndex("Reference")
+                    .IsUnique()
+                    .HasDatabaseName("ux_correspondence_reference");
+
+                b.HasIndex("ReplyDueDate")
+                    .HasDatabaseName("ix_correspondence_reply_due")
+                    .HasFilter("reply_required AND answered_at_utc IS NULL AND status IN ('registered','in_progress') AND archived_at_utc IS NULL");
+
+                b.HasIndex("ReplyToId")
+                    .HasDatabaseName("ix_correspondence_reply_to")
+                    .HasFilter("reply_to_id IS NOT NULL");
+
+                b.HasIndex("SubmittedById")
+                    .HasDatabaseName("ix_correspondence_submitted_by")
+                    .HasFilter("submitted_by_id IS NOT NULL");
+
+                b.HasIndex("TaskId")
+                    .HasDatabaseName("ix_correspondence_task")
+                    .HasFilter("task_id IS NOT NULL");
+
+                b.HasIndex("WorkItemId")
+                    .HasDatabaseName("ix_correspondence_item")
+                    .HasFilter("work_item_id IS NOT NULL");
+
+                b.HasIndex("LetterDate", "Id")
+                    .IsDescending()
+                    .HasDatabaseName("ix_correspondence_list")
+                    .HasFilter("archived_at_utc IS NULL");
+
+                b.HasIndex("ReferenceYear", "ReferenceNumber")
+                    .IsUnique()
+                    .HasDatabaseName("ux_correspondence_number");
+
+                b.HasIndex("ResponsibleId", "Status")
+                    .HasDatabaseName("ix_correspondence_responsible")
+                    .HasFilter("archived_at_utc IS NULL");
+
+                b.ToTable("correspondence", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_correspondence_approver", "status <> 'in_approval' OR (approver_id IS NOT NULL AND submitted_by_id IS NOT NULL)");
+
+                        t.HasCheckConstraint("ck_correspondence_not_self_approved", "status <> 'in_approval' OR approver_id NOT IN (created_by_id, responsible_id, submitted_by_id)");
+
+                        t.HasCheckConstraint("ck_correspondence_outgoing_approved", "NOT (type = 'outgoing' AND status IN ('approved','sent')) OR approved_at_utc IS NOT NULL");
+
+                        t.HasCheckConstraint("ck_correspondence_reply", "(NOT reply_required AND reply_due_date IS NULL) OR (reply_required AND direction = 'received' AND reply_due_date IS NOT NULL)");
+
+                        t.HasCheckConstraint("ck_correspondence_self", "reply_to_id IS NULL OR reply_to_id <> id");
+
+                        t.HasCheckConstraint("ck_correspondence_sent", "(status = 'sent') = (sent_on IS NOT NULL)");
+
+                        t.HasCheckConstraint("ck_correspondence_status", "(direction = 'received' AND status IN ('registered','in_progress','responded','closed','cancelled')) OR (direction = 'sent' AND status IN ('draft','in_approval','approved','sent','cancelled'))");
+
+                        t.HasCheckConstraint("ck_correspondence_type_direction", "(type = 'incoming' AND direction = 'received') OR (type = 'outgoing' AND direction = 'sent') OR (type = 'internal' AND direction IN ('received','sent'))");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.LetterActivity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("ActorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("actor_id");
+
+                b.Property<string>("Data")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("data");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("kind");
+
+                b.Property<Guid>("LetterId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("correspondence_id");
+
+                b.Property<DateTime>("OccurredAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("occurred_at_utc");
+
+                b.HasKey("Id")
+                    .HasName("pk_correspondence_activities");
+
+                b.HasIndex("ActorId")
+                    .HasDatabaseName("ix_correspondence_activities_actor");
+
+                b.HasIndex("LetterId", "OccurredAtUtc", "Id")
+                    .IsDescending(false, true, true)
+                    .HasDatabaseName("ix_correspondence_activities");
+
+                b.ToTable("correspondence_activities", "lawms");
+            });
+
+        modelBuilder.Entity("Domain.Entities.LetterAttachment", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("ContentType")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("content_type");
+
+                b.Property<string>("Description")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("description");
+
+                b.Property<string>("Extension")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("extension");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("kind");
+
+                b.Property<Guid>("LetterId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("correspondence_id");
+
+                b.Property<string>("OriginalName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("original_name");
+
+                b.Property<DateTime?>("PurgedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("purged_at_utc");
+
+                b.Property<string>("RemovalReason")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("removal_reason");
+
+                b.Property<DateTime?>("RemovedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("removed_at_utc");
+
+                b.Property<Guid?>("RemovedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("removed_by_id");
+
+                b.Property<string>("ScanEngine")
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("scan_engine");
+
+                b.Property<string>("ScanStatus")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("scan_status");
+
+                b.Property<DateTime?>("ScannedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("scanned_at_utc");
+
+                b.Property<string>("Sha256")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character(64)")
+                    .HasColumnName("sha256")
+                    .IsFixedLength();
+
+                b.Property<long>("SizeBytes")
+                    .HasColumnType("bigint")
+                    .HasColumnName("size_bytes");
+
+                b.Property<string>("StorageKey")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("storage_key");
+
+                b.Property<DateTime>("UploadedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("uploaded_at_utc");
+
+                b.Property<Guid>("UploadedById")
+                    .HasColumnType("uuid")
+                    .HasColumnName("uploaded_by_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_correspondence_attachments");
+
+                b.HasIndex("RemovedAtUtc")
+                    .HasDatabaseName("ix_correspondence_attachments_purge")
+                    .HasFilter("removed_at_utc IS NOT NULL AND purged_at_utc IS NULL");
+
+                b.HasIndex("RemovedById")
+                    .HasDatabaseName("ix_correspondence_attachments_removed_by");
+
+                b.HasIndex("StorageKey")
+                    .IsUnique()
+                    .HasDatabaseName("ux_correspondence_attachments_storage");
+
+                b.HasIndex("UploadedAtUtc")
+                    .HasDatabaseName("ix_correspondence_attachments_pending_scan")
+                    .HasFilter("scan_status = 'pending'");
+
+                b.HasIndex("UploadedById")
+                    .HasDatabaseName("ix_correspondence_attachments_uploaded_by");
+
+                b.HasIndex("LetterId", "Sha256")
+                    .IsUnique()
+                    .HasDatabaseName("ux_correspondence_attachments_active_hash")
+                    .HasFilter("removed_at_utc IS NULL");
+
+                b.HasIndex("LetterId", "UploadedAtUtc")
+                    .IsDescending(false, true)
+                    .HasDatabaseName("ix_correspondence_attachments");
+
+                b.ToTable("correspondence_attachments", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_correspondence_attachments_kind", "kind IN ('pdf','word','excel','powerpoint','markdown','text','csv','image')");
+
+                        t.HasCheckConstraint("ck_correspondence_attachments_removed", "(removed_at_utc IS NULL) = (removed_by_id IS NULL)");
+
+                        t.HasCheckConstraint("ck_correspondence_attachments_scan", "scan_status IN ('clean','pending','skipped')");
+
+                        t.HasCheckConstraint("ck_correspondence_attachments_size", "size_bytes > 0");
+                    });
+            });
+
+        modelBuilder.Entity("Domain.Entities.LetterDeadlineNotice", b =>
+            {
+                b.Property<Guid>("LetterId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("correspondence_id");
+
+                b.Property<string>("Step")
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("step");
+
+                b.Property<DateOnly>("DueDate")
+                    .HasColumnType("date")
+                    .HasColumnName("due_date");
+
+                b.Property<DateTime>("SentAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("sent_at_utc");
+
+                b.HasKey("LetterId", "Step", "DueDate")
+                    .HasName("pk_correspondence_deadline_notices");
+
+                b.ToTable("correspondence_deadline_notices", "lawms", t =>
+                    {
+                        t.HasCheckConstraint("ck_correspondence_deadline_notices_step", "step IN ('due_soon','overdue')");
                     });
             });
 
@@ -3454,7 +3885,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_routings_status", "status IN ('received','in_action','completed','returned','cancelled')");
 
-                        t.HasCheckConstraint("ck_routings_subject_kind", "subject_kind IN ('work_item','task','report')");
+                        t.HasCheckConstraint("ck_routings_subject_kind", "subject_kind IN ('work_item','task','report','correspondence')");
                     });
             });
 
@@ -3512,7 +3943,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_routing_sends_purpose", "purpose IN ('action','response','coordination','information','delegation','transfer')");
 
-                        t.HasCheckConstraint("ck_routing_sends_subject_kind", "subject_kind IN ('work_item','task','report')");
+                        t.HasCheckConstraint("ck_routing_sends_subject_kind", "subject_kind IN ('work_item','task','report','correspondence')");
                     });
             });
 
@@ -5534,6 +5965,10 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("series_id");
 
+                b.Property<Guid?>("SourceCorrespondenceId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("source_correspondence_id");
+
                 b.Property<Guid?>("SourceRecommendationId")
                     .HasColumnType("uuid")
                     .HasColumnName("source_recommendation_id");
@@ -5623,6 +6058,10 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("SeriesId")
                     .HasDatabaseName("ix_tasks_series")
                     .HasFilter("series_id IS NOT NULL");
+
+                b.HasIndex("SourceCorrespondenceId")
+                    .HasDatabaseName("ix_tasks_source_correspondence")
+                    .HasFilter("source_correspondence_id IS NOT NULL");
 
                 b.HasIndex("SourceRecommendationId")
                     .HasDatabaseName("ix_tasks_source_recommendation")
@@ -6076,6 +6515,108 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired()
                     .HasConstraintName("fk_kpi_targets_updated_by");
+            });
+
+        modelBuilder.Entity("Domain.Entities.Letter", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("ApproverId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_correspondence_approver");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("ArchivedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_correspondence_archived_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("CreatedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_correspondence_created_by");
+
+                b.HasOne("Domain.Entities.Letter", null)
+                    .WithMany()
+                    .HasForeignKey("ReplyToId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_correspondence_reply_to");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("ResponsibleId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_correspondence_responsible");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("SubmittedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_correspondence_submitted_by");
+
+                b.HasOne("Domain.Entities.WorkTask", null)
+                    .WithMany()
+                    .HasForeignKey("TaskId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_correspondence_tasks");
+
+                b.HasOne("Domain.Entities.WorkItem", null)
+                    .WithMany()
+                    .HasForeignKey("WorkItemId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .HasConstraintName("fk_correspondence_work_items");
+            });
+
+        modelBuilder.Entity("Domain.Entities.LetterActivity", b =>
+            {
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("ActorId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_correspondence_activities_actor");
+
+                b.HasOne("Domain.Entities.Letter", null)
+                    .WithMany()
+                    .HasForeignKey("LetterId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_correspondence_activities_correspondence");
+            });
+
+        modelBuilder.Entity("Domain.Entities.LetterAttachment", b =>
+            {
+                b.HasOne("Domain.Entities.Letter", null)
+                    .WithMany()
+                    .HasForeignKey("LetterId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_correspondence_attachments_correspondence");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("RemovedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_correspondence_attachments_removed_by");
+
+                b.HasOne("Domain.Entities.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UploadedById")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_correspondence_attachments_uploaded_by");
+            });
+
+        modelBuilder.Entity("Domain.Entities.LetterDeadlineNotice", b =>
+            {
+                b.HasOne("Domain.Entities.Letter", null)
+                    .WithMany()
+                    .HasForeignKey("LetterId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_correspondence_deadline_notices_correspondence");
             });
 
         modelBuilder.Entity("Domain.Entities.NonWorkingDay", b =>
@@ -7123,6 +7664,12 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("SeriesId")
                     .OnDelete(DeleteBehavior.SetNull)
                     .HasConstraintName("fk_tasks_series");
+
+                b.HasOne("Domain.Entities.Letter", null)
+                    .WithMany()
+                    .HasForeignKey("SourceCorrespondenceId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_tasks_source_correspondence");
 
                 b.HasOne("Domain.Entities.ReportRecommendation", null)
                     .WithMany()

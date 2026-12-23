@@ -421,6 +421,39 @@ internal static class NotificationTemplates
                        : $"{L(c, "name")}'s overdue tasks reached the alert count. Check the workload.", PersonLink(c), null);
             case NotificationTypes.KpiWeeklyDigest:
                 return (ar ? "ملخص العبء والأداء الأسبوعي" : "Your weekly workload and performance digest", Digest(c), "/workload", null);
+            // ── feature 10: correspondence (03-design §12). Summaries, reasons and notes never travel; subjects only for internal letters. ──
+            case NotificationTypes.CorrespondenceAssigned:
+                return (ar ? $"أُسندت إليك {Co(c)}" : $"{Cap(Co(c))} was given to you",
+                    ar ? $"أسند إليك {Actor(c)} {Co(c)}.{ReplyBy(c)}" : $"{Actor(c)} made you responsible for {Co(c)}.{ReplyBy(c)}", c.SubjectLink, null);
+            case NotificationTypes.CorrespondenceUnassigned:
+                return (ar ? $"لم تعد مسؤولًا عن {Co(c)}" : $"You are no longer responsible for {Co(c)}",
+                    ar ? $"أسند {Actor(c)} {Co(c)} إلى شخص آخر." : $"{Actor(c)} gave {Co(c)} to someone else.", c.SubjectLink, null);
+            case NotificationTypes.CorrespondenceApprovalRequested:
+                return (ar ? $"{Co(c)} بانتظار اعتمادك" : $"{Cap(Co(c))} is waiting for your approval",
+                    ar ? $"رفع {Actor(c)} {Co(c)} لاعتمادك." : $"{Actor(c)} submitted {Co(c)} for your approval.", c.SubjectLink, null);
+            case NotificationTypes.CorrespondenceApproved:
+                return (ar ? $"اعتُمدت {Co(c)}" : $"{Cap(Co(c))} was approved",
+                    ar ? $"اعتمد {Actor(c)} {Co(c)}. يمكن إرسالها الآن." : $"{Actor(c)} approved {Co(c)}. It can be sent now.", c.SubjectLink, null);
+            case NotificationTypes.CorrespondenceReturned:
+                return (ar ? $"أُعيدت {Co(c)} للتعديل" : $"{Cap(Co(c))} was returned for changes",
+                    ar ? $"أعاد {Actor(c)} {Co(c)} للتعديل. افتحها لقراءة الملاحظة ثم أعد رفعها."
+                       : $"{Actor(c)} returned {Co(c)} for changes. Open it to read the note, then submit it again.", c.SubjectLink, null);
+            case NotificationTypes.CorrespondenceRecalled:
+                return (ar ? $"استُرجعت {Co(c)}" : $"{Cap(Co(c))} was taken back",
+                    ar ? $"استرجع {Actor(c)} {Co(c)} قبل اعتمادك، فلم تعد بانتظارك." : $"{Actor(c)} took {Co(c)} back, so it no longer waits for you.",
+                    c.SubjectLink, null);
+            case NotificationTypes.CorrespondenceAnswered:
+                return (ar ? $"تم الرد على {Co(c)}" : $"{Cap(Co(c))} was answered",
+                    ar ? $"أرسل {Actor(c)} الرد النهائي ({Get(c, "reply")})." : $"{Actor(c)} sent the final answer ({Get(c, "reply")}).", c.SubjectLink, null);
+            case NotificationTypes.CorrespondenceDueSoon:
+                return (ar ? $"يقترب موعد الرد على {Co(c)}" : $"The reply to {Co(c)} is due soon",
+                    ar ? $"موعد الرد {Get(c, "due")}." : $"The reply is due on {Get(c, "due")}.", c.SubjectLink, null);
+            case NotificationTypes.CorrespondenceOverdue:
+                return (ar ? $"تأخر الرد على {Co(c)}" : $"The reply to {Co(c)} is overdue",
+                    ar ? $"كان موعد الرد {Get(c, "due")}." : $"The reply was due on {Get(c, "due")}.", c.SubjectLink, null);
+            case NotificationTypes.CorrespondenceCancelled:
+                return (ar ? $"أُلغيت {Co(c)}" : $"{Cap(Co(c))} was cancelled",
+                    ar ? $"ألغى {Actor(c)} {Co(c)}." : $"{Actor(c)} cancelled {Co(c)}.", c.SubjectLink, null);
             // ── feature 09: reports (03-design §12, 09 §6). Section text and notes never travel; titles only for internal reports. ──
             case NotificationTypes.ReportApprovalRequested:
                 return (ar ? $"{Rp(c)} بانتظار اعتمادك" : $"{Cap(Rp(c))} is waiting for your approval",
@@ -498,6 +531,8 @@ internal static class NotificationTemplates
         var reference = Get(c, "rec", "-");
         var title = Get(c, "title");
         var task = Get(c, "kind") == RoutingSubjectKinds.Task;
+        if (Get(c, "kind") == RoutingSubjectKinds.Correspondence)
+            return Letter(c, reference);
         if (Get(c, "kind") == RoutingSubjectKinds.Report)
             return Get(c, "conf") == Confidentiality.Internal && title.Length > 0
                 ? (c.Arabic ? $"التقرير {reference} · {title}" : $"report {reference} · {title}")
@@ -517,6 +552,20 @@ internal static class NotificationTemplates
             return c.Arabic ? $"التقرير {reference} · {title}" : $"report {reference} · {title}";
         return c.Arabic ? $"تقرير سري ({reference})" : $"a confidential report ({reference})";
     }
+
+    /// <summary>A letter: its subject only when it is internal.</summary>
+    private static string Co(TemplateContext c) => Letter(c, Get(c, "ref", c.SubjectReference ?? "-"));
+
+    private static string Letter(TemplateContext c, string reference)
+    {
+        var subject = Get(c, "title");
+        return Get(c, "conf") == Confidentiality.Internal && subject.Length > 0
+            ? (c.Arabic ? $"المراسلة {reference} · {subject}" : $"letter {reference} · {subject}")
+            : (c.Arabic ? $"مراسلة سرية ({reference})" : $"a confidential letter ({reference})");
+    }
+
+    private static string ReplyBy(TemplateContext c) =>
+        Get(c, "due") is { Length: > 0 } d ? (c.Arabic ? $" الرد مطلوب قبل {d}." : $" A reply is due by {d}.") : string.Empty;
 
     private static string Cap(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 

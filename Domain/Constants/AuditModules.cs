@@ -13,8 +13,9 @@ public static class AuditModules
     public const string Inbox = "Inbox";
     public const string Performance = "Performance";
     public const string Reports = "Reports";
+    public const string Correspondence = "Correspondence";
 
-    public static IReadOnlyList<string> All { get; } = [Identity, JobTitles, Availability, Configuration, Audit, Notifications, WorkItems, Tasks, Inbox, Performance, Reports];
+    public static IReadOnlyList<string> All { get; } = [Identity, JobTitles, Availability, Configuration, Audit, Notifications, WorkItems, Tasks, Inbox, Performance, Reports, Correspondence];
 
     public static string LabelEn(string module) => module switch
     {
@@ -29,6 +30,7 @@ public static class AuditModules
         Inbox => "Inbox",
         Performance => "Workload and performance",
         Reports => "Reports",
+        Correspondence => "Correspondence",
         _ => module,
     };
 
@@ -45,6 +47,7 @@ public static class AuditModules
         Inbox => "صندوق الوارد",
         Performance => "عبء العمل والأداء",
         Reports => "التقارير",
+        Correspondence => "المراسلات",
         _ => module,
     };
 }

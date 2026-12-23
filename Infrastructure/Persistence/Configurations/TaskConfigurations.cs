@@ -31,6 +31,7 @@ internal sealed class WorkTaskConfiguration : IEntityTypeConfiguration<WorkTask>
         b.Property(x => x.SeriesId).HasColumnName("series_id");
         b.Property(x => x.SourceReportId).HasColumnName("source_report_id");
         b.Property(x => x.SourceRecommendationId).HasColumnName("source_recommendation_id");
+        b.Property(x => x.SourceCorrespondenceId).HasColumnName("source_correspondence_id");
         b.Property(x => x.Title).HasColumnName("title").HasMaxLength(TaskLimits.TitleMax).IsRequired();
         b.Property(x => x.Description).HasColumnName("description");
         b.Property(x => x.TypeId).HasColumnName("type_id");
@@ -88,6 +89,9 @@ internal sealed class WorkTaskConfiguration : IEntityTypeConfiguration<WorkTask>
             .HasConstraintName("fk_tasks_source_report").OnDelete(DeleteBehavior.SetNull);
         b.HasOne<ReportRecommendation>().WithMany().HasForeignKey(x => x.SourceRecommendationId)
             .HasConstraintName("fk_tasks_source_recommendation").OnDelete(DeleteBehavior.SetNull);
+        b.HasOne<Letter>().WithMany().HasForeignKey(x => x.SourceCorrespondenceId)
+            .HasConstraintName("fk_tasks_source_correspondence").OnDelete(DeleteBehavior.SetNull);
+        b.HasIndex(x => x.SourceCorrespondenceId).HasFilter("source_correspondence_id IS NOT NULL").HasDatabaseName("ix_tasks_source_correspondence");
         b.HasIndex(x => x.SourceReportId).HasFilter("source_report_id IS NOT NULL").HasDatabaseName("ix_tasks_source_report");
         b.HasIndex(x => x.SourceRecommendationId).HasFilter("source_recommendation_id IS NOT NULL").HasDatabaseName("ix_tasks_source_recommendation");
         foreach (var (prop, name) in new (System.Linq.Expressions.Expression<Func<WorkTask, object?>>, string)[]

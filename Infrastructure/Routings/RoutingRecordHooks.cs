@@ -22,6 +22,8 @@ internal sealed class RoutingRecordHooks(
         var cancelled = item.Status == WorkItemStatuses.Cancelled;
         var cause = cancelled ? RoutingCancelCauses.RecordCancelled : RoutingCancelCauses.RecordClosed;
         var open = db.Routings.Where(r => r.WorkItemId == item.Id && (r.Status == RoutingStatuses.Received || r.Status == RoutingStatuses.InAction));
+        // Letters stay workable on a finished item (feature 10, V2): their routings end with the letter, not with the item.
+        open = open.Where(r => r.SubjectKind != RoutingSubjectKinds.Correspondence);
         if (!cancelled)
             open = open.Where(r => RoutingPurposes.EndWithRecord.Contains(r.Purpose));
         await CancelAsync(await open.ToListAsync(ct), cause, reason, ct);

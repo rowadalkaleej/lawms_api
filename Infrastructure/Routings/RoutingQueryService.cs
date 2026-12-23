@@ -29,7 +29,8 @@ internal sealed class RoutingQueryService(
 {
     /// <summary>Pending kinds shown read-only in the inbox "Reviews and approvals" tab (C6, C7).</summary>
     public static readonly IReadOnlyList<string> ReviewKinds =
-        [TaskPendingKinds.Review, WorkItemPendingKinds.ClosureApproval, ReportPendingKinds.Approval, ReportPendingKinds.Revise];
+        [TaskPendingKinds.Review, WorkItemPendingKinds.ClosureApproval, ReportPendingKinds.Approval, ReportPendingKinds.Revise,
+         CorrespondencePendingKinds.Approval, CorrespondencePendingKinds.Revise];
 
     private Guid Me => currentUser.UserId;
     private WorkItemViewer Viewer => itemAccess.CurrentViewer;
@@ -120,7 +121,9 @@ internal sealed class RoutingQueryService(
                             || (r.SubjectKind == RoutingSubjectKinds.Task && db.Tasks.Any(t => t.Id == r.SubjectId
                                 && (EF.Functions.ILike(t.Reference, pattern) || EF.Functions.ILike(t.Title, pattern))))
                             || (r.SubjectKind == RoutingSubjectKinds.Report && db.Reports.Any(x => x.Id == r.SubjectId
-                                && (EF.Functions.ILike(x.Reference, pattern) || EF.Functions.ILike(x.Title, pattern)))));
+                                && (EF.Functions.ILike(x.Reference, pattern) || EF.Functions.ILike(x.Title, pattern))))
+                            || (r.SubjectKind == RoutingSubjectKinds.Correspondence && db.Letters.Any(l => l.Id == r.SubjectId
+                                && (EF.Functions.ILike(l.Reference, pattern) || EF.Functions.ILike(l.Subject, pattern)))));
     }
 
     private async Task<List<InboxRow>> ToRowsAsync(List<Routing> rows, RoutingSettings settings, DateOnly today, CancellationToken ct)
@@ -289,8 +292,9 @@ internal sealed class RoutingQueryService(
         if (subjectKind == RoutingSubjectKinds.WorkItem && includeTasks)
         {
             // The item's tasks that the viewer may see (scheduled tasks are never routed, so the item rule is enough).
-            // Report routings stay on the report: its level can be higher than the item's (feature 09).
-            q = q.Where(r => r.WorkItemId == subjectId && r.SubjectKind != RoutingSubjectKinds.Report);
+            // Report routings stay on the report: its level can be higher than the item's (feature 09). Letters have their own
+            // section and history, and need their module's read permission (feature 10).
+            q = q.Where(r => r.WorkItemId == subjectId && (r.SubjectKind == RoutingSubjectKinds.WorkItem || r.SubjectKind == RoutingSubjectKinds.Task));
         }
         else
             q = q.Where(r => r.SubjectKind == subjectKind && r.SubjectId == subjectId);

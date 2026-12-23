@@ -35,6 +35,7 @@ public sealed class SchemaTests(LawmsApiFactory factory)
         "report_templates", "report_template_sections", "report_template_steps", "reports", "report_counters", "report_people",
         "report_sections", "report_recommendations", "report_approval_steps", "report_versions", "report_approval_history",
         "report_activities", "report_comments", "report_attachments", "report_settings", "report_deadline_notices",
+        "correspondence", "correspondence_counters", "correspondence_activities", "correspondence_attachments", "correspondence_deadline_notices",
     ];
 
     [Fact]

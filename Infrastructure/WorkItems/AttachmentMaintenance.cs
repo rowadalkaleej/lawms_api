@@ -51,8 +51,16 @@ internal sealed class AttachmentMaintenance(
             files.Delete(a.StorageKey);
             a.MarkPurged(Now);
         }
+        // Letter files (feature 10, Q14) follow the same keep period.
+        var letterRows = await db.LetterAttachments.Where(a => a.RemovedAtUtc != null && a.RemovedAtUtc < before && a.PurgedAtUtc == null)
+            .OrderBy(a => a.RemovedAtUtc).Take(500).ToListAsync(ct);
+        foreach (var a in letterRows)
+        {
+            files.Delete(a.StorageKey);
+            a.MarkPurged(Now);
+        }
         await db.SaveChangesAsync(ct);
-        return rows.Count + taskRows.Count + reportRows.Count;
+        return rows.Count + taskRows.Count + reportRows.Count + letterRows.Count;
     }
 
     /// <summary>Deleted work items (11 D9): delete the files listed in the tombstone that are still on disk, then mark it done.</summary>
@@ -95,6 +103,9 @@ internal sealed class AttachmentMaintenance(
             // Report files (feature 09, Q13) share the store too.
             known.AddRange(await db.ReportAttachments.AsNoTracking().Where(a => list.Contains(a.StorageKey) && a.PurgedAtUtc == null)
                 .Select(a => a.StorageKey).ToListAsync(ct));
+            // Letter files (feature 10, C10) share the store too.
+            known.AddRange(await db.LetterAttachments.AsNoTracking().Where(a => list.Contains(a.StorageKey) && a.PurgedAtUtc == null)
+                .Select(a => a.StorageKey).ToListAsync(ct));
             foreach (var key in list.Except(known))
             {
                 files.Delete(key);
@@ -105,33 +116,57 @@ internal sealed class AttachmentMaintenance(
         return deleted;
     }
 
-    /// <summary>Re-hashes <paramref name="sample"/> files (oldest checked first); a mismatch or a missing file is a security event.</summary>
+    /// <summary>
+    /// Re-hashes <paramref name="sample"/> random files of all four owners (work items, tasks, reports, letters); a mismatch or a
+    /// missing file is a security event.
+    /// </summary>
     public async Task<int> CheckIntegrityAsync(int sample, CancellationToken ct)
     {
         var rows = await db.WorkItemAttachments.AsNoTracking().Where(a => a.PurgedAtUtc == null)
-            .OrderBy(a => Guid.NewGuid()).Take(sample).Select(a => new { a.Id, a.WorkItemId, a.StorageKey, a.Sha256 }).ToListAsync(ct);
+                .Select(a => new { Entity = "WorkItemAttachment", a.Id, OwnerId = a.WorkItemId, a.StorageKey, a.Sha256 })
+            .Concat(db.TaskAttachments.AsNoTracking().Where(a => a.PurgedAtUtc == null)
+                .Select(a => new { Entity = "TaskAttachment", a.Id, OwnerId = a.TaskId, a.StorageKey, a.Sha256 }))
+            .Concat(db.ReportAttachments.AsNoTracking().Where(a => a.PurgedAtUtc == null)
+                .Select(a => new { Entity = "ReportAttachment", a.Id, OwnerId = a.ReportId, a.StorageKey, a.Sha256 }))
+            .Concat(db.LetterAttachments.AsNoTracking().Where(a => a.PurgedAtUtc == null)
+                .Select(a => new { Entity = "CorrespondenceAttachment", a.Id, OwnerId = a.LetterId, a.StorageKey, a.Sha256 }))
+            .OrderBy(a => EF.Functions.Random()).Take(sample).ToListAsync(ct);
         var bad = 0;
         foreach (var r in rows)
         {
             var hash = await files.HashAsync(r.StorageKey, ct);
             if (hash == r.Sha256) continue;
             bad++;
-            await audit.LogAsync(AuditAction.AttachmentIntegrityFailed, AuditOutcome.Failure, "WorkItemAttachment", r.Id.ToString(),
-                "A stored file does not match its recorded hash.", newValues: new { r.WorkItemId, Expected = r.Sha256, Found = hash ?? "missing" },
+            await audit.LogAsync(AuditAction.AttachmentIntegrityFailed, AuditOutcome.Failure, r.Entity, r.Id.ToString(),
+                "A stored file does not match its recorded hash.", newValues: new { r.OwnerId, Expected = r.Sha256, Found = hash ?? "missing" },
                 failureReason: hash is null ? "missing" : "hash_mismatch", ct: ct);
         }
         return bad;
     }
 
-    /// <summary>Optional mode: scan files kept while the scanner was down. Infected files are removed and reported.</summary>
+    /// <summary>
+    /// Optional mode: scan files kept while the scanner was down, for all four owners. Infected files are removed and reported.
+    /// Stops as soon as the scanner is unavailable again.
+    /// </summary>
     public async Task<int> RescanPendingAsync(CancellationToken ct)
     {
         if (antivirus.Value.Mode == AntivirusOptions.ModeOff || scanner.Engine is null)
             return 0;
-        var rows = await db.WorkItemAttachments.Where(a => a.ScanStatus == WorkItemAttachment.ScanPending && a.PurgedAtUtc == null)
-            .Take(100).ToListAsync(ct);
+        var pending = new List<PendingFile>();
+        pending.AddRange((await db.WorkItemAttachments.Where(a => a.ScanStatus == WorkItemAttachment.ScanPending && a.PurgedAtUtc == null)
+            .OrderBy(a => a.UploadedAtUtc).Take(100).ToListAsync(ct))
+            .Select(a => new PendingFile("WorkItemAttachment", a.Id, a.WorkItemId, a.StorageKey, a.Sha256, a.MarkScanned, a.MarkPurged)));
+        pending.AddRange((await db.TaskAttachments.Where(a => a.ScanStatus == WorkItemAttachment.ScanPending && a.PurgedAtUtc == null)
+            .OrderBy(a => a.UploadedAtUtc).Take(100).ToListAsync(ct))
+            .Select(a => new PendingFile("TaskAttachment", a.Id, a.TaskId, a.StorageKey, a.Sha256, a.MarkScanned, a.MarkPurged)));
+        pending.AddRange((await db.ReportAttachments.Where(a => a.ScanStatus == WorkItemAttachment.ScanPending && a.PurgedAtUtc == null)
+            .OrderBy(a => a.UploadedAtUtc).Take(100).ToListAsync(ct))
+            .Select(a => new PendingFile("ReportAttachment", a.Id, a.ReportId, a.StorageKey, a.Sha256, a.MarkScanned, a.MarkPurged)));
+        pending.AddRange((await db.LetterAttachments.Where(a => a.ScanStatus == WorkItemAttachment.ScanPending && a.PurgedAtUtc == null)
+            .OrderBy(a => a.UploadedAtUtc).Take(100).ToListAsync(ct))
+            .Select(a => new PendingFile("CorrespondenceAttachment", a.Id, a.LetterId, a.StorageKey, a.Sha256, a.MarkScanned, a.MarkPurged)));
         var done = 0;
-        foreach (var a in rows)
+        foreach (var a in pending)
         {
             var path = files.PathOf(a.StorageKey);
             if (path is null) continue;
@@ -141,9 +176,9 @@ internal sealed class AttachmentMaintenance(
             {
                 files.Delete(a.StorageKey);
                 a.MarkPurged(Now);
-                await audit.LogAsync(AuditAction.AttachmentRejectedInfected, AuditOutcome.Failure, "WorkItemAttachment", a.Id.ToString(),
+                await audit.LogAsync(AuditAction.AttachmentRejectedInfected, AuditOutcome.Failure, a.Entity, a.Id.ToString(),
                     "A file kept while the scanner was down was found infected and deleted.",
-                    newValues: new { a.WorkItemId, a.Sha256, scan.Signature }, failureReason: "infected", ct: ct);
+                    newValues: new { a.OwnerId, a.Sha256, scan.Signature }, failureReason: "infected", ct: ct);
             }
             else
             {
@@ -154,6 +189,10 @@ internal sealed class AttachmentMaintenance(
         }
         return done;
     }
+
+    /// <summary>One file waiting for the scanner, whatever record owns it.</summary>
+    private sealed record PendingFile(
+        string Entity, Guid Id, Guid OwnerId, string StorageKey, string Sha256, Action<string, DateTime> MarkScanned, Action<DateTime> MarkPurged);
 }
 
 /// <summary>Runs the attachment jobs every hour (integrity sample each run). Off when Attachments:MaintenanceEnabled is false.</summary>

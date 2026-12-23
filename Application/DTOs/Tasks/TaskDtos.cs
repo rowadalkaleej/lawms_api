@@ -36,9 +36,14 @@ public sealed record TaskDetail(
 {
     /// <summary>Feature 09: the report this follow-up task came from, when the viewer can see that report.</summary>
     public TaskSourceReport? SourceReport { get; init; }
+
+    /// <summary>Feature 10: the letter this follow-up task came from, when the caller may see it.</summary>
+    public TaskSourceCorrespondence? SourceCorrespondence { get; init; }
 }
 
 /// <summary>Feature 09 (05-api §3): report and recommendation number a follow-up task came from.</summary>
+public sealed record TaskSourceCorrespondence(Guid Id, string Reference, string Subject);
+
 public sealed record TaskSourceReport(Guid Id, string Reference, string Title, int? RecommendationNumber);
 
 public sealed record RecurrenceRequest(string Frequency, int DayValue, DateOnly? EndsOn);

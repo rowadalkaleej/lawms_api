@@ -120,6 +120,12 @@ public static class Permissions
     public static class Correspondence
     {
         public const string Read = "correspondence.read";
+
+        /// <summary>Feature 10 (Q4): register letters and replies; can be the responsible person.</summary>
+        public const string Create = "correspondence.create";
+
+        /// <summary>Feature 10 (Q4): act as the responsible person on any letter one can see; reopen, reassign, archive.</summary>
+        public const string Manage = "correspondence.manage";
     }
 
     public static class Documents

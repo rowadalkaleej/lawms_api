@@ -32,6 +32,9 @@ public sealed class WorkTask
     /// <summary>Feature 09: the report (and recommendation) this follow-up task came from. Cleared when the report is deleted.</summary>
     public Guid? SourceReportId { get; private set; }
     public Guid? SourceRecommendationId { get; private set; }
+
+    /// <summary>Feature 10: the letter this follow-up task came from. Cleared when the letter is deleted with its work item.</summary>
+    public Guid? SourceCorrespondenceId { get; private set; }
     public string Title { get; private set; } = string.Empty;
     public string? Description { get; private set; }
     public Guid TypeId { get; private set; }
@@ -122,6 +125,9 @@ public sealed class WorkTask
         SourceReportId = reportId;
         SourceRecommendationId = recommendationId;
     }
+
+    /// <summary>Feature 10 follow-up (Q17): set once, right after creation.</summary>
+    public void LinkCorrespondence(Guid letterId) => SourceCorrespondenceId = letterId;
 
     public static string FormatReference(int year, int number) =>
         $"TSK-{year}-{number.ToString("00000", System.Globalization.CultureInfo.InvariantCulture)}";

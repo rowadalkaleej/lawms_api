@@ -174,6 +174,27 @@ public static class AuditEventCatalog
         N(AuditAction.ReportTemplateChanged, AuditModules.Reports, "Report template changed", "تعديل قالب تقرير"),
         N(AuditAction.ReportTemplateActivation, AuditModules.Reports, "Report template activated or deactivated", "تفعيل أو إيقاف قالب تقرير"),
         N(AuditAction.ReportSettingsChanged, AuditModules.Reports, "Report settings changed", "تغيير إعدادات التقارير"),
+
+        N(AuditAction.CorrespondenceRegistered, AuditModules.Correspondence, "Letter registered", "تسجيل مراسلة"),
+        N(AuditAction.CorrespondenceUpdated, AuditModules.Correspondence, "Letter details changed", "تعديل بيانات مراسلة"),
+        N(AuditAction.CorrespondenceStarted, AuditModules.Correspondence, "Letter started", "بدء معالجة مراسلة"),
+        N(AuditAction.CorrespondenceDeadlineChanged, AuditModules.Correspondence, "Letter reply deadline changed", "تغيير موعد الرد على مراسلة"),
+        N(AuditAction.CorrespondenceSubmitted, AuditModules.Correspondence, "Letter submitted for approval", "رفع مراسلة للاعتماد"),
+        N(AuditAction.CorrespondenceDecided, AuditModules.Correspondence, "Letter approval decided", "قرار اعتماد مراسلة"),
+        N(AuditAction.CorrespondenceRecalled, AuditModules.Correspondence, "Letter taken back to draft", "استرجاع مراسلة إلى مسودة"),
+        N(AuditAction.CorrespondenceSent, AuditModules.Correspondence, "Letter marked as sent", "تحديد مراسلة كمرسلة"),
+        N(AuditAction.CorrespondenceAnswered, AuditModules.Correspondence, "Letter answered", "الرد على مراسلة"),
+        N(AuditAction.CorrespondenceClosed, AuditModules.Correspondence, "Letter closed", "إغلاق مراسلة"),
+        N(AuditAction.CorrespondenceReopened, AuditModules.Correspondence, "Letter reopened", "إعادة فتح مراسلة"),
+        N(AuditAction.CorrespondenceCancelled, AuditModules.Correspondence, "Letter cancelled", "إلغاء مراسلة"),
+        S(AuditAction.CorrespondenceResponsibleChanged, AuditModules.Correspondence, "Letter responsible person changed", "تغيير المسؤول عن مراسلة"),
+        S(AuditAction.CorrespondenceLinked, AuditModules.Correspondence, "Letter linked to a work item", "ربط مراسلة بموضوع عمل"),
+        N(AuditAction.CorrespondenceFollowUpCreated, AuditModules.Correspondence, "Follow-up task created from a letter", "إنشاء مهمة متابعة من مراسلة"),
+        N(AuditAction.CorrespondenceAttachmentAdded, AuditModules.Correspondence, "Letter attachment added", "إضافة مرفق لمراسلة"),
+        N(AuditAction.CorrespondenceAttachmentRemoved, AuditModules.Correspondence, "Letter attachment removed", "إزالة مرفق من مراسلة"),
+        N(AuditAction.CorrespondenceAttachmentRestored, AuditModules.Correspondence, "Letter attachment restored", "استعادة مرفق مراسلة"),
+        N(AuditAction.CorrespondenceArchived, AuditModules.Correspondence, "Letter archived", "أرشفة مراسلة"),
+        N(AuditAction.CorrespondenceUnarchived, AuditModules.Correspondence, "Letter restored from archive", "استعادة مراسلة من الأرشيف"),
     ];
 
     private static readonly Dictionary<AuditAction, AuditEventDefinition> ByAction = All.ToDictionary(e => e.Action);

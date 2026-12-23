@@ -141,6 +141,7 @@ public static class DependencyInjection
         services.AddRouting();
         services.AddKpis();
         services.AddReports();
+        services.AddCorrespondence();
 
         services.AddHostedService<SessionCleanupService>();
         services.AddHostedService<DailyMaintenanceService>();
@@ -245,6 +246,25 @@ public static class DependencyInjection
     /// Feature 08: workload and KPIs. The record hooks are registered after the task and routing hooks, so the tasks an item
     /// close cancels are already changed when their KPI facts are written.
     /// </summary>
+    private static IServiceCollection AddCorrespondence(this IServiceCollection services)
+    {
+        services.AddScoped<ICorrespondenceAccess, Correspondence.CorrespondenceAccess>();
+        services.AddScoped<Correspondence.CorrespondenceReferenceGenerator>();
+        services.AddScoped<Correspondence.LetterRoutings>();
+        services.AddScoped<Application.Abstractions.Notifications.INotificationSubjectAccess, Correspondence.CorrespondenceNotificationSubjectAccess>();
+        services.AddScoped<ICorrespondenceService, Correspondence.CorrespondenceService>();
+        services.AddScoped<ICorrespondenceQueryService, Correspondence.CorrespondenceQueryService>();
+        services.AddScoped<ICorrespondenceAttachmentService, Correspondence.CorrespondenceAttachmentService>();
+        services.AddScoped<Correspondence.CorrespondenceWorkItemHooks>();
+        services.AddScoped<IWorkItemCloseGuard>(sp => sp.GetRequiredService<Correspondence.CorrespondenceWorkItemHooks>());
+        services.AddScoped<IWorkItemArchiveGuard>(sp => sp.GetRequiredService<Correspondence.CorrespondenceWorkItemHooks>());
+        services.AddScoped<IWorkItemLifecycleHook>(sp => sp.GetRequiredService<Correspondence.CorrespondenceWorkItemHooks>());
+        services.AddScoped<ICalendarSource, Correspondence.CorrespondenceCalendarSource>();
+        services.AddScoped<ICorrespondenceJobRunner, Correspondence.CorrespondenceJobRunner>();
+        services.AddHostedService<Correspondence.CorrespondenceDeadlineJob>();
+        return services;
+    }
+
     private static IServiceCollection AddReports(this IServiceCollection services)
     {
         services.AddScoped<IReportAccess, Reports.ReportAccess>();
