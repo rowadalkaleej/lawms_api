@@ -21,8 +21,7 @@ internal sealed class WorkItemQueryService(
     IAvailabilityReader availability,
     IPeopleQueryService people,
     IAuditService audit,
-    ITaskQueryService tasks,
-    TimeProvider time) : IWorkItemQueryService
+    ITaskQueryService tasks) : IWorkItemQueryService
 {
     private static readonly string[] ActiveStatuses =
         [WorkItemStatuses.Open, WorkItemStatuses.InProgress, WorkItemStatuses.InReview, WorkItemStatuses.OnHold];
@@ -208,25 +207,10 @@ internal sealed class WorkItemQueryService(
                 : null,
             myRole, WorkItemPolicy.AllowedActions(state, Viewer), warnings, await tasks.WorkItemCountsAsync(item.Id, ct));
 
-        if (item.Confidentiality == Confidentiality.Restricted)
-            await AuditRestrictedViewAsync(item, settings.RestrictedViewAuditMinutes, ct);
+        if (item.Confidentiality != Confidentiality.Internal)
+            await audit.LogAsync(AuditAction.WorkItemRestrictedViewed, AuditOutcome.Success, WorkItemTexts.EntityName, item.Id.ToString(),
+                $"Opened {item.Confidentiality} work item {item.Reference}.", newValues: new { item.Reference }, ct: ct);
         return detail;
-    }
-
-    /// <summary>WorkItemRestrictedViewed, at most once per user per item per window (0 = every view).</summary>
-    private async Task AuditRestrictedViewAsync(WorkItem item, int minutes, CancellationToken ct)
-    {
-        var id = item.Id.ToString();
-        if (minutes > 0)
-        {
-            var since = time.GetUtcNow().UtcDateTime.AddMinutes(-minutes);
-            var me = Me;
-            if (await db.AuditLogs.AnyAsync(a => a.Action == AuditAction.WorkItemRestrictedViewed && a.EntityId == id && a.UserId == me
-                                                 && a.TimestampUtc > since, ct))
-                return;
-        }
-        await audit.LogAsync(AuditAction.WorkItemRestrictedViewed, AuditOutcome.Success, WorkItemTexts.EntityName, id,
-            $"Opened restricted work item {item.Reference}.", newValues: new { item.Reference }, ct: ct);
     }
 
     private async Task<bool> CanSeeAsync(Guid id, CancellationToken ct) =>
@@ -394,7 +378,7 @@ internal sealed class WorkItemSettingsService(
         UserReference? by = null;
         if (s.UpdatedById is { } id)
             by = (await People.RefsAsync(db, [id], ct)).GetValueOrDefault(id);
-        return new WorkItemSettingsDto(s.ClosureApproval, s.DefaultDueDays, s.RestrictedViewAuditMinutes, s.AttachmentsEnabled,
+        return new WorkItemSettingsDto(s.ClosureApproval, s.DefaultDueDays, s.AttachmentsEnabled,
             s.AttachmentMaxFileMb, s.AttachmentMaxFilesPerUpload, s.AttachmentItemQuotaMb, s.AttachmentDisabledKinds,
             s.AttachmentKeepRemovedDays, s.DeleteAfterArchiveDays, s.UpdatedAtUtc, by);
     }
@@ -408,7 +392,7 @@ internal sealed class WorkItemSettingsService(
             db.WorkItemSettings.Add(row);
         }
         var before = await GetAsync(ct);
-        row.Update(r.ClosureApproval, r.DefaultDueDays, r.RestrictedViewAuditMinutes, r.AttachmentsEnabled, r.AttachmentMaxFileMb,
+        row.Update(r.ClosureApproval, r.DefaultDueDays, r.AttachmentsEnabled, r.AttachmentMaxFileMb,
             r.AttachmentMaxFilesPerUpload, r.AttachmentItemQuotaMb, r.AttachmentDisabledKinds ?? [], r.AttachmentKeepRemovedDays,
             r.DeleteAfterArchiveDays, currentUser.UserId, time.GetUtcNow().UtcDateTime);
         await audit.LogAsync(AuditAction.WorkItemSettingsChanged, AuditOutcome.Success, "WorkItemSettings", "1", "Changed work item settings.",

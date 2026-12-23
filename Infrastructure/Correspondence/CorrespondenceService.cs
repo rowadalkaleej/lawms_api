@@ -15,8 +15,8 @@ namespace Infrastructure.Correspondence;
 /// <summary>
 /// Letter writes (feature 10, 03-design §5–§10, §13). Order in every command: change → activity → publish → track → audit last
 /// (<see cref="IAuditService.LogAsync"/> saves). A stale <c>version</c> gives 409. Nobody is added to a work item silently: the
-/// responsible person and the approver must already see the letter (§4). Audit rows never hold the summary, and only the
-/// reference on confidential / restricted work items (§12).
+/// people who handle a letter on a confidential item must already be on it (09 §1). Audit rows hold the reference, never the
+/// subject or the summary. Every step is measured in the same transaction (09 §4).
 /// </summary>
 internal sealed partial class CorrespondenceService(
     ApplicationDbContext db,
@@ -31,6 +31,7 @@ internal sealed partial class CorrespondenceService(
     CorrespondenceReferenceGenerator references,
     AppCalendar calendar,
     WorkingTimeStore workingTime,
+    IKpiRecorder kpis,
     TaskItemMembership membership,
     INotificationPublisher publisher,
     IPendingActionTracker tracker,
@@ -50,7 +51,7 @@ internal sealed partial class CorrespondenceService(
     /// <summary>A letter loaded for a write (tracked) with its work item and what the policy needs.</summary>
     private sealed record Loaded(Letter Letter, ItemInfo? Item, CorrespondenceFacts Facts)
     {
-        public string Level => Item?.Level ?? Confidentiality.Internal;
+        public string Level => Confidentiality.OfLetter(Item?.Level);
     }
 
     // ── register (03-design §2, §6) ──
@@ -80,8 +81,9 @@ internal sealed partial class CorrespondenceService(
                 || !ReplyTypeFits(original.Letter.Type, r.Type))
                 return CorrespondenceErrors.ReplyInvalid;
             if (original.Item?.Archived == true) return CorrespondenceErrors.Archived;
-            // Answering a letter we received is for its responsible side (Q15); a letter that answers ours is a plain registration.
-            if (!received && !CorrespondencePolicy.CanReply(original.Facts, Viewer)) return Denied(original);
+            // Answering a letter, and registering the other side's answer, are for its responsible side (Q15, RV3).
+            if (!(received ? CorrespondencePolicy.CanRegisterAnswer(original.Facts, Viewer) : CorrespondencePolicy.CanReply(original.Facts, Viewer)))
+                return Denied(original);
             item = original.Item;
             taskId = original.Letter.TaskId;
         }
@@ -99,7 +101,7 @@ internal sealed partial class CorrespondenceService(
         var letter = Letter.Create(today.Year, number, new LetterDraft(r.Type, direction, r.Subject, r.Party, r.PartyReference, r.LetterDate,
             r.Summary, responsible, item?.Id, taskId, r.ReplyToId, due.Value), Me, Now);
         db.Letters.Add(letter);
-        var level = item?.Level ?? Confidentiality.Internal;
+        var level = Confidentiality.OfLetter(item?.Level);
         Activity(letter, CorrespondenceActivityKinds.Registered, new { letter.Type, letter.Direction, replyTo = original?.Letter.Reference });
         if (original is not null)
             Activity(original.Letter, CorrespondenceActivityKinds.Replied, new { reference = letter.Reference });
@@ -107,7 +109,7 @@ internal sealed partial class CorrespondenceService(
         await audit.LogAsync(AuditAction.CorrespondenceRegistered, AuditOutcome.Success, CorrespondenceTexts.EntityName, letter.Id.ToString(),
             $"Registered letter {letter.Reference}.", newValues: new
             {
-                letter.Reference, letter.Type, letter.Direction, Subject = AuditSubject(letter, level), letter.LetterDate, Responsible = responsible,
+                letter.Reference, letter.Type, letter.Direction, letter.LetterDate, Responsible = responsible,
                 WorkItem = item?.Reference, letter.TaskId, ReplyTo = original?.Letter.Reference, letter.ReplyDueDate,
             }, ct: ct);
         await tx.CommitAsync(ct);
@@ -156,23 +158,30 @@ internal sealed partial class CorrespondenceService(
         var updated = letter.UpdateDetails(r.Subject, r.Party, r.PartyReference, r.LetterDate, r.Summary, Now);
         if (updated.IsFailure) return updated.Error;
         var changes = new List<object>();
-        void Track(string name, object? old, object? @new) { if (!Equals(old, @new)) changes.Add(new { name, old, @new }); }
+        var names = new List<string>();
+        void Track(string name, object? old, object? @new)
+        {
+            if (Equals(old, @new)) return;
+            changes.Add(new { name, old, @new });
+            names.Add(name);
+        }
         Track("subject", before.Subject, letter.Subject);
         Track("party", before.Party, letter.Party);
         Track("partyReference", before.PartyReference, letter.PartyReference);
         Track("letterDate", before.LetterDate, letter.LetterDate);
-        if (before.Summary != letter.Summary) changes.Add(new { name = "summary" });   // the text itself stays out of the history
+        if (before.Summary != letter.Summary)
+        {
+            changes.Add(new { name = "summary" });   // the text itself stays out of the history
+            names.Add("summary");
+        }
         if (changes.Count == 0)
         {
             db.ChangeTracker.Clear();
             return new LetterVersionResponse(r.Version, []);
         }
         Activity(letter, CorrespondenceActivityKinds.DetailsChanged, new { fields = changes });
-        if (before.Subject != letter.Subject && l.Level == Confidentiality.Internal)
-            await CorrespondenceTexts.RetitlePendingAsync(db, [letter], l.Level, ct);
-        object fields = l.Level == Confidentiality.Internal ? changes : changes.Count;
         return await SaveAsync(letter, () => audit.LogAsync(AuditAction.CorrespondenceUpdated, AuditOutcome.Success, CorrespondenceTexts.EntityName,
-            id.ToString(), $"Changed letter {letter.Reference}.", newValues: new { letter.Reference, Fields = fields }, ct: ct));
+            id.ToString(), $"Changed letter {letter.Reference}.", newValues: new { letter.Reference, Fields = names }, ct: ct));
     }
 
     public async Task<Result<LetterVersionResponse>> SetReplyDeadlineAsync(Guid id, ReplyDeadlineRequest r, CancellationToken ct = default)
@@ -192,6 +201,7 @@ internal sealed partial class CorrespondenceService(
         var changed = letter.SetReplyDeadline(due.Value, Now);
         if (changed.IsFailure) return changed.Error;
         Activity(letter, CorrespondenceActivityKinds.DeadlineChanged, new { from = old, to = due.Value, reason });
+        await kpis.LetterStepAsync(letter, KpiFactKinds.LetterDeadlineChanged, letter.ResponsibleId, ct: ct);
         if (due.Value is { } date && date < today)
             await tracker.ChangeDueAsync(CorrespondencePendingKinds.Overdue, id.ToString(), date, ct);
         else
@@ -212,6 +222,7 @@ internal sealed partial class CorrespondenceService(
         var done = l.Letter.Start(Now);
         if (done.IsFailure) return done.Error;
         Activity(l.Letter, CorrespondenceActivityKinds.Started, new { });
+        await kpis.LetterStepAsync(l.Letter, KpiFactKinds.LetterStarted, l.Letter.ResponsibleId, l.Letter.CreatedAtUtc, ct: ct);
         return await SaveAsync(l.Letter, () => audit.LogAsync(AuditAction.CorrespondenceStarted, AuditOutcome.Success, CorrespondenceTexts.EntityName,
             id.ToString(), $"Started letter {l.Letter.Reference}.", newValues: new { l.Letter.Reference }, ct: ct));
     }
@@ -234,20 +245,23 @@ internal sealed partial class CorrespondenceService(
             id.ToString(), $"Closed letter {l.Letter.Reference}.", newValues: new { l.Letter.Reference, WithoutReply = unanswered, Reason = reason }, ct: ct));
     }
 
-    public async Task<Result<LetterVersionResponse>> ReopenAsync(Guid id, ReasonRequest r, CancellationToken ct = default)
+    public async Task<Result<LetterVersionResponse>> ReopenAsync(Guid id, ReopenLetterRequest r, CancellationToken ct = default)
     {
         if (!ValidReason(r.Reason)) return CorrespondenceErrors.ReasonRequired;
+        if (r.ReplyDueDate is null != r.NoReplyNeeded) return CorrespondenceErrors.ReopenNeedsReplyChoice;   // D2
         var (l, error) = await LoadAsync(id, r.Version, ct);
         if (l is null) return error!;
         if (!CorrespondencePolicy.CanReopen(l.Facts, Viewer)) return Denied(l);
         if (r.Version != l.Letter.Version) return CorrespondenceErrors.Concurrency;
         var reason = r.Reason!.Trim();
-        var done = l.Letter.Reopen(reason, Now);
+        if (r.ReplyDueDate < l.Letter.LetterDate) return CorrespondenceErrors.ReplyDateInvalid;
+        var done = l.Letter.Reopen(reason, r.ReplyDueDate, Now);
         if (done.IsFailure) return done.Error;
-        // An unanswered reply that is already late gets its reminder back from the job's next run.
-        Activity(l.Letter, CorrespondenceActivityKinds.Reopened, new { reason });
+        // A reply that is already late gets its reminder back from the job's next run.
+        Activity(l.Letter, CorrespondenceActivityKinds.Reopened, new { reason, replyDueDate = r.ReplyDueDate });
+        await kpis.LetterStepAsync(l.Letter, KpiFactKinds.LetterReopened, l.Letter.ResponsibleId, ct: ct);
         return await SaveAsync(l.Letter, () => audit.LogAsync(AuditAction.CorrespondenceReopened, AuditOutcome.Success, CorrespondenceTexts.EntityName,
-            id.ToString(), $"Reopened letter {l.Letter.Reference}.", newValues: new { l.Letter.Reference, Reason = reason }, ct: ct));
+            id.ToString(), $"Reopened letter {l.Letter.Reference}.", newValues: new { l.Letter.Reference, l.Letter.ReplyDueDate, Reason = reason }, ct: ct));
     }
 
     // ── both directions ──
@@ -283,22 +297,40 @@ internal sealed partial class CorrespondenceService(
         if (!CorrespondencePolicy.CanChangeResponsible(l.Facts, Viewer)) return Denied(l);
         if (r.Version != l.Letter.Version) return CorrespondenceErrors.Concurrency;
         if (!await CanBeResponsibleAsync(r.UserId, l.Letter.WorkItemId, ct)) return CorrespondenceErrors.ResponsibleInvalid;
-        var letter = l.Letter;
-        var old = letter.ResponsibleId;
-        var reason = r.Reason!.Trim();
-        var changed = letter.ChangeResponsible(r.UserId, Now);
+        var old = l.Letter.ResponsibleId;
+        var changed = l.Letter.ChangeResponsible(r.UserId, Now);
         if (changed.IsFailure) return changed.Error;
-        Activity(letter, CorrespondenceActivityKinds.ResponsibleChanged, new { from = old, to = r.UserId, reason });
-        Notify(letter, l.Level, NotificationTypes.CorrespondenceAssigned, [r.UserId]);
-        Notify(letter, l.Level, NotificationTypes.CorrespondenceUnassigned, [old]);
-        await MovePendingAsync(letter, l.Level, old, ct);
-        return await SaveAsync(letter, () => audit.LogAsync(AuditAction.CorrespondenceResponsibleChanged, AuditOutcome.Success,
-            CorrespondenceTexts.EntityName, id.ToString(), $"Changed the responsible person of letter {letter.Reference}.",
-            oldValues: new { Responsible = old }, newValues: new { letter.Reference, Responsible = r.UserId, Reason = reason }, ct: ct));
+        return await ResponsibleMovedAsync(l.Letter, l.Level, old, r.Reason!.Trim(), AuditAction.CorrespondenceResponsibleChanged, ct);
+    }
+
+    public async Task<Result> HandOverAsync(string reference, Guid newResponsibleId, string reason, CancellationToken ct = default)
+    {
+        if (!Viewer.Has(Permissions.Correspondence.Manage) || newResponsibleId == Me) return HandoverErrors.NotFound;
+        var letter = await Handovers.LeftBehind.Letters(db).FirstOrDefaultAsync(x => x.Reference == reference, ct);
+        if (letter is null) return HandoverErrors.NotFound;
+        if (!await CanBeResponsibleAsync(newResponsibleId, letter.WorkItemId, ct)) return HandoverErrors.NewOwnerInvalid;
+        var item = letter.WorkItemId is { } itemId ? await ItemAsync(itemId, ct) : null;
+        var old = letter.ResponsibleId;
+        var changed = letter.HandOver(newResponsibleId, Now);
+        if (changed.IsFailure) return changed.Error;
+        var saved = await ResponsibleMovedAsync(letter, Confidentiality.OfLetter(item?.Level), old, reason, AuditAction.RecordHandedOver, ct);
+        return saved.IsSuccess ? Result.Success() : saved.Error;
+    }
+
+    private async Task<Result<LetterVersionResponse>> ResponsibleMovedAsync(Letter letter, string level, Guid old, string reason, AuditAction action,
+        CancellationToken ct)
+    {
+        Activity(letter, CorrespondenceActivityKinds.ResponsibleChanged, new { from = old, to = letter.ResponsibleId, reason });
+        Notify(letter, level, NotificationTypes.CorrespondenceAssigned, [letter.ResponsibleId]);
+        Notify(letter, level, NotificationTypes.CorrespondenceUnassigned, [old]);
+        await MovePendingAsync(letter, old, ct);
+        return await SaveAsync(letter, () => audit.LogAsync(action, AuditOutcome.Success, CorrespondenceTexts.EntityName, letter.Id.ToString(),
+            $"Changed the responsible person of letter {letter.Reference}.", oldValues: new { Responsible = old },
+            newValues: new { letter.Reference, Responsible = letter.ResponsibleId, Reason = reason }, ct: ct));
     }
 
     /// <summary>The overdue and revise reminders belong to the responsible person, so they move with the letter (§6).</summary>
-    private async Task MovePendingAsync(Letter letter, string level, Guid from, CancellationToken ct)
+    private async Task MovePendingAsync(Letter letter, Guid from, CancellationToken ct)
     {
         var subject = letter.Id.ToString();
         string[] kinds = [CorrespondencePendingKinds.Overdue, CorrespondencePendingKinds.Revise];
@@ -307,7 +339,7 @@ internal sealed partial class CorrespondenceService(
         foreach (var p in open)
         {
             await tracker.ResolveAsync(p.Kind, subject, from, PendingActionOutcome.Reassigned, ct);
-            await OpenPendingAsync(letter, level, p.Kind, letter.ResponsibleId, p.DueDate, ct);
+            await OpenPendingAsync(letter, p.Kind, letter.ResponsibleId, p.DueDate, ct);
         }
     }
 
@@ -358,7 +390,7 @@ internal sealed partial class CorrespondenceService(
         var item = letter.WorkItemId is { } itemId ? await ItemAsync(itemId, ct) : null;
         if (version is { } v)
             db.Entry(letter).Property(x => x.Version).OriginalValue = v;
-        return (new Loaded(letter, item, CorrespondenceTexts.Facts(letter, Me, item?.Archived == true)), null);
+        return (new Loaded(letter, item, await CorrespondenceTexts.FactsAsync(db, letter, Me, item?.Archived == true, ct)), null);
     }
 
     private Task<ItemInfo?> ItemAsync(Guid id, CancellationToken ct) => db.WorkItems.AsNoTracking().Where(w => w.Id == id)
@@ -372,10 +404,10 @@ internal sealed partial class CorrespondenceService(
 
     // ── helpers ──
 
-    /// <summary>§2: active, may register letters, and already sees this one.</summary>
+    /// <summary>§2: active, may register letters, and on the work item when it is confidential or restricted.</summary>
     private async Task<bool> CanBeResponsibleAsync(Guid userId, Guid? workItemId, CancellationToken ct) =>
         (await holders.ActiveAmongAsync(Permissions.Correspondence.Create, [userId], ct)).Contains(userId)
-        && (await access.WhoCanSeeOnItemAsync(workItemId, [userId], ct)).Contains(userId);
+        && (await access.WhoCanBeAssignedAsync(workItemId, [userId], ct)).Contains(userId);
 
     /// <summary>The reply date, or null when no reply is needed. Default: five working days from today (Q18).</summary>
     private async Task<Result<DateOnly?>> ReplyDateAsync(bool received, bool required, DateOnly? due, DateOnly letterDate, DateOnly today,
@@ -386,8 +418,6 @@ internal sealed partial class CorrespondenceService(
         var date = due ?? TaskClock.AddWorkingDays(await workingTime.CalendarAsync(ct), today, CorrespondenceLimits.ReplyDays);
         return date < letterDate ? CorrespondenceErrors.ReplyDateInvalid : Result.Success<DateOnly?>(date);
     }
-
-    private static string? AuditSubject(Letter letter, string level) => level == Confidentiality.Internal ? letter.Subject : null;
 
     private void Activity(Letter letter, string kind, object data) =>
         db.LetterActivities.Add(LetterActivity.Create(letter.Id, kind, Me, CorrespondenceTexts.Data(data), Now));
@@ -400,9 +430,9 @@ internal sealed partial class CorrespondenceService(
             CorrespondenceTexts.Params(letter, level, extra)));
     }
 
-    private async Task OpenPendingAsync(Letter letter, string level, string kind, Guid assignee, DateOnly? due, CancellationToken ct)
+    private async Task OpenPendingAsync(Letter letter, string kind, Guid assignee, DateOnly? due, CancellationToken ct)
     {
-        var (en, ar) = CorrespondenceTexts.PendingTitle(letter, level);
+        var (en, ar) = CorrespondenceTexts.PendingTitle(letter);
         await tracker.OpenAsync(new PendingActionRequest(kind, letter.Id.ToString(), letter.Reference, en, ar,
             CorrespondenceTexts.Link(letter.Reference), assignee, Me, Priorities.High, due), ct);
     }

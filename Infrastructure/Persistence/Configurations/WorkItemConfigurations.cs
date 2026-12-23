@@ -256,7 +256,6 @@ internal sealed class WorkItemSettingsConfiguration : IEntityTypeConfiguration<W
         // as "not set" and letting PostgreSQL put the default in (a missing row saved with "delete after 0 days" became 30).
         b.Property(x => x.ClosureApproval).HasColumnName("closure_approval").HasMaxLength(10).HasDefaultValue(ClosureApprovalModes.OneStage).HasSentinel(ClosureApprovalModes.OneStage);
         b.Property(x => x.DefaultDueDays).HasColumnName("default_due_days").HasDefaultValue(30).HasSentinel(30);
-        b.Property(x => x.RestrictedViewAuditMinutes).HasColumnName("restricted_view_audit_minutes").HasDefaultValue(10).HasSentinel(10);
         b.Property(x => x.AttachmentsEnabled).HasColumnName("attachments_enabled").HasDefaultValue(true).HasSentinel(true);
         b.Property(x => x.AttachmentMaxFileMb).HasColumnName("attachment_max_file_mb").HasDefaultValue(25).HasSentinel(25);
         b.Property(x => x.AttachmentMaxFilesPerUpload).HasColumnName("attachment_max_files_per_upload").HasDefaultValue(10).HasSentinel(10);

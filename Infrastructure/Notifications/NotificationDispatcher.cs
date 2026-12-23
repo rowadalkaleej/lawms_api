@@ -184,12 +184,15 @@ internal sealed class NotificationDispatchProcessor(
             .Where(u => idList.Contains(u.Id) && u.IsActive)
             .Select(u => new Recipient(u.Id, u.Email, u.PreferredLanguage, u.FirstNameEn + " " + u.LastNameEn, u.FirstNameAr + " " + u.LastNameAr))
             .ToListAsync(ct);
+        IReadOnlySet<Guid>? allowed = null;
         // People who may no longer see the subject (e.g. removed from a restricted work item) get nothing (feature 05 C2).
         if (payload.Subject is { } subject && users.Count > 0
             && subjectAccess.FirstOrDefault(a => a.Kind == subject.Kind) is { } guard)
         {
-            var allowed = await guard.WhoCanSeeAsync(subject.Id, [.. users.Select(u => u.Id)], ct);
-            users = [.. users.Where(u => allowed.Contains(u.Id))];
+            allowed = await guard.WhoCanSeeAsync(subject.Id, [.. users.Select(u => u.Id)], ct);
+            // "Your access ended" is for the people who just lost it: they get the reference, without a link.
+            if (!NotificationTypes.AccessEnded.Contains(ev.Type))
+                users = [.. users.Where(u => allowed.Contains(u.Id))];
         }
         if (users.Count == 0)
         {
@@ -218,8 +221,9 @@ internal sealed class NotificationDispatchProcessor(
         var delivered = 0;
         foreach (var user in users)
         {
+            var opens = allowed?.Contains(user.Id) != false;
             var c = new TemplateContext(type, user.Language == Languages.Arabic, payload.Parameters,
-                actorInfo?.NameEn, actorInfo?.NameAr, payload.Subject?.Link, payload.Subject?.Reference, ev.CreatedAtUtc, frontend.Value.Origin);
+                actorInfo?.NameEn, actorInfo?.NameAr, opens ? payload.Subject?.Link : null, payload.Subject?.Reference, ev.CreatedAtUtc, frontend.Value.Origin);
             RenderedNotification? rendered = null;
             var got = false;
 

@@ -61,6 +61,9 @@ public interface IWorkItemService
     Task<Result> RejectClosureAsync(Guid id, string note, CancellationToken ct = default);
     Task<Result> WithdrawClosureAsync(Guid id, CancellationToken ct = default);
     Task<Result<VersionResponse>> TransferAsync(Guid id, TransferWorkItemRequest request, CancellationToken ct = default);
+
+    /// <summary>For <see cref="IHandoverService"/> only: works without seeing the item, when its owner has left.</summary>
+    Task<Result> HandOverAsync(string reference, Guid newOwnerId, string reason, CancellationToken ct = default);
     Task<Result<VersionResponse>> SetPeopleAsync(Guid id, SetPeopleRequest request, CancellationToken ct = default);
     Task<Result<VersionResponse>> ChangeConfidentialityAsync(Guid id, ChangeConfidentialityRequest request, CancellationToken ct = default);
     Task<Result<UpdateItem>> PostUpdateAsync(Guid id, PostUpdateRequest request, CancellationToken ct = default);

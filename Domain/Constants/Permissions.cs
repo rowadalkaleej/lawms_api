@@ -134,11 +134,6 @@ public static class Permissions
         public const string LegalHold = "documents.legal_hold";
     }
 
-    public static class Records
-    {
-        public const string ViewConfidential = "records.view_confidential";
-    }
-
     public static class Dashboard
     {
         public const string View = "dashboard.view";

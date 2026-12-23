@@ -141,6 +141,7 @@ public static class CorrespondenceActivityKinds
     public const string DeadlineChanged = "deadline_changed";
     public const string Linked = "linked";
     public const string AttachmentAdded = "attachment_added";
+    public const string AttachmentRenamed = "attachment_renamed";
     public const string AttachmentRemoved = "attachment_removed";
     public const string AttachmentRestored = "attachment_restored";
     public const string FollowUpCreated = "follow_up_created";

@@ -180,6 +180,11 @@ public enum AuditAction
     CorrespondenceAttachmentRestored,
     CorrespondenceArchived,
     CorrespondenceUnarchived,
+    CorrespondenceViewed,
+    CorrespondenceAttachmentRenamed,
+    TaskConfidentialViewed,
+    ReportConfidentialViewed,
+    RecordHandedOver,
 }
 
 public static class AuditActions

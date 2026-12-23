@@ -454,7 +454,6 @@ public sealed class WorkItemSettings
     public int Id { get; private set; } = SingletonId;
     public string ClosureApproval { get; private set; } = ClosureApprovalModes.OneStage;
     public int DefaultDueDays { get; private set; } = 30;
-    public int RestrictedViewAuditMinutes { get; private set; } = 10;
     public bool AttachmentsEnabled { get; private set; } = true;
     public int AttachmentMaxFileMb { get; private set; } = 25;
     public int AttachmentMaxFilesPerUpload { get; private set; } = 10;
@@ -469,13 +468,12 @@ public sealed class WorkItemSettings
 
     public static WorkItemSettings Default() => new();
 
-    public void Update(string closureApproval, int defaultDueDays, int restrictedViewAuditMinutes, bool attachmentsEnabled,
+    public void Update(string closureApproval, int defaultDueDays, bool attachmentsEnabled,
         int maxFileMb, int maxFilesPerUpload, int itemQuotaMb, IEnumerable<string> disabledKinds, int keepRemovedDays,
         int deleteAfterArchiveDays, Guid by, DateTime nowUtc)
     {
         ClosureApproval = closureApproval;
         DefaultDueDays = defaultDueDays;
-        RestrictedViewAuditMinutes = restrictedViewAuditMinutes;
         AttachmentsEnabled = attachmentsEnabled;
         AttachmentMaxFileMb = maxFileMb;
         AttachmentMaxFilesPerUpload = maxFilesPerUpload;

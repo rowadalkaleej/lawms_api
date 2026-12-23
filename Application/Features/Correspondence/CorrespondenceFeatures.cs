@@ -167,7 +167,7 @@ internal sealed class CloseLetterCommandHandler(ICorrespondenceService s) : ICom
     public Task<Result<LetterVersionResponse>> HandleAsync(CloseLetterCommand c, CancellationToken ct = default) => s.CloseAsync(c.Id, c.Request, ct);
 }
 
-public sealed record ReopenLetterCommand(Guid Id, ReasonRequest Request) : ICommand<LetterVersionResponse>;
+public sealed record ReopenLetterCommand(Guid Id, ReopenLetterRequest Request) : ICommand<LetterVersionResponse>;
 
 internal sealed class ReopenLetterCommandValidator : AbstractValidator<ReopenLetterCommand>
 {
@@ -263,7 +263,6 @@ internal sealed class CreateLetterFollowUpCommandValidator : AbstractValidator<C
     public CreateLetterFollowUpCommandValidator()
     {
         RuleFor(x => x.Request.Title).MaximumLength(CorrespondenceLimits.FollowUpTitleMax);
-        RuleFor(x => x.Request).Must(r => !(r.WithoutWorkItem && r.WorkItemId is not null)).WithMessage("Choose a work item or none, not both.");
     }
 }
 

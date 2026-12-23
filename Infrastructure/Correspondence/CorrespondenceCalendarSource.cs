@@ -27,7 +27,7 @@ internal sealed class CorrespondenceCalendarSource(ApplicationDbContext db, ICor
                 Item = db.WorkItems.Where(w => w.Id == l.WorkItemId).Select(w => new { w.Reference, w.Confidentiality }).FirstOrDefault(),
             }).ToListAsync(ct);
         return [.. rows.Select(l => new CalendarEntry(Kind, l.Id, l.Reference, l.Subject, l.ReplyDueDate!.Value, null, null, Priorities.Medium, l.Status,
-            l.ReplyDueDate < today, l.Item?.Confidentiality ?? Confidentiality.Internal, CorrespondenceTexts.Link(l.Reference),
+            l.ReplyDueDate < today, Confidentiality.OfLetter(l.Item?.Confidentiality), CorrespondenceTexts.Link(l.Reference),
             WorkItemReference: l.Item?.Reference))];
     }
 }

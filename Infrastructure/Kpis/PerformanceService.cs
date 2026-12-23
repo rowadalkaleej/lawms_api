@@ -154,7 +154,7 @@ internal sealed class PerformanceService(ApplicationDbContext db, KpiScope scope
             .Where(f => list.Contains(f.UserId) && f.Kind == KpiFactKinds.TaskFinished && f.Outcome == KpiOutcomes.Done
                         && f.DueDate >= p.From && f.DueDate <= p.To)
             .GroupBy(f => f.UserId).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
-        var tasks = scope.VisibleTasks(self).Where(t => t.AssigneeId != null && list.Contains(t.AssigneeId.Value) && t.ArchivedAtUtc == null);
+        var tasks = scope.CountableTasks(self).Where(t => t.AssigneeId != null && list.Contains(t.AssigneeId.Value) && t.ArchivedAtUtc == null);
         var dueOpen = await tasks.Where(t => TaskStatuses.Open.Contains(t.Status) && t.Status != TaskStatuses.Scheduled && t.DueDate >= p.From && t.DueDate <= p.To)
             .GroupBy(t => t.AssigneeId!.Value).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
         var overdue = await tasks.Where(t => (t.Status == TaskStatuses.Todo || t.Status == TaskStatuses.InProgress) && t.DueDate < today)
@@ -163,8 +163,8 @@ internal sealed class PerformanceService(ApplicationDbContext db, KpiScope scope
             .Where(x => list.Contains(x.AssigneeUserId) && x.ResolvedAtUtc == null && x.Kind == TaskPendingKinds.Review)
             .GroupBy(x => x.AssigneeUserId).Select(g => new { g.Key, N = g.Count(), Oldest = g.Min(x => x.OpenedAtUtc) })
             .ToDictionaryAsync(x => x.Key, ct);
-        // X12: hours logged in the period on tasks the viewer may see.
-        var visibleIds = scope.VisibleTasks(self).Select(t => t.Id);
+        // X12: hours logged in the period on tasks the viewer may count.
+        var visibleIds = scope.CountableTasks(self).Select(t => t.Id);
         var hours = await db.TaskTimeEntries.AsNoTracking()
             .Where(e => list.Contains(e.UserId) && e.Minutes != null && e.WorkDate >= p.From && e.WorkDate <= p.To && visibleIds.Contains(e.TaskId))
             .GroupBy(e => e.UserId).Select(g => new { g.Key, M = g.Sum(e => e.Minutes!.Value) }).ToDictionaryAsync(x => x.Key, x => x.M, ct);
@@ -298,8 +298,13 @@ internal sealed class PerformanceService(ApplicationDbContext db, KpiScope scope
             .ToDictionaryAsync(t => t.Id, ct);
         var items = await scope.VisibleItems(userId).Where(w => itemIds.Contains(w.Id)).Select(w => new { w.Id, w.Reference, w.Title })
             .ToDictionaryAsync(w => w.Id, ct);
-        var routings = await db.Routings.AsNoTracking().Where(r => routingIds.Contains(r.Id)).Select(r => new { r.Id, r.Reference })
+        // A row of a record the viewer is not assigned to stays without reference, title and link.
+        var seesRoutings = userId == scope.Me ? db.Routings.AsNoTracking() : scope.VisibleRoutings();
+        var routings = await seesRoutings.Where(r => routingIds.Contains(r.Id)).Select(r => new { r.Id, r.Reference })
             .ToDictionaryAsync(r => r.Id, ct);
+        var letterIds = rows.Where(f => f.SubjectKind == KpiSubjectKinds.Correspondence).Select(f => f.SubjectId).ToList();
+        var letters = await scope.VisibleLetters().Where(l => letterIds.Contains(l.Id)).Select(l => new { l.Id, l.Reference, l.Subject })
+            .ToDictionaryAsync(l => l.Id, ct);
         var reportIds = rows.Where(f => f.SubjectKind == KpiSubjectKinds.Report).Select(f => f.RecordId).ToList();
         var reports = await scope.VisibleReports(userId).Where(x => reportIds.Contains(x.Id)).Select(x => new { x.Id, x.Reference, x.Title })
             .ToDictionaryAsync(x => x.Id, ct);
@@ -312,6 +317,8 @@ internal sealed class PerformanceService(ApplicationDbContext db, KpiScope scope
                 (reference, title, link) = (w.Reference, w.Title, $"/work-items/{w.Reference}");
             else if (f.SubjectKind == KpiSubjectKinds.Report && reports.TryGetValue(f.RecordId, out var rp))
                 (reference, title, link) = (rp.Reference, rp.Title, $"/reports/{rp.Reference}");
+            else if (f.SubjectKind == KpiSubjectKinds.Correspondence && letters.TryGetValue(f.SubjectId, out var l))
+                (reference, title, link) = (l.Reference, l.Subject, $"/correspondence/{l.Reference}");
             else if (f.SubjectKind == KpiSubjectKinds.Routing && routings.TryGetValue(f.SubjectId, out var r))
                 (reference, link) = (r.Reference, $"/inbox/{r.Reference}");   // routings open for their parties only (F07)
             double? value = f.Kind == KpiFactKinds.TaskEvaluated ? (double?)f.Score : f.WorkingMinutes is { } wm ? Math.Round(wm / 60d, 1) : null;

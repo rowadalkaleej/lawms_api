@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223130147_AddCorrespondence";
+    public override string LastMigrationId => "20261223211424_AssignedOnly";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1384,7 +1384,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_kpi_facts_ack_minutes", "acknowledge_minutes IS NULL OR acknowledge_minutes >= 0");
 
-                        t.HasCheckConstraint("ck_kpi_facts_kind", "kind IN ('task_assigned','task_finished','review_decided','routing_finished','work_item_finished','task_evaluated','report_submitted','report_decided')");
+                        t.HasCheckConstraint("ck_kpi_facts_kind", "kind IN ('task_assigned','task_finished','review_decided','routing_finished','work_item_finished','task_evaluated','report_submitted','report_decided','letter_started','letter_answered','letter_approved','letter_sent','letter_deadline_changed','letter_reopened')");
 
                         t.HasCheckConstraint("ck_kpi_facts_level", "level IN ('internal','confidential','restricted')");
 
@@ -1394,7 +1394,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_kpi_facts_source", "source IN ('live','backfill')");
 
-                        t.HasCheckConstraint("ck_kpi_facts_subject_kind", "subject_kind IN ('task','routing','work_item','report')");
+                        t.HasCheckConstraint("ck_kpi_facts_subject_kind", "subject_kind IN ('task','routing','work_item','report','correspondence')");
                     });
             });
 
@@ -5694,12 +5694,6 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasDefaultValue(30)
                     .HasColumnName("delete_after_archive_days");
-
-                b.Property<int>("RestrictedViewAuditMinutes")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("integer")
-                    .HasDefaultValue(10)
-                    .HasColumnName("restricted_view_audit_minutes");
 
                 b.Property<DateTime?>("UpdatedAtUtc")
                     .HasColumnType("timestamp with time zone")

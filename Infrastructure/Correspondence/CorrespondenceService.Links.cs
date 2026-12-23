@@ -10,7 +10,7 @@ namespace Infrastructure.Correspondence;
 internal sealed partial class CorrespondenceService
 {
     /// <summary>
-    /// CR17: the whole reply thread moves together, with its routings and KPI facts (C13). On a confidential / restricted item
+    /// CR17: the whole reply thread moves together, with its routings and KPI facts (C13), so the caller must see all of it. On a confidential / restricted item
     /// the people who handle the thread join it after a confirmation.
     /// </summary>
     public async Task<Result<LetterVersionResponse>> LinkAsync(Guid id, LinkLetterRequest r, CancellationToken ct = default)
@@ -21,6 +21,8 @@ internal sealed partial class CorrespondenceService
         if (l is null) return error!;
         if (!CorrespondencePolicy.CanLink(l.Facts, Viewer)) return l.Facts is { HasWorkItem: true, IsArchived: false } ? CorrespondenceErrors.AlreadyLinked : Denied(l);
         if (r.Version != l.Letter.Version) return CorrespondenceErrors.Concurrency;
+        if (await access.Visible(db.Letters.AsNoTracking(), Viewer).CountAsync(x => threadIds.Contains(x.Id), ct) != threadIds.Count)
+            return CorrespondenceErrors.ThreadNotVisible;
         var item = await itemAccess.Visible(db.WorkItems.Include(w => w.People), Viewer).FirstOrDefaultAsync(w => w.Id == r.WorkItemId, ct);
         if (item is null) return CorrespondenceErrors.LinkInvalid;
         if (item.IsArchived || WorkItemStatuses.IsFinished(item.Status)) return CorrespondenceErrors.WorkItemNotOpen;
@@ -34,7 +36,7 @@ internal sealed partial class CorrespondenceService
             .Concat(thread.Where(x => x.Status == CorrespondenceStatuses.InApproval).Select(x => x.ApproverId!.Value)).Distinct().ToList();
         // People who left the company can't be added any more; their letters show up under "change responsible".
         var active = await db.Users.AsNoTracking().Where(u => handling.Contains(u.Id) && u.IsActive).Select(u => u.Id).ToListAsync(ct);
-        var alreadySee = await access.WhoCanSeeOnItemAsync(item.Id, active, ct);
+        var alreadySee = await access.WhoCanBeAssignedAsync(item.Id, active, ct);
         var joining = await membership.EnsureAsync(item, active.Where(u => !alreadySee.Contains(u)), r.ConfirmAddToWorkItem, Viewer, letter.Reference, ct);
         if (joining.IsFailure)
             return joining.Error.Code == "Task.PersonNotOnItem"
@@ -47,7 +49,6 @@ internal sealed partial class CorrespondenceService
             if (linked.IsFailure) return linked.Error;
             Activity(x, CorrespondenceActivityKinds.Linked, new { workItem = item.Reference, with = x.Id == id ? null : letter.Reference });
         }
-        await CorrespondenceTexts.RetitlePendingAsync(db, thread, item.Confidentiality, ct);
         await routings.OnLinkedAsync(threadIds, item, ct);
         var saved = await CommitAsync(() => audit.LogAsync(AuditAction.CorrespondenceLinked, AuditOutcome.Success, CorrespondenceTexts.EntityName,
             id.ToString(), $"Linked letter {letter.Reference} to work item {item.Reference}.", newValues: new
@@ -91,25 +92,18 @@ internal sealed partial class CorrespondenceService
         if (!CorrespondencePolicy.CanCreateFollowUp(l.Facts, Viewer))
             return CorrespondencePolicy.ActsAsResponsible(l.Facts, Viewer) && !Viewer.Has(Permissions.Tasks.Create) ? CorrespondenceErrors.NotAllowed : Denied(l);
         var letter = l.Letter;
-        var strict = l.Level != Confidentiality.Internal;
-        Guid? workItemId = null;
-        if (r.WithoutWorkItem)
-        {
-            if (strict) return CorrespondenceErrors.FollowUpNeedsItem;   // CR15
-        }
-        else if ((r.WorkItemId ?? letter.WorkItemId) is { } target)
-        {
-            var item = await itemAccess.Visible(db.WorkItems.AsNoTracking(), Viewer).AnyAsync(w => w.Id == target, ct) ? await ItemAsync(target, ct) : null;
-            if (item is null) return CorrespondenceErrors.LinkInvalid;
-            if (Confidentiality.Level(item.Level) < Confidentiality.Level(l.Level)) return CorrespondenceErrors.FollowUpNeedsItem;
-            if (!item.Open) return CorrespondenceErrors.WorkItemNotOpen;
-            workItemId = target;
-        }
+        // CR15: tasks outside a confidential work item are open to everyone, so a follow-up always needs such an item.
+        if ((r.WorkItemId ?? letter.WorkItemId) is not { } target) return CorrespondenceErrors.FollowUpNeedsItem;
+        var item = await itemAccess.Visible(db.WorkItems.AsNoTracking(), Viewer).AnyAsync(w => w.Id == target, ct) ? await ItemAsync(target, ct) : null;
+        if (item is null) return CorrespondenceErrors.LinkInvalid;
+        if (Confidentiality.Level(item.Level) < Confidentiality.Level(l.Level)) return CorrespondenceErrors.FollowUpNeedsItem;
+        if (!item.Open) return CorrespondenceErrors.WorkItemNotOpen;
 
-        var title = Clean(r.Title) ?? $"Follow up: {letter.Subject}";
+        // Another item has other people: they get the letter's reference, not its subject.
+        var title = Clean(r.Title) ?? $"Follow up: {(target == letter.WorkItemId ? letter.Subject : letter.Reference)}";
         if (title.Length > CorrespondenceLimits.FollowUpTitleMax) title = title[..CorrespondenceLimits.FollowUpTitleMax];
         var created = await tasks.CreateAsync(new CreateTaskRequest(title, Clean(r.Description),
-            r.TypeId ?? await DefaultFollowUpTypeAsync(ct), workItemId, null, r.AssigneeId, r.RequiresReview, null, null, r.Priority ?? Priorities.Medium,
+            r.TypeId ?? await DefaultFollowUpTypeAsync(ct), target, null, r.AssigneeId, r.RequiresReview, null, null, r.Priority ?? Priorities.Medium,
             r.Complexity ?? TaskComplexities.Moderate, null, r.DueDate, null, null, null, false, r.ConfirmAddToWorkItem), ct);
         if (created.IsFailure) return created.Error;
 

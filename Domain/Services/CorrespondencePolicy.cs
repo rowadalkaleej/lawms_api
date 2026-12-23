@@ -6,19 +6,22 @@ namespace Domain.Services;
 /// </summary>
 public sealed record CorrespondenceFacts(
     string Type, string Direction, string Status, bool IsArchived, bool HasWorkItem, bool ViewerIsResponsible, bool ViewerIsCreator,
-    bool ViewerIsApprover, bool ViewerIsSubmitter, bool ItemArchived)
+    bool ViewerIsApprover, bool ViewerIsSubmitter, bool ItemArchived, bool ViewerChangedIt = false)
 {
     public bool Received => Direction == CorrespondenceDirections.Received;
 }
 
 /// <summary>
-/// Who may do what on a letter (03-design §5, §7–§9). The server returns the action keys so the web never re-implements the
-/// rules; the services re-check the same functions before acting.
+/// Who may do what on a letter (03-design §5, §7–§9; 09 §2). Seeing a letter never allows changing it: every action needs a
+/// write permission and a role on the letter. The facts are only built for letters the viewer is assigned to. The
+/// server returns the action keys so the web never re-implements the rules; the services re-check the same functions before acting.
 /// </summary>
 public static class CorrespondencePolicy
 {
-    /// <summary>Acts as responsible: the responsible person or a <c>correspondence.manage</c> holder who sees the letter.</summary>
-    public static bool ActsAsResponsible(CorrespondenceFacts f, WorkItemViewer v) => f.ViewerIsResponsible || Manages(v);
+    /// <summary>The responsible person with <c>correspondence.create</c>, or an assigned person with <c>correspondence.manage</c>.</summary>
+    public static bool ActsAsResponsible(CorrespondenceFacts f, WorkItemViewer v) => (f.ViewerIsResponsible && Creates(v)) || Manages(v);
+
+    private static bool Creates(WorkItemViewer v) => v.Has(Constants.Permissions.Correspondence.Create);
 
     private static bool Manages(WorkItemViewer v) => v.Has(Constants.Permissions.Correspondence.Manage);
 
@@ -30,7 +33,7 @@ public static class CorrespondencePolicy
 
     public static bool CanEdit(CorrespondenceFacts f, WorkItemViewer v) =>
         Live(f) && Editable(f) && (ActsAsResponsible(f, v)
-            || (f.ViewerIsCreator && f.Status != CorrespondenceStatuses.InProgress));
+            || (f.ViewerIsCreator && Creates(v) && f.Status != CorrespondenceStatuses.InProgress));
 
     public static bool CanChangeDeadline(CorrespondenceFacts f, WorkItemViewer v) =>
         Live(f) && CorrespondenceStatuses.IsAwaitingReply(f.Status) && ActsAsResponsible(f, v);
@@ -43,9 +46,9 @@ public static class CorrespondencePolicy
         Live(f) && f.Received && f.Status != CorrespondenceStatuses.Cancelled && ActsAsResponsible(f, v)
         && v.Has(Constants.Permissions.Correspondence.Create);
 
-    /// <summary>§6: the other side's answer to a letter we sent is a plain registration, open to everyone who registers letters.</summary>
+    /// <summary>The other side's answer to a letter we sent: for its responsible side too, never for readers. An answer can come after the archive.</summary>
     public static bool CanRegisterAnswer(CorrespondenceFacts f, WorkItemViewer v) =>
-        Live(f) && f.Status == CorrespondenceStatuses.Sent && v.Has(Constants.Permissions.Correspondence.Create);
+        !f.ItemArchived && f.Status == CorrespondenceStatuses.Sent && ActsAsResponsible(f, v) && Creates(v);
 
     public static bool CanClose(CorrespondenceFacts f, WorkItemViewer v) =>
         Live(f) && ActsAsResponsible(f, v)
@@ -56,19 +59,20 @@ public static class CorrespondencePolicy
     public static bool CanSubmit(CorrespondenceFacts f, WorkItemViewer v) =>
         Live(f) && f.Status == CorrespondenceStatuses.Draft && ActsAsResponsible(f, v);
 
-    /// <summary>CR10 / V1: never the creator, the responsible person or the submitter.</summary>
-    public static bool CanDecide(CorrespondenceFacts f) =>
-        Live(f) && f.Status == CorrespondenceStatuses.InApproval && f.ViewerIsApprover && !IsSelfDecision(f);
+    /// <summary>CR10 / V1: never the creator, the responsible person, the submitter or anyone who changed the letter or its files.</summary>
+    public static bool CanDecide(CorrespondenceFacts f, WorkItemViewer v) =>
+        Live(f) && f.Status == CorrespondenceStatuses.InApproval && f.ViewerIsApprover && !IsSelfDecision(f)
+        && v.Has(Constants.Permissions.Approvals.Perform);
 
-    public static bool IsSelfDecision(CorrespondenceFacts f) => f.ViewerIsCreator || f.ViewerIsResponsible || f.ViewerIsSubmitter;
+    public static bool IsSelfDecision(CorrespondenceFacts f) =>
+        f.ViewerIsCreator || f.ViewerIsResponsible || f.ViewerIsSubmitter || f.ViewerChangedIt;
 
     public static bool CanRecall(CorrespondenceFacts f, WorkItemViewer v) =>
         Live(f) && (f.Status == CorrespondenceStatuses.InApproval || f.Status == CorrespondenceStatuses.Approved) && ActsAsResponsible(f, v);
 
-    /// <summary>Q10: outgoing letters only once approved; internal ones also straight from draft.</summary>
+    /// <summary>Q10: every letter we send, outgoing or internal, only once approved.</summary>
     public static bool CanMarkSent(CorrespondenceFacts f, WorkItemViewer v) =>
-        Live(f) && ActsAsResponsible(f, v)
-        && (f.Status == CorrespondenceStatuses.Approved || (f.Status == CorrespondenceStatuses.Draft && f.Type == CorrespondenceTypes.Internal));
+        Live(f) && ActsAsResponsible(f, v) && f.Status == CorrespondenceStatuses.Approved;
 
     public static bool CanCancel(CorrespondenceFacts f, WorkItemViewer v) =>
         Live(f) && CorrespondenceStatuses.IsOpen(f.Status) && ActsAsResponsible(f, v);
@@ -80,9 +84,9 @@ public static class CorrespondencePolicy
     public static bool CanLink(CorrespondenceFacts f, WorkItemViewer v) =>
         Live(f) && !f.HasWorkItem && f.Status != CorrespondenceStatuses.Cancelled && ActsAsResponsible(f, v);
 
-    /// <summary>03-design §8: everyone who sees the letter, until it is closed, cancelled or archived.</summary>
+    /// <summary>03-design §8: a forward gives access, so it is for the responsible side, until the letter is closed, cancelled or archived.</summary>
     public static bool CanForward(CorrespondenceFacts f, WorkItemViewer v) =>
-        Live(f) && !IsRoutingFinished(f.Status) && f.Status != CorrespondenceStatuses.Cancelled && v.Has(Constants.Permissions.Inbox.Read);
+        Live(f) && ActsAsResponsible(f, v) && !IsRoutingFinished(f.Status) && f.Status != CorrespondenceStatuses.Cancelled && v.Has(Constants.Permissions.Inbox.Read);
 
     /// <summary>Closing a letter ends its open action routings (03-design §8).</summary>
     public static bool IsRoutingFinished(string status) => status == CorrespondenceStatuses.Closed;
@@ -113,7 +117,7 @@ public static class CorrespondencePolicy
         Add(CanClose(f, v), CorrespondenceActions.Close);
         Add(CanReopen(f, v), CorrespondenceActions.Reopen);
         Add(CanSubmit(f, v), CorrespondenceActions.Submit);
-        Add(CanDecide(f), CorrespondenceActions.Decide);
+        Add(CanDecide(f, v), CorrespondenceActions.Decide);
         Add(CanRecall(f, v), CorrespondenceActions.Recall);
         Add(CanMarkSent(f, v), CorrespondenceActions.MarkSent);
         Add(CanCancel(f, v), CorrespondenceActions.Cancel);

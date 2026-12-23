@@ -10,8 +10,8 @@ public sealed record LetterDraft(
 
 /// <summary>
 /// A letter in the correspondence register (feature 10, table <c>correspondence</c>). One entity for incoming, outgoing and
-/// internal letters; the direction decides the states (A1, A2). A letter has no confidentiality of its own: it follows its
-/// work item and is internal without one (Q9). State changes return <see cref="Result"/>; services add activity,
+/// internal letters; the direction decides the states (A1, A2). A letter is at least confidential and only the people
+/// assigned to it see it (Q9, 09 §1). State changes return <see cref="Result"/>; services add activity,
 /// notifications, pending actions and audit around them.
 /// </summary>
 public sealed class Letter
@@ -150,11 +150,23 @@ public sealed class Letter
         return Move(true, CorrespondenceStatuses.Closed, reason, nowUtc);
     }
 
-    public Result Reopen(string reason, DateTime nowUtc)
+    /// <summary>D2: always with a new reply date, or null when no reply is needed any more.</summary>
+    public Result Reopen(string reason, DateOnly? replyDue, DateTime nowUtc)
     {
         var ok = Move(Status == CorrespondenceStatuses.Closed, CorrespondenceStatuses.InProgress, reason, nowUtc);
-        if (ok.IsSuccess) ClosedAtUtc = null;
-        return ok;
+        if (ok.IsFailure) return ok;
+        ClosedAtUtc = null;
+        return SetReplyDeadline(replyDue, nowUtc);
+    }
+
+    /// <summary>09 §5: the responsible person has left the company. Works in every state, so no letter gets stuck.</summary>
+    public Result HandOver(Guid userId, DateTime nowUtc)
+    {
+        if (userId == ResponsibleId) return CorrespondenceErrors.SameResponsible;
+        if (Status == CorrespondenceStatuses.InApproval && userId == ApproverId) return CorrespondenceErrors.ResponsibleIsApprover;
+        ResponsibleId = userId;
+        Touch(nowUtc);
+        return Result.Success();
     }
 
     // ── letters we send ──
@@ -192,9 +204,8 @@ public sealed class Letter
     public Result MarkSent(DateOnly sentOn, DateTime nowUtc)
     {
         if (IsArchived) return CorrespondenceErrors.Archived;
-        if (Type == CorrespondenceTypes.Outgoing && Status is CorrespondenceStatuses.Draft or CorrespondenceStatuses.InApproval)
-            return CorrespondenceErrors.ApprovalRequired;   // CR9
-        var ok = Move(Status is CorrespondenceStatuses.Approved or CorrespondenceStatuses.Draft, CorrespondenceStatuses.Sent, null, nowUtc);
+        if (Status is CorrespondenceStatuses.Draft or CorrespondenceStatuses.InApproval) return CorrespondenceErrors.ApprovalRequired;   // CR9
+        var ok = Move(Status == CorrespondenceStatuses.Approved, CorrespondenceStatuses.Sent, null, nowUtc);
         if (ok.IsSuccess) SentOn = sentOn;
         return ok;
     }

@@ -30,8 +30,8 @@ internal sealed class DashboardService(ApplicationDbContext db, KpiScope scope) 
         var fromUtc = TimeZoneInfo.ConvertTimeToUtc(period.From.ToDateTime(TimeOnly.MinValue), cal.Zone);
         var toUtc = TimeZoneInfo.ConvertTimeToUtc(period.To.AddDays(1).ToDateTime(TimeOnly.MinValue), cal.Zone);
 
-        var items = scope.VisibleItems(null).Where(w => w.ArchivedAtUtc == null);
-        var tasks = scope.VisibleTasks(null).Where(t => t.ArchivedAtUtc == null);
+        var items = scope.CountableItems(null).Where(w => w.ArchivedAtUtc == null);
+        var tasks = scope.CountableTasks(null).Where(t => t.ArchivedAtUtc == null);
         if (categoryId is { } cat)
         {
             items = items.Where(w => w.CategoryId == cat);
@@ -104,7 +104,8 @@ internal sealed class DashboardService(ApplicationDbContext db, KpiScope scope) 
             labels.GetValueOrDefault(c.Key)?.NameAr ?? "—", c.N)).OrderByDescending(c => c.Active).ToList();
 
         // Overdue and escalated: newest 50 (by due date, most late first).
-        var late = await overdueQ.OrderBy(t => t.DueDate).Take(50)
+        var named = scope.VisibleTasks(null).Select(t => t.Id);   // this list names tasks, so only visible ones
+        var late = await overdueQ.Where(t => named.Contains(t.Id)).OrderBy(t => t.DueDate).Take(50)
             .Select(t => new { t.Id, t.Reference, t.Title, t.AssigneeId, Due = t.DueDate!.Value }).ToListAsync(ct);
         var lateIds = late.Select(t => t.Id.ToString()).ToList();
         var escalation = await db.PendingActions.AsNoTracking()

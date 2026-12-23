@@ -47,9 +47,12 @@ internal sealed class WorkloadService(ApplicationDbContext db, KpiScope scope, I
             .Where(w => w.OwnerId == userId && w.ArchivedAtUtc == null && w.Status != WorkItemStatuses.Closed && w.Status != WorkItemStatuses.Cancelled)
             .OrderBy(w => w.DueDate).Take(200)
             .Select(w => new WorkloadItem(w.Id, w.Reference, w.Title, w.Status, w.Priority, w.DueDate)).ToListAsync(ct);
-        // Reviews waiting: the pending action titles already follow F05 / F06 confidentiality.
+        // Reviews waiting: only of records the viewer can open.
+        var seesTasks = scope.VisibleTasks(userId).Select(t => t.Id.ToString());
+        var seesItems = scope.VisibleItems(userId).Select(w => w.Id.ToString());
         var reviews = await db.PendingActions.AsNoTracking()
-            .Where(p => p.AssigneeUserId == userId && p.ResolvedAtUtc == null && ReviewKinds.Contains(p.Kind))
+            .Where(p => p.AssigneeUserId == userId && p.ResolvedAtUtc == null && ReviewKinds.Contains(p.Kind)
+                        && (p.Kind == TaskPendingKinds.Review ? seesTasks.Contains(p.SubjectId) : seesItems.Contains(p.SubjectId)))
             .OrderBy(p => p.OpenedAtUtc).Take(100)
             .Select(p => new WorkloadReview(p.Kind, p.Reference, p.TitleEn, p.TitleAr, p.Link, p.OpenedAtUtc)).ToListAsync(ct);
         return new PersonWorkload(summary, [.. list.Where(t => t.Status != TaskStatuses.OnHold)], [.. list.Where(t => t.Status == TaskStatuses.OnHold)],
@@ -69,7 +72,7 @@ internal sealed class WorkloadService(ApplicationDbContext db, KpiScope scope, I
             .Where(t => t.AssigneeId != null && list.Contains(t.AssigneeId.Value) && t.ArchivedAtUtc == null && Load.Contains(t.Status))
             .GroupBy(t => new { t.AssigneeId, t.Complexity }).Select(g => new { g.Key.AssigneeId, g.Key.Complexity, N = g.Count() }).ToListAsync(ct);
 
-        var visible = scope.VisibleTasks(self).Where(t => t.AssigneeId != null && list.Contains(t.AssigneeId.Value) && t.ArchivedAtUtc == null);
+        var visible = scope.CountableTasks(self).Where(t => t.AssigneeId != null && list.Contains(t.AssigneeId.Value) && t.ArchivedAtUtc == null);
         var counts = await visible.Where(t => TaskStatuses.Open.Contains(t.Status))
             .GroupBy(t => new { t.AssigneeId, t.Status, t.Complexity })
             .Select(g => new
@@ -81,7 +84,7 @@ internal sealed class WorkloadService(ApplicationDbContext db, KpiScope scope, I
                     .Sum(t => t.EstimatedHours!.Value - (t.ActualHours ?? 0) > 0 ? t.EstimatedHours!.Value - (t.ActualHours ?? 0) : 0),
                 NoEstimate = g.Count(t => t.EstimatedHours == null),
             }).ToListAsync(ct);
-        var owned = await scope.VisibleItems(self)
+        var owned = await scope.CountableItems(self)
             .Where(w => list.Contains(w.OwnerId) && w.ArchivedAtUtc == null && w.Status != WorkItemStatuses.Closed && w.Status != WorkItemStatuses.Cancelled)
             .GroupBy(w => w.OwnerId).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
         var reviews = await db.PendingActions.AsNoTracking()

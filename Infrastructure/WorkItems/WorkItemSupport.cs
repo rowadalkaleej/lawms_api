@@ -93,9 +93,7 @@ internal sealed class WorkItemAccess(ApplicationDbContext db, ICurrentUser curre
         var me = viewer.UserId;
         // IN (the viewer's items): built once per query from ix_work_item_people_user (P1), cheap to plan.
         var mine = db.WorkItemPeople.Where(p => p.UserId == me).Select(p => p.WorkItemId);
-        return viewer.CanViewConfidential
-            ? items.Where(w => w.Confidentiality != Confidentiality.Restricted || mine.Contains(w.Id))
-            : items.Where(w => w.Confidentiality == Confidentiality.Internal || mine.Contains(w.Id));
+        return items.Where(w => w.Confidentiality == Confidentiality.Internal || mine.Contains(w.Id));
     }
 
     public IQueryable<Guid> VisibleIds(WorkItemViewer viewer) => Visible(db.WorkItems, viewer).Select(w => w.Id);
@@ -104,9 +102,7 @@ internal sealed class WorkItemAccess(ApplicationDbContext db, ICurrentUser curre
     {
         var me = viewer.UserId;
         var mine = db.WorkItemPeople.Where(p => p.UserId == me).Select(p => p.WorkItemId);
-        return viewer.CanViewConfidential
-            ? db.WorkItems.Where(w => w.Confidentiality == Confidentiality.Restricted && !mine.Contains(w.Id)).Select(w => w.Id)
-            : db.WorkItems.Where(w => w.Confidentiality != Confidentiality.Internal && !mine.Contains(w.Id)).Select(w => w.Id);
+        return db.WorkItems.Where(w => w.Confidentiality != Confidentiality.Internal && !mine.Contains(w.Id)).Select(w => w.Id);
     }
 
     public async Task<IReadOnlySet<Guid>> WhoCanSeeAsync(Guid workItemId, IEnumerable<Guid> userIds, CancellationToken ct = default)
@@ -121,10 +117,7 @@ internal sealed class WorkItemAccess(ApplicationDbContext db, ICurrentUser curre
         var candidates = readers.ToList();
         var onItem = await db.WorkItemPeople.AsNoTracking()
             .Where(p => p.WorkItemId == workItemId && candidates.Contains(p.UserId)).Select(p => p.UserId).ToListAsync(ct);
-        var result = new HashSet<Guid>(onItem);
-        if (item.Confidentiality == Confidentiality.Confidential)
-            result.UnionWith(await holders.AmongAsync(Permissions.Records.ViewConfidential, candidates, ct));
-        return result;
+        return new HashSet<Guid>(onItem);
     }
 }
 

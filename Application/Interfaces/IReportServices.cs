@@ -41,6 +41,9 @@ public interface IReportService
     Task<Result<RecommendationsResponse>> SaveRecommendationsAsync(Guid id, RecommendationsRequest request, CancellationToken ct = default);
     Task<Result<ReportVersionResponse>> SetPeopleAsync(Guid id, ReportPeopleRequest request, CancellationToken ct = default);
     Task<Result<ReportVersionResponse>> ChangeAuthorAsync(Guid id, ChangeAuthorRequest request, CancellationToken ct = default);
+
+    /// <summary>For <see cref="IHandoverService"/> only: works without seeing the report, when its author has left.</summary>
+    Task<Result> HandOverAsync(string reference, Guid newAuthorId, string reason, CancellationToken ct = default);
     Task<Result<ReportVersionResponse>> RaiseLevelAsync(Guid id, ReportLevelRequest request, CancellationToken ct = default);
     Task<Result<SubmitOptions>> SubmitOptionsAsync(Guid id, CancellationToken ct = default);
     Task<Result<ReportVersionResponse>> SubmitAsync(Guid id, SubmitReportRequest request, CancellationToken ct = default);

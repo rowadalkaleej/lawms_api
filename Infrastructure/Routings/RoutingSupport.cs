@@ -13,12 +13,13 @@ namespace Infrastructure.Routings;
 
 /// <summary>
 /// The routed record as the routing rules need it (03-design §4, §9). <c>WorkItemId</c> is the item itself or the task's
-/// item (null for a standalone task); <c>Confidentiality</c> is the item's (standalone tasks are internal).
+/// item (null for a standalone task); <c>Confidentiality</c> is the item's (standalone tasks are internal, letters at least
+/// confidential). <c>OpenedByForward</c>: a letter outside a confidential item, where the forward itself gives access.
 /// </summary>
 internal sealed record RoutingSubject(
     string Kind, Guid Id, string Reference, string Title, string Confidentiality, Guid? WorkItemId, Guid? ItemOwnerId, string Status,
     bool Archived, bool Cancelled, bool Finished, bool Scheduled, string Priority, DateOnly? DueDate, Guid? TaskAssigneeId, Guid? TaskCreatedById,
-    bool ItemFinished = false)
+    bool ItemFinished = false, bool OpenedByForward = false)
 {
     public RoutingRecordState State => new(Archived, Cancelled, Finished);
     public bool Routable => State.Open && !Scheduled;
@@ -53,6 +54,19 @@ internal sealed class RoutingSubjects(ApplicationDbContext db, IWorkItemAccess i
         RoutingSubjectKinds.Correspondence => await correspondence.Visible(db.Letters.AsNoTracking(), viewer).AnyAsync(l => l.Id == s.Id, ct),
         _ => await items.Visible(db.WorkItems.AsNoTracking(), viewer).AnyAsync(w => w.Id == s.Id, ct),
     };
+
+    /// <summary>Who is sending. <paramref name="passingOn"/>: the caller holds an open forward of the record and passes it on.</summary>
+    public async Task<RoutingSenderFacts> SenderFactsAsync(RoutingSubject s, WorkItemViewer viewer, bool passingOn, CancellationToken ct)
+    {
+        var me = viewer.UserId;
+        string? role = null;
+        if (s.WorkItemId is { } itemId)
+            role = await db.WorkItemPeople.AsNoTracking().Where(p => p.WorkItemId == itemId && p.UserId == me).Select(p => p.Role).FirstOrDefaultAsync(ct);
+        var letter = s.Kind == RoutingSubjectKinds.Correspondence && !passingOn
+            ? await db.Letters.AsNoTracking().FirstAsync(l => l.Id == s.Id, ct) : null;
+        return new RoutingSenderFacts(s.Kind, role, s.ItemOwnerId == me, s.TaskAssigneeId == me,
+            passingOn || (letter is not null && CorrespondencePolicy.CanForward(CorrespondenceTexts.Facts(letter, me, s.Archived), viewer)));
+    }
 
     /// <summary>Who among <paramref name="userIds"/> may open the record (active, module read permission, visibility).</summary>
     public Task<IReadOnlySet<Guid>> WhoCanSeeAsync(RoutingSubject s, IEnumerable<Guid> userIds, CancellationToken ct) => s.Kind switch
@@ -113,9 +127,10 @@ internal sealed class RoutingSubjects(ApplicationDbContext db, IWorkItemAccess i
         {
             var item = l.WorkItemId is { } wi ? byItem.GetValueOrDefault(wi) : null;
             result[(RoutingSubjectKinds.Correspondence, l.Id)] = new RoutingSubject(RoutingSubjectKinds.Correspondence, l.Id, l.Reference, l.Subject,
-                item?.Confidentiality ?? Confidentiality.Internal, l.WorkItemId, item?.OwnerId, l.Status, l.IsArchived || item?.ArchivedAtUtc != null,
+                Confidentiality.OfLetter(item?.Confidentiality), l.WorkItemId, item?.OwnerId, l.Status, l.IsArchived || item?.ArchivedAtUtc != null,
                 l.Status == CorrespondenceStatuses.Cancelled, CorrespondencePolicy.IsRoutingFinished(l.Status), false, Priorities.Medium,
-                l.AwaitsReply ? l.ReplyDueDate : null, null, null, item is not null && WorkItemStatuses.IsFinished(item.Status));
+                l.AwaitsReply ? l.ReplyDueDate : null, null, null, item is not null && WorkItemStatuses.IsFinished(item.Status),
+                item is null || item.Confidentiality == Confidentiality.Internal);
         }
         return result;
     }

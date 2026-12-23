@@ -318,22 +318,35 @@ internal sealed class WorkItemService(
         if (!Viewer.Has(Permissions.WorkItems.Transfer)) return WorkItemErrors.NotOwner;
         if (!(await holders.ActiveAmongAsync(Permissions.WorkItems.Read, [request.NewOwnerId], ct)).Contains(request.NewOwnerId))
             return WorkItemErrors.OwnerInvalid;
+        var saved = await MoveOwnerAsync(item, request.NewOwnerId, request.Reason.Trim(), AuditAction.WorkItemOwnershipTransferred, ct);
+        return saved.IsFailure ? saved.Error : new VersionResponse(item.Version, await WarningsAsync(item, ct));
+    }
 
+    public async Task<Result> HandOverAsync(string reference, Guid newOwnerId, string reason, CancellationToken ct = default)
+    {
+        if (!Viewer.Has(Permissions.WorkItems.Transfer) || newOwnerId == Me) return HandoverErrors.NotFound;
+        var item = await Handovers.LeftBehind.WorkItems(db).Include(w => w.People).FirstOrDefaultAsync(w => w.Reference == reference, ct);
+        if (item is null) return HandoverErrors.NotFound;
+        if (!(await holders.ActiveAmongAsync(Permissions.WorkItems.Read, [newOwnerId], ct)).Contains(newOwnerId)) return HandoverErrors.NewOwnerInvalid;
+        return await MoveOwnerAsync(item, newOwnerId, reason, AuditAction.RecordHandedOver, ct);
+    }
+
+    private async Task<Result> MoveOwnerAsync(WorkItem item, Guid newOwnerId, string reason, AuditAction action, CancellationToken ct)
+    {
         var previous = item.OwnerId;
-        var moved = item.TransferTo(request.NewOwnerId, Me, Now);
+        var moved = item.TransferTo(newOwnerId, Me, Now);
         if (moved.IsFailure) return moved.Error;
 
-        Activity(item, WorkItemActivityKinds.OwnershipTransferred, new { fromUserId = previous, toUserId = item.OwnerId, reason = request.Reason.Trim() });
+        Activity(item, WorkItemActivityKinds.OwnershipTransferred, new { fromUserId = previous, toUserId = item.OwnerId, reason });
         if (item.OwnerId != Me) Notify(item, NotificationTypes.WorkItemOwnerAssigned, [item.OwnerId]);
         Notify(item, NotificationTypes.WorkItemOwnershipRemoved, [previous]);
         await tracker.ResolveAllAsync(WorkItemPendingKinds.Start, item.Id.ToString(), PendingActionOutcome.Reassigned, ct);
         await CloseUpdateRequestsAsync(item, WorkItemUpdateRequest.ClosedReassigned, PendingActionOutcome.Reassigned, ct);
         await OpenStartActionAsync(item, ct);
 
-        var saved = await CommitAsync(() => audit.LogAsync(AuditAction.WorkItemOwnershipTransferred, AuditOutcome.Success, WorkItemTexts.EntityName,
+        return await CommitAsync(() => audit.LogAsync(action, AuditOutcome.Success, WorkItemTexts.EntityName,
             item.Id.ToString(), $"Transferred work item {item.Reference}.",
-            oldValues: new { OwnerId = previous }, newValues: new { item.OwnerId, Reason = request.Reason.Trim() }, ct: ct));
-        return saved.IsFailure ? saved.Error : new VersionResponse(item.Version, await WarningsAsync(item, ct));
+            oldValues: new { OwnerId = previous }, newValues: new { item.OwnerId, Reason = reason }, ct: ct));
     }
 
     public async Task<Result<VersionResponse>> SetPeopleAsync(Guid id, SetPeopleRequest request, CancellationToken ct = default)

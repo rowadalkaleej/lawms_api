@@ -100,13 +100,13 @@ public sealed record MyClosureRequestItem(
 
 /// <summary>Work item settings (03-design §12, 09 §7, 11 §4).</summary>
 public sealed record WorkItemSettingsDto(
-    string ClosureApproval, int DefaultDueDays, int RestrictedViewAuditMinutes,
+    string ClosureApproval, int DefaultDueDays,
     bool AttachmentsEnabled, int AttachmentMaxFileMb, int AttachmentMaxFilesPerUpload, int AttachmentItemQuotaMb,
     IReadOnlyList<string> AttachmentDisabledKinds, int AttachmentKeepRemovedDays, int DeleteAfterArchiveDays,
     DateTime? UpdatedAt, UserReference? UpdatedBy);
 
 public sealed record UpdateWorkItemSettingsRequest(
-    string ClosureApproval, int DefaultDueDays, int RestrictedViewAuditMinutes,
+    string ClosureApproval, int DefaultDueDays,
     bool AttachmentsEnabled, int AttachmentMaxFileMb, int AttachmentMaxFilesPerUpload, int AttachmentItemQuotaMb,
     IReadOnlyList<string>? AttachmentDisabledKinds, int AttachmentKeepRemovedDays, int DeleteAfterArchiveDays);
 

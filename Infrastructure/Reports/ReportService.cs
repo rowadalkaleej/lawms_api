@@ -260,22 +260,43 @@ internal sealed partial class ReportService(
         if (!(await holders.ActiveAmongAsync(Permissions.Reports.Create, [r.UserId], ct)).Contains(r.UserId)) return ReportErrors.AuthorInvalid;
         var added = await EnsureOnItemAsync(l.Item, [r.UserId], r.ConfirmAddToWorkItem, report.Reference, ct);
         if (added.IsFailure) return added.Error;
-        var old = report.AuthorId;
-        var changed = report.ChangeAuthor(r.UserId, Me, Now);
-        if (changed.IsFailure) return changed.Error;
-        var reason = r.Reason!.Trim();
-        Activity(report, ReportActivityKinds.AuthorChanged, new { from = old, to = r.UserId, reason });
-        await tracker.ResolveAllAsync(ReportPendingKinds.Revise, report.Id.ToString(), PendingActionOutcome.Reassigned, ct);
-        if (report.Status == ReportStatuses.Draft && report.ReturnsCount > 0 && report.Round > 0)
-            await OpenReviseAsync(report, ct);
-        Notify(report, NotificationTypes.ReportAuthorChanged, [r.UserId], ("change", "added"));
-        Notify(report, NotificationTypes.ReportAuthorChanged, [old], ("change", "removed"));
-        var saved = await CommitAsync(() => audit.LogAsync(AuditAction.ReportAuthorChanged, AuditOutcome.Success, ReportTexts.EntityName,
-            report.Id.ToString(), $"Changed the author of report {report.Reference}.",
-            oldValues: new { Author = old }, newValues: new { report.Reference, Author = r.UserId, Reason = reason, AddedToWorkItem = added.Value }, ct: ct));
+        var saved = await MoveAuthorAsync(report, r.UserId, r.Reason!.Trim(), AuditAction.ReportAuthorChanged, added.Value, ct);
         if (saved.IsFailure) return saved.Error;
         await tx.CommitAsync(ct);
         return new ReportVersionResponse(report.Version, await TaskItemMembership.RefsAsync(db, added.Value, ct));
+    }
+
+    public async Task<Result> HandOverAsync(string reference, Guid newAuthorId, string reason, CancellationToken ct = default)
+    {
+        if (!Viewer.Has(Permissions.Reports.Manage) || newAuthorId == Me) return HandoverErrors.NotFound;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var report = await Handovers.LeftBehind.Reports(db).Include(x => x.People).Include(x => x.ApprovalSteps).AsSplitQuery()
+            .FirstOrDefaultAsync(x => x.Reference == reference, ct);
+        if (report is null) return HandoverErrors.NotFound;
+        // On a confidential work item nobody is added silently: the new author must be on it already.
+        if (!(await holders.ActiveAmongAsync(Permissions.Reports.Create, [newAuthorId], ct)).Contains(newAuthorId)
+            || (report.WorkItemId is { } itemId && await db.WorkItems.AnyAsync(w => w.Id == itemId && w.Confidentiality != Confidentiality.Internal
+                && !w.People.Any(p => p.UserId == newAuthorId), ct)))
+            return HandoverErrors.NewOwnerInvalid;
+        var saved = await MoveAuthorAsync(report, newAuthorId, reason, AuditAction.RecordHandedOver, [], ct);
+        if (saved.IsSuccess) await tx.CommitAsync(ct);
+        return saved;
+    }
+
+    private async Task<Result> MoveAuthorAsync(Report report, Guid to, string reason, AuditAction action, IReadOnlyList<Guid> addedToItem, CancellationToken ct)
+    {
+        var old = report.AuthorId;
+        var changed = report.ChangeAuthor(to, Me, Now);
+        if (changed.IsFailure) return changed.Error;
+        Activity(report, ReportActivityKinds.AuthorChanged, new { from = old, to, reason });
+        await tracker.ResolveAllAsync(ReportPendingKinds.Revise, report.Id.ToString(), PendingActionOutcome.Reassigned, ct);
+        if (report.Status == ReportStatuses.Draft && report.ReturnsCount > 0 && report.Round > 0)
+            await OpenReviseAsync(report, ct);
+        Notify(report, NotificationTypes.ReportAuthorChanged, [to], ("change", "added"));
+        Notify(report, NotificationTypes.ReportAuthorChanged, [old], ("change", "removed"));
+        return await CommitAsync(() => audit.LogAsync(action, AuditOutcome.Success, ReportTexts.EntityName,
+            report.Id.ToString(), $"Changed the author of report {report.Reference}.",
+            oldValues: new { Author = old }, newValues: new { report.Reference, Author = to, Reason = reason, AddedToWorkItem = addedToItem }, ct: ct));
     }
 
     /// <summary>Q6: raise only. The effective level follows (RP2); open pending titles drop the title when it is no longer internal.</summary>

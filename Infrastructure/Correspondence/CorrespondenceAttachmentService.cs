@@ -34,7 +34,7 @@ internal sealed class CorrespondenceAttachmentService(
     private DateTime Now => time.GetUtcNow().UtcDateTime;
     private WorkItemViewer Viewer => itemAccess.CurrentViewer;
 
-    private sealed record Ctx(Letter Letter, string Level, CorrespondenceFacts Facts, WorkItemSettings Settings);
+    private sealed record Ctx(Letter Letter, CorrespondenceFacts Facts, WorkItemSettings Settings);
 
     // ── read ──
 
@@ -66,23 +66,13 @@ internal sealed class CorrespondenceAttachmentService(
             logger.LogError("Attachment {AttachmentId} of letter {LetterId} has no file", a.Id, letterId);
             return AttachmentErrors.NotFound;
         }
-        var internalLetter = c.Level == Confidentiality.Internal;
-        if (!internalLetter)
-            await AuditDownloadAsync(c, a, ct);
-        return new AttachmentContent(path, a.ContentType, a.OriginalName, a.Sha256, internalLetter, inline);
+        await AuditDownloadAsync(c, a, ct);
+        return new AttachmentContent(path, a.ContentType, a.OriginalName, a.Sha256, false, inline);
     }
 
     private async Task AuditDownloadAsync(Ctx c, LetterAttachment a, CancellationToken ct)
     {
         var id = a.Id.ToString();
-        var me = Me;
-        if (c.Settings.RestrictedViewAuditMinutes > 0)
-        {
-            var since = Now.AddMinutes(-c.Settings.RestrictedViewAuditMinutes);
-            if (await db.AuditLogs.AnyAsync(x => x.Action == AuditAction.WorkItemAttachmentDownloaded && x.EntityId == id && x.UserId == me
-                                                 && x.TimestampUtc > since, ct))
-                return;
-        }
         await audit.LogAsync(AuditAction.WorkItemAttachmentDownloaded, AuditOutcome.Success, CorrespondenceTexts.AttachmentEntityName, id,
             $"Opened a file of letter {c.Letter.Reference}.", newValues: new { c.Letter.Reference, a.Sha256, a.SizeBytes }, ct: ct);
     }
@@ -229,8 +219,12 @@ internal sealed class CorrespondenceAttachmentService(
             if (renamed.IsFailure) return renamed.Error;
             newName = renamed.Value == a.OriginalName ? null : renamed.Value;
         }
+        var oldName = a.OriginalName;
         a.Rename(newName, request.Description, request.Description is not null);
-        await db.SaveChangesAsync(ct);
+        db.LetterActivities.Add(LetterActivity.Create(c!.Letter.Id, CorrespondenceActivityKinds.AttachmentRenamed, Me,
+            CorrespondenceTexts.Data(new { id = a.Id, name = a.OriginalName, from = oldName }), Now));
+        await audit.LogAsync(AuditAction.CorrespondenceAttachmentRenamed, AuditOutcome.Success, CorrespondenceTexts.AttachmentEntityName, a.Id.ToString(),
+            $"Changed the name or description of a file on letter {c.Letter.Reference}.", newValues: new { c.Letter.Reference, a.Sha256 }, ct: ct);
         await tx.CommitAsync(ct);
         return ToItem(a, c!, await RefsAsync([a], ct));
     }
@@ -281,10 +275,9 @@ internal sealed class CorrespondenceAttachmentService(
         var letter = await access.Visible(db.Letters.AsNoTracking(), Viewer).FirstOrDefaultAsync(l => l.Id == letterId, ct);
         if (letter is null) return null;
         var item = letter.WorkItemId is { } wi
-            ? await db.WorkItems.AsNoTracking().Where(w => w.Id == wi).Select(w => new { w.Confidentiality, w.ArchivedAtUtc }).FirstOrDefaultAsync(ct)
+            ? await db.WorkItems.AsNoTracking().Where(w => w.Id == wi).Select(w => new { w.ArchivedAtUtc }).FirstOrDefaultAsync(ct)
             : null;
-        return new Ctx(letter, item?.Confidentiality ?? Confidentiality.Internal,
-            CorrespondenceTexts.Facts(letter, Me, item?.ArchivedAtUtc != null), await settingsStore.GetAsync(ct));
+        return new Ctx(letter, CorrespondenceTexts.Facts(letter, Me, item?.ArchivedAtUtc != null), await settingsStore.GetAsync(ct));
     }
 
     /// <summary>Rename, remove and restore: inside a transaction, after the row lock, so a submit in between is seen.</summary>

@@ -27,7 +27,8 @@ internal sealed class TaskQueryService(
     IPeopleQueryService people,
     IEnumerable<IWorkItemLifecycleHook> hooks,
     IReportAccess reports,
-    ICorrespondenceAccess correspondence) : ITaskQueryService
+    ICorrespondenceAccess correspondence,
+    IAuditService audit) : ITaskQueryService
 {
     private static readonly IReadOnlyList<LabeledOption> PriorityLabels =
     [
@@ -391,6 +392,9 @@ internal sealed class TaskQueryService(
                 .Select(l => new TaskSourceCorrespondence(l.Id, l.Reference, l.Subject)).FirstOrDefaultAsync(ct)
             : null;
 
+        if (item is not null && item.Confidentiality != Confidentiality.Internal)
+            await audit.LogAsync(AuditAction.TaskConfidentialViewed, AuditOutcome.Success, TaskTexts.EntityName, task.Id.ToString(),
+                $"Opened {item.Confidentiality} task {task.Reference}.", newValues: new { task.Reference }, ct: ct);
         var settings = itemSettingsRow;
         return new TaskDetail(task.Id, task.Reference, task.Title, task.Description, task.Status, task.Priority, task.Complexity,
             (await TypesAsync([task.TypeId], ct))[task.TypeId], Ref(items, task.WorkItemId), item?.Confidentiality ?? Confidentiality.Internal,

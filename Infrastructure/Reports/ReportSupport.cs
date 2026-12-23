@@ -23,11 +23,8 @@ internal sealed class ReportAccess(ApplicationDbContext db, IWorkItemAccess item
         var onItems = db.WorkItemPeople.Where(p => p.UserId == me).Select(p => p.WorkItemId);
         var mine = db.ReportPeople.Where(p => p.UserId == me).Select(p => p.ReportId);
         var q = reports.Where(r => r.WorkItemId == null || !hiddenItems.Contains(r.WorkItemId.Value));
-        return viewer.CanViewConfidential
-            ? q.Where(r => r.EffectiveLevel != Confidentiality.Restricted || mine.Contains(r.Id)
-                           || (r.WorkItemId != null && onItems.Contains(r.WorkItemId.Value)))
-            : q.Where(r => r.EffectiveLevel == Confidentiality.Internal || mine.Contains(r.Id)
-                           || (r.WorkItemId != null && onItems.Contains(r.WorkItemId.Value)));
+        return q.Where(r => r.EffectiveLevel == Confidentiality.Internal || mine.Contains(r.Id)
+                            || (r.WorkItemId != null && onItems.Contains(r.WorkItemId.Value)));
     }
 
     public IQueryable<Guid> HiddenIds(WorkItemViewer viewer)
@@ -37,12 +34,8 @@ internal sealed class ReportAccess(ApplicationDbContext db, IWorkItemAccess item
         var onItems = db.WorkItemPeople.Where(p => p.UserId == me).Select(p => p.WorkItemId);
         var mine = db.ReportPeople.Where(p => p.UserId == me).Select(p => p.ReportId);
         var stricter = db.Reports.Where(r => r.EffectiveLevel != Confidentiality.Internal);
-        return (viewer.CanViewConfidential
-                ? stricter.Where(r => (r.WorkItemId != null && hiddenItems.Contains(r.WorkItemId.Value))
-                                      || (r.EffectiveLevel == Confidentiality.Restricted && !mine.Contains(r.Id)
-                                          && !(r.WorkItemId != null && onItems.Contains(r.WorkItemId.Value))))
-                : stricter.Where(r => (r.WorkItemId != null && hiddenItems.Contains(r.WorkItemId.Value))
-                                      || (!mine.Contains(r.Id) && !(r.WorkItemId != null && onItems.Contains(r.WorkItemId.Value)))))
+        return stricter.Where(r => (r.WorkItemId != null && hiddenItems.Contains(r.WorkItemId.Value))
+                                   || (!mine.Contains(r.Id) && !(r.WorkItemId != null && onItems.Contains(r.WorkItemId.Value))))
             .Select(r => r.Id);
     }
 
@@ -63,8 +56,6 @@ internal sealed class ReportAccess(ApplicationDbContext db, IWorkItemAccess item
         if (report.WorkItemId is { } id)
             result.UnionWith(await db.WorkItemPeople.AsNoTracking()
                 .Where(p => p.WorkItemId == id && candidates.Contains(p.UserId)).Select(p => p.UserId).ToListAsync(ct));
-        if (report.EffectiveLevel == Confidentiality.Confidential)
-            result.UnionWith(await holders.AmongAsync(Permissions.Records.ViewConfidential, candidates, ct));
         return result;
     }
 }

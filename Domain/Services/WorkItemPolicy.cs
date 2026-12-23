@@ -4,7 +4,6 @@ namespace Domain.Services;
 public sealed record WorkItemViewer(Guid UserId, IReadOnlySet<string> Permissions)
 {
     public bool Has(string permission) => Permissions.Contains(permission);
-    public bool CanViewConfidential => Has(Constants.Permissions.Records.ViewConfidential);
     public bool Manages => Has(Constants.Permissions.WorkItems.Manage);
 }
 
@@ -20,7 +19,7 @@ public sealed record WorkItemState(
 public static class WorkItemPolicy
 {
     public static bool CanSee(WorkItemState s, WorkItemViewer v) =>
-        Constants.Confidentiality.CanSee(s.Confidentiality, s.ViewerRole is not null, v.CanViewConfidential);
+        Constants.Confidentiality.CanSee(s.Confidentiality, s.ViewerRole is not null);
 
     public static bool ActsAsOwner(WorkItemState s, WorkItemViewer v) => s.OwnerId == v.UserId || v.Manages;
 

@@ -65,7 +65,8 @@ internal sealed class ReportQueryService(
     IPeopleQueryService people,
     WorkItemSettingsStore itemSettings,
     ReportSettingsStore settingsStore,
-    AppCalendar calendar) : IReportQueryService
+    AppCalendar calendar,
+    IAuditService audit) : IReportQueryService
 {
     private Guid Me => currentUser.UserId;
     private WorkItemViewer Viewer => itemAccess.CurrentViewer;
@@ -326,6 +327,9 @@ internal sealed class ReportQueryService(
             archive = new ReportArchiveInfo(at, P(report.ArchivedById), report.ArchiveReason, report.DeleteAvailableFrom(settings.DeleteAfterArchiveDays)!.Value);
         }
 
+        if (report.EffectiveLevel != Confidentiality.Internal)
+            await audit.LogAsync(AuditAction.ReportConfidentialViewed, AuditOutcome.Success, ReportTexts.EntityName, report.Id.ToString(),
+                $"Opened {report.EffectiveLevel} report {report.Reference}.", newValues: new { report.Reference }, ct: ct);
         return new ReportDetail(report.Id, report.Reference, snapshot?.Title ?? report.Title, snapshot is not null ? snapshot.AddressedTo : report.AddressedTo,
             types[snapshot?.ReportTypeId ?? report.ReportTypeId] , report.TemplateId, template?.NameEn, template?.NameAr, report.TemplateVersion,
             item?.Ref, task, report.Level, report.EffectiveLevel, item?.Ref.Confidentiality, report.Status, report.VersionNumber, report.Round,

@@ -47,11 +47,11 @@ public static class Confidentiality
 
     public static int Level(string value) => value switch { Restricted => 2, Confidential => 1, _ => 0 };
 
-    /// <summary>The single visibility rule (W8, 03-design §4).</summary>
-    public static bool CanSee(string confidentiality, bool isOnItem, bool canViewConfidential) =>
-        confidentiality == Internal
-        || isOnItem
-        || (confidentiality == Confidential && canViewConfidential);
+    /// <summary>A letter is at least confidential, on any work item or none (feature 10, 09 §1).</summary>
+    public static string OfLetter(string? itemLevel) => itemLevel == Restricted ? Restricted : Confidential;
+
+    /// <summary>The single visibility rule: a confidential or restricted record is for the people assigned to it, no permission opens it.</summary>
+    public static bool CanSee(string confidentiality, bool isAssigned) => confidentiality == Internal || isAssigned;
 }
 
 /// <summary>A person's position on one work item (A4). One row per person; the stronger role wins.</summary>

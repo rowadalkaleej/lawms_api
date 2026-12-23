@@ -10,8 +10,9 @@ internal sealed class KpiFactConfiguration : IEntityTypeConfiguration<KpiFact>
         b.ToTable("kpi_facts", t =>
         {
             t.HasCheckConstraint("ck_kpi_facts_kind", "kind IN ('task_assigned','task_finished','review_decided','routing_finished'," +
-                                                      "'work_item_finished','task_evaluated','report_submitted','report_decided')");
-            t.HasCheckConstraint("ck_kpi_facts_subject_kind", "subject_kind IN ('task','routing','work_item','report')");
+                                                      "'work_item_finished','task_evaluated','report_submitted','report_decided'," +
+                                                      "'letter_started','letter_answered','letter_approved','letter_sent','letter_deadline_changed','letter_reopened')");
+            t.HasCheckConstraint("ck_kpi_facts_subject_kind", "subject_kind IN ('task','routing','work_item','report','correspondence')");
             t.HasCheckConstraint("ck_kpi_facts_level", "level IN ('internal','confidential','restricted')");
             t.HasCheckConstraint("ck_kpi_facts_minutes", "working_minutes IS NULL OR working_minutes >= 0");
             t.HasCheckConstraint("ck_kpi_facts_ack_minutes", "acknowledge_minutes IS NULL OR acknowledge_minutes >= 0");

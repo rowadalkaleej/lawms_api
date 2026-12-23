@@ -12,8 +12,17 @@ public static class KpiFactKinds
     public const string ReportSubmitted = "report_submitted";
     public const string ReportDecided = "report_decided";
 
+    // Letters (feature 10, 09 §4). An approval decision is a review_decided fact of the approver.
+    public const string LetterStarted = "letter_started";
+    public const string LetterAnswered = "letter_answered";
+    public const string LetterApproved = "letter_approved";
+    public const string LetterSent = "letter_sent";
+    public const string LetterDeadlineChanged = "letter_deadline_changed";
+    public const string LetterReopened = "letter_reopened";
+
     public static IReadOnlyList<string> All { get; } =
-        [TaskAssigned, TaskFinished, ReviewDecided, RoutingFinished, WorkItemFinished, TaskEvaluated, ReportSubmitted, ReportDecided];
+        [TaskAssigned, TaskFinished, ReviewDecided, RoutingFinished, WorkItemFinished, TaskEvaluated, ReportSubmitted, ReportDecided,
+         LetterStarted, LetterAnswered, LetterApproved, LetterSent, LetterDeadlineChanged, LetterReopened];
 
     /// <summary>Kinds with at most one row per subject: a later event replaces the row (reopen → done again).</summary>
     public static IReadOnlyList<string> Single { get; } = [TaskFinished, WorkItemFinished, TaskEvaluated, RoutingFinished];
@@ -34,6 +43,7 @@ public static class KpiSubjectKinds
     public const string Routing = "routing";
     public const string WorkItem = "work_item";
     public const string Report = "report";
+    public const string Correspondence = "correspondence";
 }
 
 public static class KpiOutcomes

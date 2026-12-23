@@ -440,7 +440,7 @@ internal static class NotificationTemplates
                        : $"{Actor(c)} returned {Co(c)} for changes. Open it to read the note, then submit it again.", c.SubjectLink, null);
             case NotificationTypes.CorrespondenceRecalled:
                 return (ar ? $"استُرجعت {Co(c)}" : $"{Cap(Co(c))} was taken back",
-                    ar ? $"استرجع {Actor(c)} {Co(c)} قبل اعتمادك، فلم تعد بانتظارك." : $"{Actor(c)} took {Co(c)} back, so it no longer waits for you.",
+                    ar ? $"استرجع {Actor(c)} {Co(c)} إلى مسودة. إن كنت اعتمدتها فلم يعد اعتمادك ساريًا." : $"{Actor(c)} took {Co(c)} back to draft. If you had approved it, your approval no longer stands.",
                     c.SubjectLink, null);
             case NotificationTypes.CorrespondenceAnswered:
                 return (ar ? $"تم الرد على {Co(c)}" : $"{Cap(Co(c))} was answered",
@@ -556,13 +556,8 @@ internal static class NotificationTemplates
     /// <summary>A letter: its subject only when it is internal.</summary>
     private static string Co(TemplateContext c) => Letter(c, Get(c, "ref", c.SubjectReference ?? "-"));
 
-    private static string Letter(TemplateContext c, string reference)
-    {
-        var subject = Get(c, "title");
-        return Get(c, "conf") == Confidentiality.Internal && subject.Length > 0
-            ? (c.Arabic ? $"المراسلة {reference} · {subject}" : $"letter {reference} · {subject}")
-            : (c.Arabic ? $"مراسلة سرية ({reference})" : $"a confidential letter ({reference})");
-    }
+    private static string Letter(TemplateContext c, string reference) =>
+        c.Arabic ? $"مراسلة سرية ({reference})" : $"a confidential letter ({reference})";
 
     private static string ReplyBy(TemplateContext c) =>
         Get(c, "due") is { Length: > 0 } d ? (c.Arabic ? $" الرد مطلوب قبل {d}." : $" A reply is due by {d}.") : string.Empty;

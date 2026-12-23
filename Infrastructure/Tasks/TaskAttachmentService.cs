@@ -76,14 +76,6 @@ internal sealed class TaskAttachmentService(
     private async Task AuditDownloadAsync(Ctx c, TaskAttachment a, CancellationToken ct)
     {
         var id = a.Id.ToString();
-        var me = Me;
-        if (c.Settings.RestrictedViewAuditMinutes > 0)
-        {
-            var since = Now.AddMinutes(-c.Settings.RestrictedViewAuditMinutes);
-            if (await db.AuditLogs.AnyAsync(x => x.Action == AuditAction.WorkItemAttachmentDownloaded && x.EntityId == id && x.UserId == me
-                                                 && x.TimestampUtc > since, ct))
-                return;
-        }
         await audit.LogAsync(AuditAction.WorkItemAttachmentDownloaded, AuditOutcome.Success, "TaskAttachment", id,
             $"Opened a file of task {c.Task.Reference}.", newValues: new { c.Task.Reference, a.Sha256, a.SizeBytes }, ct: ct);
     }

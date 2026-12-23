@@ -72,19 +72,10 @@ internal sealed class WorkItemAttachmentService(
         return new AttachmentContent(path, a.ContentType, a.OriginalName, a.Sha256, item.Confidentiality == Confidentiality.Internal, inline);
     }
 
-    /// <summary>Downloads of confidential / restricted files are audited, throttled like restricted views (09 §6).</summary>
+    /// <summary>Downloads of confidential / restricted files are audited, every time.</summary>
     private async Task AuditDownloadAsync(WorkItem item, WorkItemAttachment a, CancellationToken ct)
     {
-        var settings = await settingsStore.GetAsync(ct);
         var id = a.Id.ToString();
-        var me = Me;
-        if (settings.RestrictedViewAuditMinutes > 0)
-        {
-            var since = Now.AddMinutes(-settings.RestrictedViewAuditMinutes);
-            if (await db.AuditLogs.AnyAsync(x => x.Action == AuditAction.WorkItemAttachmentDownloaded && x.EntityId == id && x.UserId == me
-                                                 && x.TimestampUtc > since, ct))
-                return;
-        }
         await audit.LogAsync(AuditAction.WorkItemAttachmentDownloaded, AuditOutcome.Success, "WorkItemAttachment", id,
             $"Opened a file of work item {item.Reference}.", newValues: new { item.Reference, a.Sha256, a.SizeBytes }, ct: ct);
     }

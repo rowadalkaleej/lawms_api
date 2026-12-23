@@ -20,6 +20,8 @@ internal sealed class RoutingQueryService(
     ICurrentUser currentUser,
     IWorkItemAccess itemAccess,
     RoutingSubjects subjects,
+    ICorrespondenceAccess correspondence,
+    IReportAccess reports,
     RoutingSettingsStore settingsStore,
     RoutingCountsCache countsCache,
     AppCalendar calendar,
@@ -35,10 +37,15 @@ internal sealed class RoutingQueryService(
     private Guid Me => currentUser.UserId;
     private WorkItemViewer Viewer => itemAccess.CurrentViewer;
 
+    /// <summary>Routings of records the viewer can still see. Letters and reports have their own people, not only the item's.</summary>
     private IQueryable<Routing> Visible(WorkItemViewer viewer)
     {
         var hidden = itemAccess.HiddenIds(viewer);
-        return db.Routings.AsNoTracking().Where(r => r.WorkItemId == null || !hidden.Contains(r.WorkItemId.Value));
+        var letters = correspondence.Visible(db.Letters, viewer).Select(l => l.Id);
+        var hiddenReports = reports.HiddenIds(viewer);
+        return db.Routings.AsNoTracking().Where(r => (r.WorkItemId == null || !hidden.Contains(r.WorkItemId.Value))
+            && (r.SubjectKind != RoutingSubjectKinds.Correspondence || letters.Contains(r.SubjectId))
+            && (r.SubjectKind != RoutingSubjectKinds.Report || !hiddenReports.Contains(r.SubjectId)));
     }
 
     private IQueryable<Routing> Mine()
@@ -149,7 +156,7 @@ internal sealed class RoutingQueryService(
 
     private IReadOnlyList<string> Allowed(Routing r, RoutingSubject s, RoutingSettings settings) =>
         RoutingPolicy.AllowedActions(new RoutingFacts(r.Purpose, r.Status, r.CancelCause, r.RequiresAck, r.IsAcknowledged,
-            r.FromUserId == Me, r.ToUserId == Me, settings.AllowForward, s.State));
+            r.FromUserId == Me, r.ToUserId == Me, settings.AllowForward, s.State, s.Kind == RoutingSubjectKinds.Correspondence));
 
     // ── sent ──
 
@@ -158,8 +165,8 @@ internal sealed class RoutingQueryService(
         var page = Math.Max(1, query.Page);
         var size = Math.Clamp(query.PageSize, 10, 100);
         var me = Me;
-        var hidden = itemAccess.HiddenIds(Viewer);
-        var sends = db.RoutingSends.AsNoTracking().Where(s => s.FromUserId == me && (s.WorkItemId == null || !hidden.Contains(s.WorkItemId.Value)));
+        var visible = Visible(Viewer).Where(r => r.FromUserId == me).Select(r => r.SendId);
+        var sends = db.RoutingSends.AsNoTracking().Where(s => s.FromUserId == me && visible.Contains(s.Id));
         if (!string.IsNullOrWhiteSpace(query.Purpose)) sends = sends.Where(s => s.Purpose == query.Purpose);
         if (!string.IsNullOrWhiteSpace(query.Kind)) sends = sends.Where(s => s.SubjectKind == query.Kind);
         if (!string.IsNullOrWhiteSpace(query.Q))
@@ -328,11 +335,8 @@ internal sealed class RoutingQueryService(
     {
         var s = await subjects.LoadAsync(subjectKind, subjectId, Viewer, ct);
         if (s is null) return RoutingErrors.SubjectNotFound;
-        string? role = null;
-        if (s.WorkItemId is { } itemId)
-            role = await db.WorkItemPeople.AsNoTracking().Where(p => p.WorkItemId == itemId && p.UserId == Me).Select(p => p.Role).FirstOrDefaultAsync(ct);
         var purposes = s.Routable
-            ? RoutingPolicy.SendablePurposes(new RoutingSenderFacts(s.Kind, role, s.ItemOwnerId == Me, s.TaskAssigneeId == Me), Viewer)
+            ? RoutingPolicy.SendablePurposes(await subjects.SenderFactsAsync(s, Viewer, false, ct), Viewer)
             : [];
         var d = await db.Routings.AsNoTracking()
             .Where(r => r.SubjectKind == s.Kind && r.SubjectId == s.Id && r.Purpose == RoutingPurposes.Delegation

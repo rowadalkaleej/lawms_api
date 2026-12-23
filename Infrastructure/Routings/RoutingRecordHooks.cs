@@ -12,8 +12,7 @@ namespace Infrastructure.Routings;
 internal sealed class RoutingRecordHooks(
     ApplicationDbContext db,
     RoutingSubjects subjects,
-    RoutingEffects effects,
-    PermissionHolders holders) : IWorkItemLifecycleHook, ITaskLifecycleHook
+    RoutingEffects effects) : IWorkItemLifecycleHook, ITaskLifecycleHook
 {
     // ── work items ──
 
@@ -69,7 +68,8 @@ internal sealed class RoutingRecordHooks(
             var r = byId[p.SubjectId];
             if (!loaded.TryGetValue((r.SubjectKind, r.SubjectId), out var s)) continue;
             // The item row is changed but not saved yet: use its new level.
-            var (en, ar) = RoutingTexts.PendingTitle(r, s with { Confidentiality = item.Confidentiality });
+            var level = s.Kind == RoutingSubjectKinds.Correspondence ? Confidentiality.OfLetter(item.Confidentiality) : item.Confidentiality;
+            var (en, ar) = RoutingTexts.PendingTitle(r, s with { Confidentiality = level });
             p.Retitle(en, ar);
         }
     }
@@ -88,11 +88,7 @@ internal sealed class RoutingRecordHooks(
     public async Task OnPeopleRemovedAsync(WorkItem item, IReadOnlyCollection<Guid> removed, CancellationToken ct = default)
     {
         if (item.Confidentiality == Confidentiality.Internal || removed.Count == 0) return;
-        var losing = removed.ToHashSet();
-        if (item.Confidentiality == Confidentiality.Confidential)
-            losing.ExceptWith(await holders.AmongAsync(Permissions.Records.ViewConfidential, removed, ct));
-        if (losing.Count == 0) return;
-        var ids = losing.ToList();
+        var ids = removed.ToList();
         var open = await db.Routings.Where(r => r.WorkItemId == item.Id && ids.Contains(r.ToUserId)
                                                 && (r.Status == RoutingStatuses.Received || r.Status == RoutingStatuses.InAction)).ToListAsync(ct);
         await CancelAsync(open, RoutingCancelCauses.AccessRemoved, null, ct);
