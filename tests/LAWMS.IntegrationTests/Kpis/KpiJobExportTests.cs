@@ -171,7 +171,7 @@ public sealed class KpiJobExportTests(LawmsApiFactory factory)
         var ids = await ComplexTasksAsync(lead, worker.Id, Math.Max(8, threshold));          // 8 complex = 24 points > 20
         foreach (var id in ids.Take(threshold))
             await _data.ExecuteAsync(db => db.Database.ExecuteSqlAsync(
-                $"UPDATE lawms.tasks SET start_date = current_date - 30, due_date = current_date - 3, original_due_date = current_date - 3 WHERE id = {id}"));
+                $"UPDATE lawms.tasks SET start_date = (now() AT TIME ZONE 'Asia/Riyadh')::date - 30, due_date = (now() AT TIME ZONE 'Asia/Riyadh')::date - 3, original_due_date = (now() AT TIME ZONE 'Asia/Riyadh')::date - 3 WHERE id = {id}"));
 
         await using (var scope = factory.Services.CreateAsyncScope())
         {

@@ -104,7 +104,7 @@ public sealed class KpiQueryTests(LawmsApiFactory factory)
                 Priorities.Medium, complexity, null, due, 4m, null, null, false, false));
 
     private Task SetDueAsync(Guid taskId, int daysFromToday) => _data.ExecuteAsync(db => db.Database.ExecuteSqlAsync(
-        $"UPDATE lawms.tasks SET start_date = current_date - 30, due_date = current_date + {daysFromToday}, original_due_date = current_date + {daysFromToday} WHERE id = {taskId}"));
+        $"UPDATE lawms.tasks SET start_date = (now() AT TIME ZONE 'Asia/Riyadh')::date - 30, due_date = (now() AT TIME ZONE 'Asia/Riyadh')::date + {daysFromToday}, original_due_date = (now() AT TIME ZONE 'Asia/Riyadh')::date + {daysFromToday} WHERE id = {taskId}"));
 
     [Fact]
     public async Task Workload_totals_count_confidential_work_but_lists_never_name_it()

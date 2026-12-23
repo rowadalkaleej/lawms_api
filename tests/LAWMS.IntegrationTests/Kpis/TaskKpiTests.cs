@@ -157,7 +157,7 @@ public sealed class TaskKpiTests(LawmsApiFactory factory)
         var item = await ItemAsync(owner, members: [supervisor.Id, worker.Id]);
         var task = await TaskAsync(owner, item.Id, worker.Id);
         await _data.ExecuteAsync(db => db.Database.ExecuteSqlAsync(
-            $"UPDATE lawms.tasks SET start_date = current_date - 10, due_date = current_date - 3, original_due_date = current_date - 3 WHERE id = {task.Id}"));
+            $"UPDATE lawms.tasks SET start_date = (now() AT TIME ZONE 'Asia/Riyadh')::date - 10, due_date = (now() AT TIME ZONE 'Asia/Riyadh')::date - 3, original_due_date = (now() AT TIME ZONE 'Asia/Riyadh')::date - 3 WHERE id = {task.Id}"));
         await FinishAsync(task, worker);
         var fact = (await FactsAsync(task.Id)).Single(f => f.Kind == KpiFactKinds.TaskFinished);
         fact.OnTime.Should().BeFalse();
@@ -274,7 +274,7 @@ public sealed class TaskKpiTests(LawmsApiFactory factory)
         var worker = await PersonAsync([.. Employee, P.Tasks.ExtendDeadline]);
         var task = await TaskAsync(lead, null, worker.Id);
         await _data.ExecuteAsync(db => db.Database.ExecuteSqlAsync(
-            $"UPDATE lawms.tasks SET start_date = current_date - 10, due_date = current_date - 3, original_due_date = current_date - 3 WHERE id = {task.Id}"));
+            $"UPDATE lawms.tasks SET start_date = (now() AT TIME ZONE 'Asia/Riyadh')::date - 10, due_date = (now() AT TIME ZONE 'Asia/Riyadh')::date - 3, original_due_date = (now() AT TIME ZONE 'Asia/Riyadh')::date - 3 WHERE id = {task.Id}"));
         await FinishAsync(task, worker);
         var asked = await OkAsync<DelayExcuseState>(HttpMethod.Post, $"/api/tasks/{task.Id}/delay-excuse", worker,
             new DelayExcuseRequest(DelayExcuseReasons.Other, "Waiting for the signed copy."));
