@@ -108,7 +108,7 @@ internal sealed partial class CorrespondenceService
 
         var title = Clean(r.Title) ?? $"Follow up: {letter.Subject}";
         if (title.Length > CorrespondenceLimits.FollowUpTitleMax) title = title[..CorrespondenceLimits.FollowUpTitleMax];
-        var created = await tasks.CreateAsync(new CreateTaskRequest(title, Clean(r.Description) ?? $"From letter {letter.Reference}.",
+        var created = await tasks.CreateAsync(new CreateTaskRequest(title, Clean(r.Description),
             r.TypeId ?? await DefaultFollowUpTypeAsync(ct), workItemId, null, r.AssigneeId, r.RequiresReview, null, null, r.Priority ?? Priorities.Medium,
             r.Complexity ?? TaskComplexities.Moderate, null, r.DueDate, null, null, null, false, r.ConfirmAddToWorkItem), ct);
         if (created.IsFailure) return created.Error;
