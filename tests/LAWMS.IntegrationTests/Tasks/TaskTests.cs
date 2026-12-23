@@ -29,7 +29,7 @@ public sealed class TaskTests(LawmsApiFactory factory)
     private static readonly string[] Supervisor = [P.WorkItems.Read, P.WorkItems.Create, P.Tasks.Read, P.Tasks.Create, P.Reviews.Perform];
     private static readonly string[] Lead =
         [P.WorkItems.Read, P.WorkItems.Create, P.WorkItems.Manage, P.Tasks.Read, P.Tasks.Create, P.Tasks.Assign, P.Tasks.ReadAll,
-         P.Tasks.Archive, P.Tasks.Delete, P.Reviews.Perform, P.Records.ViewConfidential];
+         P.Tasks.Archive, P.Tasks.Delete, P.Reviews.Perform];
 
     private sealed record Person(ApplicationUser User, string Token)
     {

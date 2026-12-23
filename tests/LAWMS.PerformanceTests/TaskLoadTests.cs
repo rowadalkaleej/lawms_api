@@ -29,7 +29,7 @@ public sealed class TaskLoadTests(PerformanceApiFactory factory) : IClassFixture
     {
         var data = factory.Data;
         var employee = await data.CreateUserWithPermissionsAsync(P.WorkItems.Read, P.Tasks.Read, P.Tasks.Create);
-        var leader = await data.CreateUserWithPermissionsAsync(P.WorkItems.Read, P.WorkItems.Manage, P.Records.ViewConfidential,
+        var leader = await data.CreateUserWithPermissionsAsync(P.WorkItems.Read, P.WorkItems.Manage,
             P.Tasks.Read, P.Tasks.Create, P.Tasks.ReadAll, P.Tasks.Assign, P.Reviews.Perform);
         var users = new List<Guid> { employee.Id, leader.Id };
         for (var i = 0; i < 28; i++)

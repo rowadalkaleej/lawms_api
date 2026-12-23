@@ -154,14 +154,13 @@ public sealed class WorkItemDomainTests
     }
 
     [Theory]
-    [InlineData(Confidentiality.Internal, false, false, true)]
-    [InlineData(Confidentiality.Confidential, false, false, false)]
-    [InlineData(Confidentiality.Confidential, false, true, true)]
-    [InlineData(Confidentiality.Confidential, true, false, true)]
-    [InlineData(Confidentiality.Restricted, false, true, false)]
-    [InlineData(Confidentiality.Restricted, true, false, true)]
-    public void Visibility_truth_table(string level, bool onItem, bool viewConfidential, bool visible) =>
-        Confidentiality.CanSee(level, onItem, viewConfidential).Should().Be(visible);
+    [InlineData(Confidentiality.Internal, false, true)]
+    [InlineData(Confidentiality.Confidential, false, false)]
+    [InlineData(Confidentiality.Confidential, true, true)]
+    [InlineData(Confidentiality.Restricted, false, false)]
+    [InlineData(Confidentiality.Restricted, true, true)]
+    public void Visibility_truth_table(string level, bool isAssigned, bool visible) =>
+        Confidentiality.CanSee(level, isAssigned).Should().Be(visible);
 
     private static WorkItemViewer Viewer(params string[] permissions) =>
         new(Guid.NewGuid(), new HashSet<string>(permissions) { Permissions.WorkItems.Read });
@@ -191,7 +190,7 @@ public sealed class WorkItemDomainTests
     public void Manager_acts_as_owner_requests_updates_and_archives_finished_items()
     {
         var manager = Viewer(Permissions.WorkItems.Manage, Permissions.WorkItems.Transfer, Permissions.WorkItems.Archive,
-            Permissions.WorkItems.Delete, Permissions.Records.ViewConfidential);
+            Permissions.WorkItems.Delete);
         var open = WorkItemPolicy.AllowedActions(State(WorkItemStatuses.InProgress, Guid.NewGuid(), null), manager);
         open.Should().Contain([WorkItemActions.Edit, WorkItemActions.Transfer, WorkItemActions.RequestUpdate, WorkItemActions.Close]);
         open.Should().NotContain(WorkItemActions.Archive);
@@ -204,13 +203,13 @@ public sealed class WorkItemDomainTests
     }
 
     [Fact]
-    public void Restricted_item_gives_nothing_to_a_manager_who_is_not_on_it()
+    public void Confidential_and_restricted_items_give_nothing_to_a_manager_who_is_not_on_them()
     {
-        var manager = Viewer(Permissions.WorkItems.Manage, Permissions.Records.ViewConfidential, Permissions.WorkItems.Delete);
+        var manager = Viewer(Permissions.WorkItems.Manage, Permissions.WorkItems.Delete);
         WorkItemPolicy.AllowedActions(State(WorkItemStatuses.Open, Guid.NewGuid(), null, Confidentiality.Restricted), manager)
             .Should().BeEmpty();
         WorkItemPolicy.AllowedActions(State(WorkItemStatuses.Open, Guid.NewGuid(), null, Confidentiality.Confidential), manager)
-            .Should().NotBeEmpty();
+            .Should().BeEmpty();
     }
 
     [Fact]

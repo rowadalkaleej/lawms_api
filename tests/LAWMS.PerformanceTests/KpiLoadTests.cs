@@ -31,8 +31,7 @@ public sealed class KpiLoadTests(PerformanceApiFactory factory) : IClassFixture<
         var data = factory.Data;
         string[] staff = [P.WorkItems.Read, P.WorkItems.Create, P.Tasks.Read, P.Tasks.Create];
         // A lead who sees confidential records and one who doesn't (rule V then hides ~14% of items).
-        var manager = await data.CreateUserWithPermissionsAsync([.. staff, P.Workload.View, P.Performance.ViewTeam, P.Dashboard.View,
-            P.Records.ViewConfidential, P.Tasks.ReadAll, P.WorkItems.Manage]);
+        var manager = await data.CreateUserWithPermissionsAsync([.. staff, P.Workload.View, P.Performance.ViewTeam, P.Dashboard.View, P.Tasks.ReadAll, P.WorkItems.Manage]);
         var lead = await data.CreateUserWithPermissionsAsync([.. staff, P.Workload.View, P.Performance.ViewTeam, P.Dashboard.View]);
         var users = new List<Guid> { manager.Id, lead.Id };
         while (users.Count < People)

@@ -24,9 +24,9 @@ public sealed class WorkItemArchiveDeleteTests(LawmsApiFactory factory)
     private static readonly CancellationToken Ct = CancellationToken.None;
 
     private static readonly string[] Employee = [P.WorkItems.Read, P.WorkItems.Create];
-    private static readonly string[] Leader = [P.WorkItems.Read, P.WorkItems.Create, P.WorkItems.Manage, P.WorkItems.Archive, P.Records.ViewConfidential];
+    private static readonly string[] Leader = [P.WorkItems.Read, P.WorkItems.Create, P.WorkItems.Manage, P.WorkItems.Archive];
     private static readonly string[] Manager =
-        [P.WorkItems.Read, P.WorkItems.Create, P.WorkItems.Manage, P.WorkItems.Archive, P.WorkItems.Delete, P.Records.ViewConfidential];
+        [P.WorkItems.Read, P.WorkItems.Create, P.WorkItems.Manage, P.WorkItems.Archive, P.WorkItems.Delete];
 
     private sealed record Person(ApplicationUser User, string Token)
     {

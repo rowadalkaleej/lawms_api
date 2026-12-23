@@ -32,7 +32,7 @@ public sealed class ReportLoadTests(PerformanceApiFactory factory) : IClassFixtu
         var data = factory.Data;
         string[] writer = [P.WorkItems.Read, P.Tasks.Read, P.Reports.Read, P.Reports.Create];
         var employee = await data.CreateUserWithPermissionsAsync(writer);
-        var leader = await data.CreateUserWithPermissionsAsync(P.WorkItems.Read, P.WorkItems.Manage, P.Records.ViewConfidential, P.Tasks.Read,
+        var leader = await data.CreateUserWithPermissionsAsync(P.WorkItems.Read, P.WorkItems.Manage, P.Tasks.Read,
             P.Reports.Read, P.Reports.Create, P.Reports.Manage, P.Reports.Issue);
         var users = new List<Guid> { employee.Id, leader.Id };
         for (var i = 0; i < 28; i++)

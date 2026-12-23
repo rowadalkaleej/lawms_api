@@ -80,19 +80,19 @@ public class CorrespondenceDomainTests
         {
             "incoming", S.Registered,
             [A.Edit, A.ChangeDeadline, A.Start, A.Reply, A.Close, A.Cancel, A.Link, A.Forward, A.Attach, A.ManageFiles, A.CreateFollowUp],
-            [A.Edit, A.Forward, A.Attach, A.ManageFiles],
+            [A.Edit, A.Attach, A.ManageFiles],
             [A.Edit, A.ChangeDeadline, A.Start, A.Reply, A.Close, A.Cancel, A.ChangeResponsible, A.Link, A.Forward, A.Attach, A.ManageFiles, A.CreateFollowUp]
         },
         {
             "incoming", S.InProgress,
             [A.Edit, A.ChangeDeadline, A.Reply, A.Close, A.Cancel, A.Link, A.Forward, A.Attach, A.ManageFiles, A.CreateFollowUp],
-            [A.Forward],
+            [],
             [A.Edit, A.ChangeDeadline, A.Reply, A.Close, A.Cancel, A.ChangeResponsible, A.Link, A.Forward, A.Attach, A.ManageFiles, A.CreateFollowUp]
         },
         {
             "incoming", S.Responded,
             [A.Reply, A.Close, A.Link, A.Forward, A.Attach, A.CreateFollowUp],
-            [A.Forward],
+            [],
             [A.Reply, A.Close, A.Link, A.Forward, A.Attach, A.CreateFollowUp]
         },
         {
@@ -105,31 +105,31 @@ public class CorrespondenceDomainTests
         {
             "outgoing", S.Draft,
             [A.Edit, A.Submit, A.Cancel, A.Link, A.Forward, A.Attach, A.ManageFiles, A.CreateFollowUp],
-            [A.Edit, A.Forward, A.Attach, A.ManageFiles],
+            [A.Edit, A.Attach, A.ManageFiles],
             [A.Edit, A.Submit, A.Cancel, A.ChangeResponsible, A.Link, A.Forward, A.Attach, A.ManageFiles, A.CreateFollowUp]
         },
         {
             "internal", S.Draft,
-            [A.Edit, A.Submit, A.MarkSent, A.Cancel, A.Link, A.Forward, A.Attach, A.ManageFiles, A.CreateFollowUp],
-            [A.Edit, A.Forward, A.Attach, A.ManageFiles],
-            [A.Edit, A.Submit, A.MarkSent, A.Cancel, A.ChangeResponsible, A.Link, A.Forward, A.Attach, A.ManageFiles, A.CreateFollowUp]
+            [A.Edit, A.Submit, A.Cancel, A.Link, A.Forward, A.Attach, A.ManageFiles, A.CreateFollowUp],
+            [A.Edit, A.Attach, A.ManageFiles],
+            [A.Edit, A.Submit, A.Cancel, A.ChangeResponsible, A.Link, A.Forward, A.Attach, A.ManageFiles, A.CreateFollowUp]
         },
         {
             "outgoing", S.InApproval,
             [A.Recall, A.Cancel, A.Link, A.Forward, A.CreateFollowUp],
-            [A.Forward],
+            [],
             [A.Recall, A.Cancel, A.ChangeResponsible, A.Link, A.Forward, A.CreateFollowUp]
         },
         {
             "outgoing", S.Approved,
             [A.Recall, A.MarkSent, A.Cancel, A.Link, A.Forward, A.CreateFollowUp],
-            [A.Forward],
+            [],
             [A.Recall, A.MarkSent, A.Cancel, A.ChangeResponsible, A.Link, A.Forward, A.CreateFollowUp]
         },
         {
             "outgoing", S.Sent,
             [A.Reply, A.Link, A.Forward, A.Attach, A.CreateFollowUp],
-            [A.Reply, A.Forward],
+            [],
             [A.Reply, A.Link, A.Forward, A.Attach, A.CreateFollowUp, A.Archive]
         },
         { "outgoing", S.Cancelled, [], [], [A.Archive] },
@@ -151,7 +151,7 @@ public class CorrespondenceDomainTests
         var l = InState("incoming", S.Closed);
         Assert.True(l.Archive(Other, "Finished", Now).IsSuccess);
         Assert.Equal([A.Unarchive], Actions(l, Other, ManagerPerms));
-        Assert.Equal(CorrespondenceErrors.Archived, l.Reopen("Again", Now).Error);
+        Assert.Equal(CorrespondenceErrors.Archived, l.Reopen("Again", null, Now).Error);
         var viewer = new WorkItemViewer(Other, ManagerPerms.ToHashSet());
         Assert.Empty(CorrespondencePolicy.AllowedActions(Facts(l, Other, itemArchived: true), viewer));
         Assert.Equal(CorrespondenceErrors.ArchiveNotAllowed, InState("incoming", S.InProgress).Archive(Other, "Finished", Now).Error);
@@ -169,8 +169,12 @@ public class CorrespondenceDomainTests
         Assert.Equal(S.Draft, l.Status);
 
         Assert.True(l.Submit(Approver, Other, Now).IsSuccess);
-        Assert.True(CorrespondencePolicy.CanDecide(Facts(l, Approver)));
-        Assert.False(CorrespondencePolicy.CanDecide(Facts(l, Other)));
+        Assert.True(CorrespondencePolicy.CanDecide(Facts(l, Approver), new WorkItemViewer(Approver, new HashSet<string> { Permissions.Approvals.Perform })));
+        Assert.False(CorrespondencePolicy.CanDecide(Facts(l, Other), new WorkItemViewer(Other, ManagerPerms.ToHashSet())));
+        // Q4: the right is checked again at the decision; Q11: someone who changed the letter never approves it.
+        Assert.False(CorrespondencePolicy.CanDecide(Facts(l, Approver), new WorkItemViewer(Approver, new HashSet<string>())));
+        Assert.False(CorrespondencePolicy.CanDecide(Facts(l, Approver) with { ViewerChangedIt = true },
+            new WorkItemViewer(Approver, new HashSet<string> { Permissions.Approvals.Perform })));
         Assert.Equal(CorrespondenceErrors.ResponsibleIsApprover, l.ChangeResponsible(Approver, Now).Error);
     }
 
@@ -188,7 +192,7 @@ public class CorrespondenceDomainTests
         Assert.Null(l.ApprovedAtUtc);
         Assert.Equal(CorrespondenceErrors.ApprovalRequired, l.MarkSent(Today, Now).Error);
 
-        Assert.True(New("internal", "sent").MarkSent(Today, Now).IsSuccess);   // Q10: optional for internal
+        Assert.Equal(CorrespondenceErrors.ApprovalRequired, New("internal", "sent").MarkSent(Today, Now).Error);   // Q10: internal letters too
     }
 
     // ── replies (CR6, CR8) ──
@@ -205,7 +209,7 @@ public class CorrespondenceDomainTests
         Assert.False(answered.AwaitsReply);
         Assert.False(answered.MarkAnswered(Now));
         Assert.True(answered.Close(null, Now).IsSuccess);
-        Assert.True(answered.Reopen("More questions", Now).IsSuccess);
+        Assert.True(answered.Reopen("More questions", Today.AddDays(5), Now).IsSuccess);
         Assert.Null(answered.ClosedAtUtc);
         Assert.Equal(S.InProgress, answered.Status);
     }
@@ -226,7 +230,12 @@ public class CorrespondenceDomainTests
     [InlineData(RoutingPurposes.Delegation, false)]
     [InlineData(RoutingPurposes.Transfer, false)]
     public void Letters_are_forwarded_for_three_purposes(string purpose, bool allowed) =>
-        Assert.Equal(allowed, RoutingPolicy.CanSend(purpose, new RoutingSenderFacts(RoutingSubjectKinds.Correspondence, WorkItemRoles.Owner, true, false),
+        Assert.Equal(allowed, RoutingPolicy.CanSend(purpose, new RoutingSenderFacts(RoutingSubjectKinds.Correspondence, WorkItemRoles.Owner, true, false, true),
+            new WorkItemViewer(Other, new HashSet<string> { Permissions.Inbox.Read, Permissions.WorkItems.Transfer, Permissions.WorkItems.Manage })));
+
+    [Fact]
+    public void Someone_without_a_role_on_the_letter_forwards_nothing() =>
+        Assert.False(RoutingPolicy.CanSend(RoutingPurposes.Information, new RoutingSenderFacts(RoutingSubjectKinds.Correspondence, WorkItemRoles.Owner, true, false),
             new WorkItemViewer(Other, new HashSet<string> { Permissions.Inbox.Read, Permissions.WorkItems.Transfer, Permissions.WorkItems.Manage })));
 
     [Fact]

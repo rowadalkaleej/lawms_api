@@ -28,7 +28,7 @@ public sealed class RoutingTests(LawmsApiFactory factory)
     private static readonly string[] Employee = [P.Inbox.Read, P.WorkItems.Read, P.WorkItems.Create, P.Tasks.Read, P.Tasks.Create];
     private static readonly string[] Lead =
         [P.Inbox.Read, P.WorkItems.Read, P.WorkItems.Create, P.WorkItems.Manage, P.WorkItems.Transfer, P.Tasks.Read, P.Tasks.Create, P.Tasks.Assign,
-         P.Reviews.Perform, P.Records.ViewConfidential];
+         P.Reviews.Perform];
 
     private sealed record Person(ApplicationUser User, string Token)
     {

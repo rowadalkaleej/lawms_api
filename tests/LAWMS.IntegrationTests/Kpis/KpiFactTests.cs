@@ -26,8 +26,7 @@ public sealed class KpiFactTests(LawmsApiFactory factory)
     private static readonly string[] Supervisor = [.. Employee, P.Reviews.Perform];
     private static readonly string[] Manager =
         [P.Inbox.Read, P.WorkItems.Read, P.WorkItems.Create, P.WorkItems.Manage, P.WorkItems.Archive, P.WorkItems.Delete,
-         P.WorkItems.CloseWithoutApproval, P.Tasks.Read, P.Tasks.Create, P.Tasks.Assign, P.Tasks.ReadAll, P.Tasks.Archive, P.Tasks.Delete,
-         P.Records.ViewConfidential];
+         P.WorkItems.CloseWithoutApproval, P.Tasks.Read, P.Tasks.Create, P.Tasks.Assign, P.Tasks.ReadAll, P.Tasks.Archive, P.Tasks.Delete];
 
     private sealed record Person(ApplicationUser User, string Token)
     {

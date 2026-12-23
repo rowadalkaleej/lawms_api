@@ -34,7 +34,7 @@ public sealed class CorrespondenceLoadTests(PerformanceApiFactory factory) : ICl
         var data = factory.Data;
         string[] writer = [P.WorkItems.Read, P.Tasks.Read, P.Correspondence.Read, P.Correspondence.Create, P.Approvals.Perform];
         var employee = await data.CreateUserWithPermissionsAsync(writer);
-        var leader = await data.CreateUserWithPermissionsAsync([.. writer, P.WorkItems.Manage, P.Records.ViewConfidential, P.Correspondence.Manage]);
+        var leader = await data.CreateUserWithPermissionsAsync([.. writer, P.WorkItems.Manage, P.Correspondence.Manage]);
         var users = new List<Guid> { employee.Id, leader.Id };
         for (var i = 0; i < 28; i++)
             users.Add((await data.CreateUserWithPermissionsAsync(writer)).Id);

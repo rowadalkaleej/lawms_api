@@ -31,7 +31,7 @@ public sealed class ReportIntegrationTests(LawmsApiFactory factory)
     private static readonly string[] Reader = [P.WorkItems.Read, P.Tasks.Read, P.Reports.Read, P.Inbox.Read];
     private static readonly string[] Manager =
         [P.WorkItems.Read, P.WorkItems.Create, P.WorkItems.Manage, P.Tasks.Read, P.Tasks.Create, P.Reports.Read, P.Reports.Create, P.Reports.Manage,
-         P.Reports.Issue, P.Reports.Archive, P.WorkItems.CloseWithoutApproval, P.WorkItems.Archive, P.Reports.Delete, P.ReportTemplates.Manage, P.Records.ViewConfidential];
+         P.Reports.Issue, P.Reports.Archive, P.WorkItems.CloseWithoutApproval, P.WorkItems.Archive, P.Reports.Delete, P.ReportTemplates.Manage];
 
     private sealed record Person(ApplicationUser User, string Token)
     {

@@ -119,7 +119,9 @@ public sealed class CorrespondenceLinkTests(LawmsApiFactory factory) : Correspon
         options.Purposes.Should().BeEquivalentTo([RoutingPurposes.Action, RoutingPurposes.Response, RoutingPurposes.Information]);
         var preview = await OkAsync<RoutingPreview>(HttpMethod.Post, "/api/routings/preview", worker,
             new PreviewRoutingRequest(RoutingSubjectKinds.Correspondence, letter.Id, RoutingPurposes.Action, [colleague.Id, noLetters.Id]));
-        preview.Ok.Should().ContainSingle(u => u.Id == colleague.Id);
+        preview.WillBeAdded.Should().ContainSingle(u => u.Id == colleague.Id, "the forward gives them access, so the sender confirms it");
+        await FailAsync("Routing.RecipientNoAccess", HttpMethod.Post, "/api/routings", worker, new SendRoutingRequest(RoutingSubjectKinds.Correspondence,
+            letter.Id, RoutingPurposes.Action, [colleague.Id], null, null, null, null, false));
         preview.Refused.Should().ContainSingle(r => r.UserId == noLetters.Id);
 
         var action = (await ForwardAsync(worker, letter.Id, colleague)).Routings.Single();
@@ -172,7 +174,7 @@ public sealed class CorrespondenceLinkTests(LawmsApiFactory factory) : Correspon
         await OkAsync<VersionResponse>(HttpMethod.Post, $"/api/work-items/{item.Id}/archive", manager,
             new ReasonRequest("Finished work.", (await ItemDetailAsync(item.Reference, manager)).Version));
         (await DetailAsync(letter.Reference, manager)).AllowedActions.Should().BeEmpty();
-        await RefusedAsync("Correspondence.Archived", letter, "reopen", manager, v => new ReasonRequest("Not possible", v), HttpStatusCode.Conflict);
+        await RefusedAsync("Correspondence.Archived", letter, "reopen", manager, v => new ReopenLetterRequest("Not possible", null, true, v), HttpStatusCode.Conflict);
     }
 
     [Fact]
@@ -185,7 +187,7 @@ public sealed class CorrespondenceLinkTests(LawmsApiFactory factory) : Correspon
         var letter = await RegisterAsync(owner, Outgoing(await TodayAsync(owner), responsible.Id, item.Id));
         await FileAsync(responsible, letter.Id);
         await DoAsync(letter, "submit", responsible, v => new SubmitLetterRequest(approver.Id, v));
-        (await PendingAsync(letter.Id)).Single().TitleEn.Should().Contain("Our answer");
+        (await PendingAsync(letter.Id)).Single().TitleEn.Should().NotContain("Our answer", "reminders show the reference only");
 
         await OkAsync<VersionResponse>(HttpMethod.Put, $"/api/work-items/{item.Id}/confidentiality", owner,
             new ChangeConfidentialityRequest(Confidentiality.Confidential, null, (await ItemDetailAsync(item.Reference, owner)).Version));
@@ -209,7 +211,6 @@ public sealed class CorrespondenceLinkTests(LawmsApiFactory factory) : Correspon
         var plain = await ItemAsync(worker);
         var letter = await RegisterAsync(worker, Incoming(today, workItem: secret.Id));
 
-        await FailAsync("Correspondence.FollowUpNeedsItem", HttpMethod.Post, Url(letter.Id, "follow-up"), worker, new LetterFollowUpRequest(TypeId: type, WithoutWorkItem: true));
         await FailAsync("Correspondence.FollowUpNeedsItem", HttpMethod.Post, Url(letter.Id, "follow-up"), worker, new LetterFollowUpRequest(TypeId: type, WorkItemId: plain.Id));
         var made = await OkAsync<LetterFollowUpResponse>(HttpMethod.Post, Url(letter.Id, "follow-up"), worker, new LetterFollowUpRequest(TypeId: type));
         var task = await OkAsync<TaskDetail>(HttpMethod.Get, $"/api/tasks/{made.TaskReference}", worker);
@@ -218,8 +219,9 @@ public sealed class CorrespondenceLinkTests(LawmsApiFactory factory) : Correspon
         (await DetailAsync(letter.Reference, worker)).FollowUps.Should().ContainSingle(f => f.Id == made.TaskId);
 
         var open = await RegisterAsync(worker, Incoming(today));
-        await FailAsync("Correspondence.NotAllowed", HttpMethod.Post, Url(open.Id, "follow-up"), reader, new LetterFollowUpRequest(TypeId: type));
-        await OkAsync<LetterFollowUpResponse>(HttpMethod.Post, Url(open.Id, "follow-up"), worker, new LetterFollowUpRequest(TypeId: type));
+        await FailAsync("Correspondence.NotFound", HttpMethod.Post, Url(open.Id, "follow-up"), reader, new LetterFollowUpRequest(TypeId: type));
+        await FailAsync("Correspondence.FollowUpNeedsItem", HttpMethod.Post, Url(open.Id, "follow-up"), worker, new LetterFollowUpRequest(TypeId: type));
+        await OkAsync<LetterFollowUpResponse>(HttpMethod.Post, Url(open.Id, "follow-up"), worker, new LetterFollowUpRequest(TypeId: type, WorkItemId: secret.Id));
 
         // a letter registered on a task belongs to the task's work item
         var onTask = await RegisterAsync(worker, Incoming(today) with { TaskId = made.TaskId });
@@ -228,7 +230,7 @@ public sealed class CorrespondenceLinkTests(LawmsApiFactory factory) : Correspon
     }
 
     [Fact]
-    public async Task Deleting_the_work_item_removes_its_letters_with_files_and_reminders()
+    public async Task A_work_item_with_letters_cannot_be_deleted()
     {
         var manager = await PersonAsync(Manager);
         var item = await ItemAsync(manager);
@@ -244,9 +246,9 @@ public sealed class CorrespondenceLinkTests(LawmsApiFactory factory) : Correspon
 
         var response = await SendAsync(HttpMethod.Delete, $"/api/work-items/{item.Id}", manager,
             new DeleteWorkItemRequest("No longer needed at all.", item.Reference, TestDataBuilder.Password));
-        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
-        (await Data.QueryAsync(db => db.Letters.AnyAsync(l => l.Id == letter.Id))).Should().BeFalse();
-        File.Exists(Path.Combine(LawmsApiFactory.AttachmentsPath, key)).Should().BeFalse();
-        (await PendingAsync(letter.Id, open: false)).Should().BeEmpty();
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("has_letters");
+        (await Data.QueryAsync(db => db.Letters.AnyAsync(l => l.Id == letter.Id))).Should().BeTrue();
+        File.Exists(Path.Combine(LawmsApiFactory.AttachmentsPath, key)).Should().BeTrue();
     }
 }

@@ -99,7 +99,8 @@ public sealed class AuditEventCatalogTests
              AuditAction.NotificationSettingsChanged,   // feature 04
              AuditAction.AttachmentRejectedInfected, AuditAction.AttachmentIntegrityFailed, AuditAction.WorkItemDeleted,   // feature 05
              AuditAction.TaskDeleted,   // feature 06
-             AuditAction.ReportDeleted]);   // feature 09
+             AuditAction.ReportDeleted,   // feature 09
+             AuditAction.RecordHandedOver]);   // feature 10
     }
 
     [Fact]
