@@ -1842,7 +1842,7 @@ partial class _20261223130147_AddCorrespondence
 
                 b.HasIndex("LetterId", "OccurredAtUtc", "Id")
                     .IsDescending(false, true, true)
-                    .HasDatabaseName("ix_correspondence_activities_report");
+                    .HasDatabaseName("ix_correspondence_activities");
 
                 b.ToTable("correspondence_activities", "lawms");
             });
@@ -1971,7 +1971,7 @@ partial class _20261223130147_AddCorrespondence
 
                 b.HasIndex("LetterId", "UploadedAtUtc")
                     .IsDescending(false, true)
-                    .HasDatabaseName("ix_correspondence_attachments_report");
+                    .HasDatabaseName("ix_correspondence_attachments");
 
                 b.ToTable("correspondence_attachments", "lawms", t =>
                     {

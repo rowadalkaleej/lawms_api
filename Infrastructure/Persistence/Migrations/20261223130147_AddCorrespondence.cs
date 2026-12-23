@@ -355,7 +355,7 @@ public partial class _20261223130147_AddCorrespondence : Migration
             column: "actor_id");
 
         migrationBuilder.CreateIndex(
-            name: "ix_correspondence_activities_report",
+            name: "ix_correspondence_activities",
             schema: "lawms",
             table: "correspondence_activities",
             columns: new[] { "correspondence_id", "occurred_at_utc", "id" },
@@ -382,7 +382,7 @@ public partial class _20261223130147_AddCorrespondence : Migration
             column: "removed_by_id");
 
         migrationBuilder.CreateIndex(
-            name: "ix_correspondence_attachments_report",
+            name: "ix_correspondence_attachments",
             schema: "lawms",
             table: "correspondence_attachments",
             columns: new[] { "correspondence_id", "uploaded_at_utc" },

@@ -104,7 +104,7 @@ internal sealed class LetterActivityConfiguration : IEntityTypeConfiguration<Let
             .HasConstraintName("fk_correspondence_activities_correspondence").OnDelete(DeleteBehavior.Cascade);
         b.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.ActorId)
             .HasConstraintName("fk_correspondence_activities_actor").OnDelete(DeleteBehavior.Restrict);
-        b.HasIndex(x => new { x.LetterId, x.OccurredAtUtc, x.Id }).IsDescending(false, true, true).HasDatabaseName("ix_correspondence_activities_report");
+        b.HasIndex(x => new { x.LetterId, x.OccurredAtUtc, x.Id }).IsDescending(false, true, true).HasDatabaseName("ix_correspondence_activities");
         b.HasIndex(x => x.ActorId).HasDatabaseName("ix_correspondence_activities_actor");
     }
 }
@@ -148,7 +148,7 @@ internal sealed class LetterAttachmentConfiguration : IEntityTypeConfiguration<L
         b.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.RemovedById)
             .HasConstraintName("fk_correspondence_attachments_removed_by").OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => x.StorageKey).IsUnique().HasDatabaseName("ux_correspondence_attachments_storage");
-        b.HasIndex(x => new { x.LetterId, x.UploadedAtUtc }).IsDescending(false, true).HasDatabaseName("ix_correspondence_attachments_report");
+        b.HasIndex(x => new { x.LetterId, x.UploadedAtUtc }).IsDescending(false, true).HasDatabaseName("ix_correspondence_attachments");
         b.HasIndex(x => new { x.LetterId, x.Sha256 }).IsUnique().HasFilter("removed_at_utc IS NULL")
             .HasDatabaseName("ux_correspondence_attachments_active_hash");
         b.HasIndex(x => x.RemovedAtUtc).HasFilter("removed_at_utc IS NOT NULL AND purged_at_utc IS NULL")
