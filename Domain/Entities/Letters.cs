@@ -10,7 +10,7 @@ public sealed record LetterDraft(
 
 /// <summary>
 /// A letter in the correspondence register (feature 10, table <c>correspondence</c>). One entity for incoming, outgoing and
-/// internal letters; the direction decides the states (A1, A2). A letter is at least confidential and only the people
+/// internal letters; the direction decides the states (A1, A2). A letter is at least restricted and only the people
 /// assigned to it see it (Q9, 09 §1). State changes return <see cref="Result"/>; services add activity,
 /// notifications, pending actions and audit around them.
 /// </summary>
@@ -182,10 +182,25 @@ public sealed class Letter
         return Move(true, CorrespondenceStatuses.InApproval, null, nowUtc);
     }
 
-    public Result Approve(DateTime nowUtc)
+    /// <summary>The department manager submits: approved in the same step, with no request and no second person (feature 11, 09 §4).</summary>
+    public Result ApproveByDefault(Guid by, DateTime nowUtc)
+    {
+        var ok = Move(Status == CorrespondenceStatuses.Draft, CorrespondenceStatuses.Approved, null, nowUtc);
+        if (ok.IsFailure) return ok;
+        ApproverId = by;
+        SubmittedById = by;
+        SubmittedAtUtc = nowUtc;
+        ApprovedAtUtc = nowUtc;
+        return ok;
+    }
+
+    /// <summary>Approved while waiting. <paramref name="by"/> is the chosen approver, or the department manager.</summary>
+    public Result Approve(Guid by, DateTime nowUtc)
     {
         var ok = Move(Status == CorrespondenceStatuses.InApproval, CorrespondenceStatuses.Approved, null, nowUtc);
-        if (ok.IsSuccess) ApprovedAtUtc = nowUtc;
+        if (ok.IsFailure) return ok;
+        ApproverId = by;
+        ApprovedAtUtc = nowUtc;
         return ok;
     }
 

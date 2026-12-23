@@ -374,7 +374,7 @@ internal sealed class TaskQueryService(
         if (item is not null && task.DueDate is { } due && due > item.DueDate) warnings.Add("due_after_work_item_due");
         if (task.Status == TaskStatuses.InReview && task.Reviewers.Count == 0) warnings.Add("no_reviewer");
 
-        var allowed = TaskPolicy.AllowedActions(facts, Viewer).ToList();
+        var allowed = Viewer.Has(Permissions.Tasks.Read) ? TaskPolicy.AllowedActions(facts, Viewer).ToList() : [];
         if (task.IsScheduled && !TaskPolicy.CanSeeScheduled(facts, Viewer)) return TaskErrors.NotFound;
 
         TaskSourceReport? source = null;
@@ -393,8 +393,12 @@ internal sealed class TaskQueryService(
             : null;
 
         if (item is not null && item.Confidentiality != Confidentiality.Internal)
+        {
+            var fullAccess = !facts.ViewerOnItem;   // FA4
             await audit.LogAsync(AuditAction.TaskConfidentialViewed, AuditOutcome.Success, TaskTexts.EntityName, task.Id.ToString(),
-                $"Opened {item.Confidentiality} task {task.Reference}.", newValues: new { task.Reference }, ct: ct);
+                $"Opened {item.Confidentiality} task {task.Reference}{(fullAccess ? " with full access" : "")}.",
+                newValues: new { task.Reference, FullAccess = fullAccess }, ct: ct);
+        }
         var settings = itemSettingsRow;
         return new TaskDetail(task.Id, task.Reference, task.Title, task.Description, task.Status, task.Priority, task.Complexity,
             (await TypesAsync([task.TypeId], ct))[task.TypeId], Ref(items, task.WorkItemId), item?.Confidentiality ?? Confidentiality.Internal,
@@ -473,7 +477,12 @@ internal sealed class TaskQueryService(
     public async Task<Result<IReadOnlyList<PersonOption>>> MentionableAsync(Guid id, string? q, CancellationToken ct = default)
     {
         if (!await CanSeeAsync(id, ct)) return TaskErrors.NotFound;
-        var candidates = await people.SearchAsync(q, Permissions.Tasks.Read, null, 100, ct);
+        var restricted = await db.Tasks.Where(t => t.Id == id && db.WorkItems.Any(w => w.Id == t.WorkItemId && w.Confidentiality != Confidentiality.Internal))
+            .Select(t => new { t.WorkItemId, ReportId = (Guid?)null }).FirstOrDefaultAsync(ct);
+        // Restricted: its people, who may not hold the permission. Internal: whoever may read the module.
+        var candidates = restricted is { } r
+            ? await people.SearchAsync(q, null, await holders.RestrictedAudienceAsync(r.WorkItemId, r.ReportId, ct), 100, ct)
+            : await people.SearchAsync(q, Permissions.Tasks.Read, null, 100, ct);
         var seers = await access.WhoCanSeeAsync(id, candidates.Select(c => c.User.Id), ct);
         return Result.Success<IReadOnlyList<PersonOption>>([.. candidates.Where(c => seers.Contains(c.User.Id) && c.User.Id != Me).Take(20)]);
     }
@@ -498,7 +507,7 @@ internal sealed class TaskQueryService(
         var candidates = await people.SearchAsync(null, Permissions.Reviews.Perform, null, 200, ct);
         var seers = await access.WhoCanSeeAsync(id, candidates.Select(c => c.User.Id), ct);
         var item = task.WorkItemId is { } w2 ? items.GetValueOrDefault(w2) : null;
-        // On confidential / restricted items people not on the item may still be picked; T4 adds them on confirm.
+        // On restricted items people not on the item may still be picked; T4 adds them on confirm.
         var allowed = candidates.Where(c => c.User.Id != task.AssigneeId
                                             && (seers.Contains(c.User.Id) || (item is not null && item.Confidentiality != Confidentiality.Internal))).ToList();
         return new TaskReviewersDto(automatic, allowed);

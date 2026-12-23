@@ -62,7 +62,7 @@ public sealed class WorkItemTests(LawmsApiFactory factory)
     {
         var category = await CategoryAsync();
         return await OkAsync<CreateWorkItemResponse>(HttpMethod.Post, "/api/work-items", creator,
-            new CreateWorkItemRequest(title, "Details", category, owner, members, viewers, priority, confidentiality, null, null));
+            new CreateWorkItemRequest(title, "Details", category, owner, members, viewers, priority, confidentiality, null, null, OnlyMe: true));
     }
 
     private async Task<List<Notification>> WaitForNotificationsAsync(Guid userId, string type, int count = 1, int timeoutMs = 5000)
@@ -134,7 +134,7 @@ public sealed class WorkItemTests(LawmsApiFactory factory)
         var viewer = await PersonAsync(Employee);
 
         var internalItem = await CreateAsync(owner, owner.Id, Confidentiality.Internal, title: "Internal subject");
-        var confidential = await CreateAsync(owner, owner.Id, Confidentiality.Confidential, title: "Confidential subject");
+        var confidential = await CreateAsync(owner, owner.Id, Confidentiality.Restricted, title: "Confidential subject");
         var restricted = await CreateAsync(owner, owner.Id, Confidentiality.Restricted, viewers: [viewer.Id], title: "Restricted subject");
 
         (await SendAsync(HttpMethod.Get, $"/api/work-items/{internalItem.Reference}", outsider)).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -368,7 +368,7 @@ public sealed class WorkItemTests(LawmsApiFactory factory)
         (await noReason.ErrorCodeAsync()).Should().Be("WorkItem.ReasonRequired");
         await OkAsync<VersionResponse>(HttpMethod.Put, $"/api/work-items/{item.Id}/people", owner, new SetPeopleRequest([], [], "Need to know only", true, d.Version));
         (await SendAsync(HttpMethod.Get, $"/api/work-items/{item.Reference}", leader)).StatusCode.Should().Be(HttpStatusCode.NotFound,
-            "restricted: managers who are not on the item do not see it, even with records.view_confidential");
+            "restricted: managers who are not on the item do not see it, even with every other permission");
     }
 
     [Fact]
@@ -381,8 +381,8 @@ public sealed class WorkItemTests(LawmsApiFactory factory)
 
         var d = await DetailAsync(item.Reference, owner);
         await OkAsync<VersionResponse>(HttpMethod.Put, $"/api/work-items/{item.Id}/confidentiality", owner,
-            new ChangeConfidentialityRequest(Confidentiality.Confidential, null, d.Version));
-        (await PendingAsync(item.Id)).Single().TitleEn.Should().Be($"Confidential work item {item.Reference}");
+            new ChangeConfidentialityRequest(Confidentiality.Restricted, null, d.Version));
+        (await PendingAsync(item.Id)).Single().TitleEn.Should().Be($"Restricted work item {item.Reference}");
 
         d = await DetailAsync(item.Reference, owner);
         var lower = await SendAsync(HttpMethod.Put, $"/api/work-items/{item.Id}/confidentiality", owner,

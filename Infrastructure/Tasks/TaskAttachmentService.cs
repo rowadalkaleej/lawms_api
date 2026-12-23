@@ -76,8 +76,11 @@ internal sealed class TaskAttachmentService(
     private async Task AuditDownloadAsync(Ctx c, TaskAttachment a, CancellationToken ct)
     {
         var id = a.Id.ToString();
+        // FA4: the manager opened a file of a record they are not assigned to.
+        var fullAccess = Viewer.FullAccess && !await access.Visible(db.Tasks.AsNoTracking(), Viewer.AsAssigned()).AnyAsync(x => x.Id == c.Task.Id, ct);
         await audit.LogAsync(AuditAction.WorkItemAttachmentDownloaded, AuditOutcome.Success, "TaskAttachment", id,
-            $"Opened a file of task {c.Task.Reference}.", newValues: new { c.Task.Reference, a.Sha256, a.SizeBytes }, ct: ct);
+            $"Opened a file of task {c.Task.Reference}{(fullAccess ? " with full access" : "")}.",
+            newValues: new { c.Task.Reference, a.Sha256, a.SizeBytes, FullAccess = fullAccess }, ct: ct);
     }
 
     /// <summary>TA8: files of the item's tasks the caller can see, for the item's Files tab.</summary>

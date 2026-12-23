@@ -37,7 +37,7 @@ internal sealed class KpiSettingsService(ApplicationDbContext db, KpiScope scope
         if (workItemId is { } item)
         {
             if (!scope.Viewer.Has(Permissions.WorkItems.Delete)) return KpiErrors.Forbidden;
-            // Only for a record the caller can see (no counts about confidential records they can't open).
+            // Only for a record the caller can see (no counts about restricted records they can't open).
             if (!await scope.VisibleItems(null).AnyAsync(w => w.Id == item, ct)) return KpiErrors.Forbidden;
             var (facts, people) = await recorder.CountForWorkItemAsync(item, ct);
             return new KpiHistoryCount(facts, people);

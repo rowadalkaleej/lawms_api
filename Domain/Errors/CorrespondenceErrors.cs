@@ -33,12 +33,12 @@ public static class CorrespondenceErrors
     public static readonly Error ReplyTakesLinks = Error.BadRequest("Correspondence.LinkInvalid",
         "A reply is always on the same work item as its original. Leave the work item and task empty.");
     public static readonly Error ResponsibleInvalid = Error.BadRequest("Correspondence.ResponsibleInvalid",
-        "The responsible person must be an active user who can register correspondence. On a confidential work item, add them to it first.");
+        "The responsible person must be an active user who can register correspondence. On a restricted work item, add them to it first.");
     public static readonly Error SameResponsible = Error.BadRequest("Correspondence.ResponsibleInvalid", "This person is already responsible.");
     public static readonly Error ResponsibleIsApprover = Error.BadRequest("Correspondence.ResponsibleInvalid",
         "This person is approving the letter now. Take the letter back first.");
     public static readonly Error ApproverInvalid = Error.BadRequest("Correspondence.ApproverInvalid",
-        "The approver must be an active user who can approve. On a confidential work item, add them to it first.");
+        "The approver must be an active user who can approve. On a restricted work item, add them to it first.");
     public static readonly Error SelfDecision = Error.BadRequest("Correspondence.SelfDecision",
         "Whoever registered the letter, is responsible for it, submits it or changed it or its files can't approve it.");
     public static readonly Error DecisionInvalid = Error.BadRequest("Correspondence.DecisionInvalid", "Choose approve or return.");
@@ -57,12 +57,12 @@ public static class CorrespondenceErrors
         "Give a new reply date, or say that no reply is needed.");
     public static readonly Error AlreadyLinked = Error.Conflict("Correspondence.AlreadyLinked", "This letter is already on a work item, and that can't be changed.");
     public static readonly Error FollowUpNeedsItem = Error.BadRequest("Correspondence.FollowUpNeedsItem",
-        "Choose an open confidential work item, at least as strict as the letter.");
+        "Choose an open restricted work item, at least as strict as the letter.");
 
-    /// <summary>Linking to a confidential / restricted item: the people who handle the letters must join it (03-design §10).</summary>
+    /// <summary>Linking to a restricted item: the people who handle the letters must join it (03-design §10).</summary>
     public static Error PeopleNeedItem(IReadOnlyList<Guid> people, bool canAdd) =>
         Error.BadRequest("Correspondence.PeopleNeedItem", canAdd
-                ? "Some people who handle these letters are not on this confidential work item. Confirm to add them as members."
-                : "Some people who handle these letters are not on this confidential work item, and you can't add them. Ask the item's owner.")
+                ? "Some people who handle these letters are not on this restricted work item. Confirm to add them as members."
+                : "Some people who handle these letters are not on this restricted work item, and you can't add them. Ask the item's owner.")
             with { Metadata = new Dictionary<string, object?> { ["people"] = people, ["canAdd"] = canAdd } };
 }

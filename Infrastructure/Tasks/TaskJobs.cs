@@ -176,7 +176,7 @@ internal sealed class TaskJobRunner(
             .Where(p => p != template.AssigneeId).ToList();
         if (item is not null)
         {
-            // T4 holds at creation: people who are no longer on a confidential item are left out of the occurrence.
+            // T4 holds at creation: people who are no longer on a restricted item are left out of the occurrence.
             var missing = TaskItemMembership.Missing(item, participants.Append(reviewer ?? Guid.Empty).Where(g => g != Guid.Empty));
             participants = [.. participants.Where(p => !missing.Contains(p))];
             if (reviewer is { } rv && missing.Contains(rv)) reviewer = null;

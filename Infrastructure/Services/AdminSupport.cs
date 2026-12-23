@@ -6,8 +6,19 @@ using Infrastructure.Persistence;
 namespace Infrastructure.Services;
 
 /// <summary>Shared helpers for the administration services.</summary>
-internal sealed class AdminSupport(ApplicationDbContext db, IUserSecurityService security)
+internal sealed class AdminSupport(ApplicationDbContext db, IUserSecurityService security, IAuditService audit)
 {
+    /// <summary>A critical event, so administrators are alerted, when someone gains a role that opens every restricted record (feature 11, 09 FA5).</summary>
+    public async Task LogFullAccessAsync(Guid userId, IReadOnlyCollection<Guid> addedRoleIds, CancellationToken ct)
+    {
+        if (addedRoleIds.Count == 0) return;
+        var roles = await db.Roles.AsNoTracking().Where(r => addedRoleIds.Contains(r.Id) && db.RoleClaims.Any(c => c.RoleId == r.Id
+            && c.ClaimType == Permissions.ClaimType && c.ClaimValue == Permissions.Records.FullAccess)).Select(r => r.Name!).ToListAsync(ct);
+        if (roles.Count > 0)
+            await audit.LogAsync(AuditAction.FullAccessGiven, AuditOutcome.Success, "User", userId.ToString(),
+                "This person can now open every restricted record.", newValues: new { Roles = roles }, ct: ct);
+    }
+
     /// <summary>
     /// Applies a change in a transaction and rolls it back when it would leave nobody able to manage
     /// permissions (03-design §4.2). Only applies when an administrator existed before the change, so an

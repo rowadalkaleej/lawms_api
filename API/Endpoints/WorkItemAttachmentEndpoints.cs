@@ -136,7 +136,7 @@ internal static class AttachmentHttp
         }
     }
 
-    /// <summary>Streams a stored file with strict headers (09 §6); confidential files are never cached.</summary>
+    /// <summary>Streams a stored file with strict headers (09 §6); restricted files are never cached.</summary>
     public static IResult File(HttpContext http, Result<AttachmentContent> r)
     {
         if (r.IsFailure) return r.ToProblem();

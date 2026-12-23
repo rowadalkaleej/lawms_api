@@ -63,7 +63,7 @@ public sealed class KpiFactTests(LawmsApiFactory factory)
     private async Task<CreateWorkItemResponse> ItemAsync(Person owner, string level = Confidentiality.Internal, Guid[]? members = null) =>
         await OkAsync<CreateWorkItemResponse>(HttpMethod.Post, "/api/work-items", owner,
             new CreateWorkItemRequest("Lease renewal file", "Details", await LookupAsync(LookupLists.WorkItemCategories), owner.Id, members, null,
-                Priorities.Medium, level, null, null));
+                Priorities.Medium, level, null, null, OnlyMe: true));
 
     private async Task<CreateTaskResponse> TaskAsync(Person creator, Guid? itemId, Guid assignee, bool review = false, DateOnly? due = null) =>
         await OkAsync<CreateTaskResponse>(HttpMethod.Post, "/api/tasks", creator,
@@ -193,7 +193,7 @@ public sealed class KpiFactTests(LawmsApiFactory factory)
 
     private async Task<(CreateWorkItemResponse Item, CreateTaskResponse Task)> ArchivedItemWithDoneTaskAsync(Person owner, Person worker)
     {
-        var item = await ItemAsync(owner, Confidentiality.Confidential, members: [worker.Id]);
+        var item = await ItemAsync(owner, Confidentiality.Restricted, members: [worker.Id]);
         var task = await TaskAsync(owner, item.Id, worker.Id);
         await FinishAsync(task, worker);
         var wi = await OkAsync<WorkItemDetail>(HttpMethod.Get, $"/api/work-items/{item.Reference}", owner);
@@ -218,7 +218,7 @@ public sealed class KpiFactTests(LawmsApiFactory factory)
 
         var kept = await FactsAsync(item.Id, task.Id);
         kept.Should().Contain(f => f.Kind == KpiFactKinds.TaskFinished && f.UserId == worker.Id);
-        kept.Should().OnlyContain(f => f.WorkItemId == null && f.Level == Confidentiality.Confidential);
+        kept.Should().OnlyContain(f => f.WorkItemId == null && f.Level == Confidentiality.Restricted);
         var tombstone = await _data.QueryAsync(db => db.DeletedRecords.AsNoTracking().SingleAsync(d => d.RecordId == item.Id));
         tombstone.KpiHistory.Should().Be(KpiHistoryChoices.Keep);
         tombstone.KpiFactsRemoved.Should().BeNull();

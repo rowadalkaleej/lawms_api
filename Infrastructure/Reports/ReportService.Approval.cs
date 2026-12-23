@@ -55,7 +55,8 @@ internal sealed partial class ReportService
             ? await db.ReportTemplates.AsNoTracking().Where(t => t.Id == tid).Select(t => t.RequiredAttachments).FirstOrDefaultAsync(ct)
             : null;
         var attachments = await db.ReportAttachments.CountAsync(a => a.ReportId == id && a.RemovedAtUtc == null, ct);
-        return new SubmitOptions(steps, report.EmptyRequiredSections(), template ?? [], attachments, canFinalise);
+        return new SubmitOptions(steps, report.EmptyRequiredSections(), template ?? [], attachments, canFinalise,
+            report.HasSteps && Viewer.FullAccess);
     }
 
     public async Task<Result<ReportVersionResponse>> SubmitAsync(Guid id, SubmitReportRequest r, CancellationToken ct = default)
@@ -69,6 +70,12 @@ internal sealed partial class ReportService
         var report = l.Report;
         var empty = report.EmptyRequiredSections();
         if (empty.Count > 0) return ReportErrors.RequiredSectionsEmpty(empty);
+        if (Viewer.FullAccess && !r.AskForApproval)
+        {
+            var done = await ApproveByDefaultAsync(l, ct);
+            if (done.IsSuccess) await tx.CommitAsync(ct);
+            return done;
+        }
 
         // approvers: a role step takes the picked person (in the role); a user step is fixed (09 §1)
         var writers = report.Writers().ToHashSet();
@@ -114,6 +121,28 @@ internal sealed partial class ReportService
         return new ReportVersionResponse(report.Version, await TaskItemMembership.RefsAsync(db, added.Value, ct));
     }
 
+    /// <summary>The department manager submits: approved at once, the steps are skipped, nobody is asked (feature 11, 09 §4). Not a review for KPIs.</summary>
+    private async Task<Result<ReportVersionResponse>> ApproveByDefaultAsync(Loaded l, CancellationToken ct)
+    {
+        var report = l.Report;
+        var reason = report.StatusReason;
+        var previous = report.ApprovedVersion;
+        var done = report.Finalise(Now, skipSteps: true);
+        if (done.IsFailure) return done.Error;
+        var isNewVersion = await StoreVersionAsync(report, reason, ct);
+        if (isNewVersion.IsFailure) return isNewVersion.Error;
+        await MarkApprovedAsync(report, previous, ct);
+        db.ReportApprovalHistory.Add(ReportApprovalHistory.Create(report.Id, report.VersionNumber, null, ReportApprovalActions.ApprovedByDefault, Me, null, null, Now));
+        Activity(report, ReportActivityKinds.Approved, new { version = report.VersionNumber, final = true, byDefault = true });
+        await tracker.ResolveAllAsync(ReportPendingKinds.Revise, report.Id.ToString(), PendingActionOutcome.Acted, ct);
+        if (isNewVersion.Value)
+            await kpis.ReportSubmittedAsync(report.Id, report.AuthorId, report.WorkItemId, report.EffectiveLevel, report.DueDate, ct);
+        await kpis.ReportDecidedAsync(report.Id, report.AuthorId, report.WorkItemId, report.EffectiveLevel, true, report.ReturnsCount, ct);
+        Notify(report, NotificationTypes.ReportApproved, [.. report.Writers()]);
+        return await SaveAsync(l, () => audit.LogAsync(AuditAction.ReportDecided, AuditOutcome.Success, ReportTexts.EntityName, report.Id.ToString(),
+            $"Report {report.Reference} approved by default.", newValues: new { report.Reference, Version = report.VersionNumber, ByDefault = true }, ct: ct), ct: ct);
+    }
+
     /// <summary>A template with no steps: the author approves it directly (09 §3). Counts as submitted for KPIs, not as decided.</summary>
     public async Task<Result<ReportVersionResponse>> FinaliseAsync(Guid id, uint version, CancellationToken ct = default)
     {
@@ -151,7 +180,7 @@ internal sealed partial class ReportService
         if (r.Decision == ReportDecisions.Return && (note is null || note.Length < ReportLimits.NoteMin)) return ReportErrors.NoteRequired;
         var (l, error) = await LoadAsync(id, r.Version, ct);
         if (l is null) return error!;
-        if (!ReportPolicy.CanDecide(l.Facts))
+        if (!ReportPolicy.CanDecide(l.Facts, Viewer))
             return l.Facts.Status != ReportStatuses.InApproval ? Denied(l)
                 : ReportPolicy.IsWriter(l.Facts) ? ReportErrors.SelfDecision
                 : !l.Facts.ViewerIsCurrentApprover ? ReportErrors.NotApprover : Denied(l);
@@ -167,10 +196,10 @@ internal sealed partial class ReportService
         if (approved)
         {
             var previous = report.ApprovedVersion;
-            var result = report.ApproveStep(Me, Now);
+            var result = report.ApproveStep(Me, Now, Viewer.FullAccess);
             if (result.IsFailure) return result.Error;
             finallyApproved = result.Value;
-            await tracker.ResolveAsync(ReportPendingKinds.Approval, id.ToString(), Me, PendingActionOutcome.Acted, ct);
+            await tracker.ResolveAllAsync(ReportPendingKinds.Approval, id.ToString(), PendingActionOutcome.Acted, ct);
             if (finallyApproved)
             {
                 await MarkApprovedAsync(report, previous, ct);
@@ -182,11 +211,11 @@ internal sealed partial class ReportService
         }
         else
         {
-            var result = report.ReturnForChanges(Me, Now);
+            var result = report.ReturnForChanges(Me, Now, Viewer.FullAccess);
             if (result.IsFailure) return result.Error;
             var row = await db.ReportVersions.FirstOrDefaultAsync(v => v.ReportId == id && v.VersionNumber == report.VersionNumber, ct);
             row?.MarkReturned(report.ReturnsCount);
-            await tracker.ResolveAsync(ReportPendingKinds.Approval, id.ToString(), Me, PendingActionOutcome.Acted, ct);
+            await tracker.ResolveAllAsync(ReportPendingKinds.Approval, id.ToString(), PendingActionOutcome.Acted, ct);
             await OpenReviseAsync(report, ct);
             Notify(report, NotificationTypes.ReportReturned, [.. report.Writers()]);
         }
@@ -331,7 +360,7 @@ internal sealed partial class ReportService
 
     /// <summary>
     /// V4: an approved / issued report goes out as an <c>information</c> routing. People who can't see it are added as readers,
-    /// unless the report is on a confidential / restricted work item they are not on (then they are refused, RP14).
+    /// unless the report is on a restricted work item they are not on (then they are refused, RP14).
     /// </summary>
     public async Task<Result<DistributeResponse>> DistributeAsync(Guid id, DistributeReportRequest r, CancellationToken ct = default)
     {
@@ -342,7 +371,7 @@ internal sealed partial class ReportService
         if (l is null) return error!;
         if (!ReportPolicy.CanDistribute(l.Facts, Viewer)) return Denied(l);
         var report = l.Report;
-        var readers = await holders.ActiveAmongAsync(Permissions.Reports.Read, to, ct);
+        var readers = await holders.AssignableAmongAsync(Permissions.Reports.Read, report.EffectiveLevel != Confidentiality.Internal, to, ct);
         var seers = (await access.WhoCanSeeAsync(id, readers, ct)).ToHashSet();
         var strictItem = l.Item is { } item && item.Confidentiality != Confidentiality.Internal;
         var onItem = l.Item?.People.Select(p => p.UserId).ToHashSet() ?? [];
@@ -410,7 +439,7 @@ internal sealed partial class ReportService
             && await db.Tasks.AnyAsync(t => t.Id == existing && t.Status != TaskStatuses.Cancelled, ct))
             return ReportErrors.FollowUpExists;
 
-        // RP12: never less confidential than the report.
+        // RP12: never less strict than the report.
         var workItemId = r.WorkItemId ?? report.WorkItemId;
         if (report.EffectiveLevel != Confidentiality.Internal)
         {

@@ -13,12 +13,12 @@ public interface ICorrespondenceAccess
 {
     IQueryable<Letter> Visible(IQueryable<Letter> letters, WorkItemViewer viewer);
 
-    /// <summary>The people among <paramref name="userIds"/> who are active, hold correspondence.read and may see the letter.</summary>
+    /// <summary>The people among <paramref name="userIds"/> who are active and may see the letter.</summary>
     Task<IReadOnlySet<Guid>> WhoCanSeeAsync(Guid letterId, IEnumerable<Guid> userIds, CancellationToken ct = default);
 
     /// <summary>
-    /// The people among <paramref name="userIds"/> who may be assigned to a letter on this work item: active, reading letters, and
-    /// on the item when it is confidential or restricted.
+    /// The people among <paramref name="userIds"/> who may be assigned to a letter on this work item: active, not denied
+    /// letters, and on the item when it is restricted.
     /// </summary>
     Task<IReadOnlySet<Guid>> WhoCanBeAssignedAsync(Guid? workItemId, IEnumerable<Guid> userIds, CancellationToken ct = default);
 }

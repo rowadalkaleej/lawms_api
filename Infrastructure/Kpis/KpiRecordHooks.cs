@@ -41,7 +41,7 @@ internal sealed class KpiRecordHooks(ApplicationDbContext db, IKpiRecorder recor
 
     /// <summary>
     /// The item row is about to go: kept facts take the item's last level as their snapshot (K12), so rule V still hides
-    /// confidential history. Removal ("remove", Q8) is done by the delete command, which knows the choice.
+    /// restricted history. Removal ("remove", Q8) is done by the delete command, which knows the choice.
     /// </summary>
     public async Task OnDeletingAsync(Guid workItemId, CancellationToken ct = default)
     {

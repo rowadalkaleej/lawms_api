@@ -21,8 +21,7 @@ public static class SystemValues
 
     public static IReadOnlyList<SystemValue> Confidentiality { get; } =
     [
-        new("internal", "Internal", "داخلي", null, 1), new("confidential", "Confidential", "سري", null, 2),
-        new("restricted", "Restricted", "مقيد", null, 3),
+        new("internal", "Internal", "داخلي", null, 1), new("restricted", "Restricted", "مقيد", null, 2),
     ];
 
     /// <summary>The six routing purposes of feature 07 (Q2, C15); the rules live in <see cref="Constants.RoutingPurposes"/>.</summary>

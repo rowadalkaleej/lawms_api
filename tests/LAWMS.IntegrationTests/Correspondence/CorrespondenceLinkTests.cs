@@ -26,13 +26,13 @@ public sealed class CorrespondenceLinkTests(LawmsApiFactory factory) : Correspon
         var member = await PersonAsync(Worker);
         var outsider = await PersonAsync([.. Manager, P.Tasks.ReadAll]);
         var today = await TodayAsync(owner);
-        var item = await ItemAsync(owner, Confidentiality.Confidential, member.Id);
+        var item = await ItemAsync(owner, Confidentiality.Restricted, member.Id);
         var tag = "Tag" + Guid.NewGuid().ToString("N")[..8];
         var before = await OkAsync<LetterCounts>(HttpMethod.Get, "/api/correspondence/counts", outsider);
         var letter = await RegisterAsync(owner, Incoming(today, workItem: item.Id, reply: true, due: today.AddDays(3), subject: tag));
         await FileAsync(owner, letter.Id);
 
-        (await DetailAsync(letter.Reference, member)).Confidentiality.Should().Be(Confidentiality.Confidential);
+        (await DetailAsync(letter.Reference, member)).Confidentiality.Should().Be(Confidentiality.Restricted);
         var calendar = $"/api/calendar?from={today:yyyy-MM-dd}&to={today.AddDays(7):yyyy-MM-dd}&scope=everyone&kinds=correspondence";
         (await OkAsync<CalendarRange>(HttpMethod.Get, calendar.Replace("&scope=everyone", ""), owner)).Entries
             .Should().ContainSingle(e => e.Id == letter.Id && e.Link == $"/correspondence/{letter.Reference}");
@@ -81,7 +81,7 @@ public sealed class CorrespondenceLinkTests(LawmsApiFactory factory) : Correspon
         var facts = await Data.QueryAsync(db => db.KpiFacts.AsNoTracking().Where(f => f.SubjectId == done.Id).ToListAsync());
         facts.Should().NotBeEmpty();
 
-        var item = await ItemAsync(worker, Confidentiality.Confidential, keeps.Id);
+        var item = await ItemAsync(worker, Confidentiality.Restricted, keeps.Id);
         await RefusedAsync("Correspondence.PeopleNeedItem", incoming, "link", worker, v => new LinkLetterRequest(item.Id, null, false, v));
         var linked = await OkAsync<LetterVersionResponse>(HttpMethod.Post, Url(incoming.Id, "link"), worker,
             new LinkLetterRequest(item.Id, null, true, await VersionAsync(incoming.Id)));
@@ -112,7 +112,7 @@ public sealed class CorrespondenceLinkTests(LawmsApiFactory factory) : Correspon
     {
         var worker = await PersonAsync(Worker);
         var colleague = await PersonAsync(Reader);
-        var noLetters = await PersonAsync(P.WorkItems.Read, P.Inbox.Read);
+        var noLetters = await PersonAsync(P.WorkItems.Read);   // no inbox: nothing can be sent to them
         var today = await TodayAsync(worker);
         var letter = await RegisterAsync(worker, Incoming(today));
         var options = await OkAsync<RoutingOptions>(HttpMethod.Get, $"/api/routings/options?subjectKind=correspondence&subjectId={letter.Id}", worker);
@@ -190,8 +190,8 @@ public sealed class CorrespondenceLinkTests(LawmsApiFactory factory) : Correspon
         (await PendingAsync(letter.Id)).Single().TitleEn.Should().NotContain("Our answer", "reminders show the reference only");
 
         await OkAsync<VersionResponse>(HttpMethod.Put, $"/api/work-items/{item.Id}/confidentiality", owner,
-            new ChangeConfidentialityRequest(Confidentiality.Confidential, null, (await ItemDetailAsync(item.Reference, owner)).Version));
-        (await DetailAsync(letter.Reference, approver)).Confidentiality.Should().Be(Confidentiality.Confidential);
+            new ChangeConfidentialityRequest(Confidentiality.Restricted, null, (await ItemDetailAsync(item.Reference, owner)).Version));
+        (await DetailAsync(letter.Reference, approver)).Confidentiality.Should().Be(Confidentiality.Restricted);
         (await PendingAsync(letter.Id)).Single().TitleEn.Should().NotContain("Our answer");
 
         var removed = await SendAsync(HttpMethod.Put, $"/api/work-items/{item.Id}/people", owner,
@@ -207,7 +207,7 @@ public sealed class CorrespondenceLinkTests(LawmsApiFactory factory) : Correspon
         var reader = await PersonAsync(Reader);
         var today = await TodayAsync(worker);
         var type = await LookupAsync(LookupLists.TaskTypes);
-        var secret = await ItemAsync(worker, Confidentiality.Confidential);
+        var secret = await ItemAsync(worker, Confidentiality.Restricted);
         var plain = await ItemAsync(worker);
         var letter = await RegisterAsync(worker, Incoming(today, workItem: secret.Id));
 

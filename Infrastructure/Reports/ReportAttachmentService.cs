@@ -77,8 +77,11 @@ internal sealed class ReportAttachmentService(
     private async Task AuditDownloadAsync(Ctx c, ReportAttachment a, CancellationToken ct)
     {
         var id = a.Id.ToString();
+        // FA4: the manager opened a file of a record they are not assigned to.
+        var fullAccess = Viewer.FullAccess && !await access.Visible(db.Reports.AsNoTracking(), Viewer.AsAssigned()).AnyAsync(x => x.Id == c.Report.Id, ct);
         await audit.LogAsync(AuditAction.WorkItemAttachmentDownloaded, AuditOutcome.Success, EntityName, id,
-            $"Opened a file of report {c.Report.Reference}.", newValues: new { c.Report.Reference, a.Sha256, a.SizeBytes }, ct: ct);
+            $"Opened a file of report {c.Report.Reference}{(fullAccess ? " with full access" : "")}.",
+            newValues: new { c.Report.Reference, a.Sha256, a.SizeBytes, FullAccess = fullAccess }, ct: ct);
     }
 
     // ── upload ──

@@ -73,8 +73,11 @@ internal sealed class CorrespondenceAttachmentService(
     private async Task AuditDownloadAsync(Ctx c, LetterAttachment a, CancellationToken ct)
     {
         var id = a.Id.ToString();
+        // FA4: the manager opened a file of a record they are not assigned to.
+        var fullAccess = Viewer.FullAccess && !await access.Visible(db.Letters.AsNoTracking(), Viewer.AsAssigned()).AnyAsync(x => x.Id == c.Letter.Id, ct);
         await audit.LogAsync(AuditAction.WorkItemAttachmentDownloaded, AuditOutcome.Success, CorrespondenceTexts.AttachmentEntityName, id,
-            $"Opened a file of letter {c.Letter.Reference}.", newValues: new { c.Letter.Reference, a.Sha256, a.SizeBytes }, ct: ct);
+            $"Opened a file of letter {c.Letter.Reference}{(fullAccess ? " with full access" : "")}.",
+            newValues: new { c.Letter.Reference, a.Sha256, a.SizeBytes, FullAccess = fullAccess }, ct: ct);
     }
 
     // ── upload ──

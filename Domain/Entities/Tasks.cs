@@ -321,11 +321,11 @@ public sealed class WorkTask
         return Move([TaskStatuses.Todo], TaskStatuses.InProgress, null, nowUtc);
     }
 
-    public Result Complete(decimal? actualHours, bool hasOpenSubtasks, DateTime nowUtc)
+    public Result Complete(decimal? actualHours, bool hasOpenSubtasks, DateTime nowUtc, bool withoutReview = false)
     {
         if (IsArchived) return TaskErrors.Archived;
         if (Status is not (TaskStatuses.Todo or TaskStatuses.InProgress)) return TaskErrors.InvalidTransition;
-        if (RequiresReview) return TaskErrors.ReviewRequired;
+        if (RequiresReview && !withoutReview) return TaskErrors.ReviewRequired;
         if (!ChecklistComplete) return TaskErrors.ChecklistIncomplete;
         if (hasOpenSubtasks) return TaskErrors.OpenSubtasks;
         if (!TaskLimits.ValidHours(actualHours)) return TaskErrors.HoursInvalid;
@@ -361,11 +361,11 @@ public sealed class WorkTask
     }
 
     /// <summary>Approve (→ done) or ask for changes (→ in progress, rework +1). Any one member decides (Q13).</summary>
-    public Result Decide(string decision, string? note, Guid by, bool hasOpenSubtasks, DateTime nowUtc)
+    public Result Decide(string decision, string? note, Guid by, bool hasOpenSubtasks, DateTime nowUtc, bool anyDecider = false)
     {
         if (IsArchived) return TaskErrors.Archived;
         if (Status != TaskStatuses.InReview) return TaskErrors.ReviewAlreadyDecided;
-        if (_reviewers.All(r => r.UserId != by)) return TaskErrors.NotReviewer;
+        if (!anyDecider && _reviewers.All(r => r.UserId != by)) return TaskErrors.NotReviewer;
         if (decision == ReviewDecisions.Approve)
         {
             if (hasOpenSubtasks) return TaskErrors.OpenSubtasks;

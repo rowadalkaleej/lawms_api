@@ -45,10 +45,11 @@ public static class DefaultRoles
                 P.Notifications.Configure, P.Notifications.ManageUserPreferences, P.Notifications.ViewDeliveries,
             ]),
         new(Manager, "Department Manager", "مدير الإدارة",
-            "Runs the department; final approver. Sees confidential work only when assigned to it.",
-            "يدير الإدارة، وهو المعتمِد النهائي. لا يطّلع على العمل السري إلا إذا أُسند إليه.", 20,
+            "Runs the department; final approver. Opens every record, and their own work needs no approval.",
+            "يدير الإدارة، وهو المعتمِد النهائي. يطّلع على كل السجلات، ولا يحتاج عمله إلى اعتماد.", 20,
             [
                 .. Common,
+                P.Records.FullAccess,
                 P.Users.Read, P.Roles.Read, P.PermissionsAdmin.Read, P.Audit.Read,
                 P.JobTitles.Read, P.Availability.Manage,
                 P.WorkItems.Create, P.WorkItems.Transfer, P.WorkItems.CloseWithoutApproval,

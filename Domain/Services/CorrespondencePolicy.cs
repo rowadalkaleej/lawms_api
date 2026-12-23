@@ -59,10 +59,13 @@ public static class CorrespondencePolicy
     public static bool CanSubmit(CorrespondenceFacts f, WorkItemViewer v) =>
         Live(f) && f.Status == CorrespondenceStatuses.Draft && ActsAsResponsible(f, v);
 
-    /// <summary>CR10 / V1: never the creator, the responsible person, the submitter or anyone who changed the letter or its files.</summary>
+    /// <summary>
+    /// CR10 / V1: never the creator, the responsible person, the submitter or anyone who changed the letter or its files. The
+    /// department manager may decide any letter (feature 11, 09 §4).
+    /// </summary>
     public static bool CanDecide(CorrespondenceFacts f, WorkItemViewer v) =>
-        Live(f) && f.Status == CorrespondenceStatuses.InApproval && f.ViewerIsApprover && !IsSelfDecision(f)
-        && v.Has(Constants.Permissions.Approvals.Perform);
+        Live(f) && f.Status == CorrespondenceStatuses.InApproval && v.Has(Constants.Permissions.Approvals.Perform)
+        && (v.FullAccess || (f.ViewerIsApprover && !IsSelfDecision(f)));
 
     public static bool IsSelfDecision(CorrespondenceFacts f) =>
         f.ViewerIsCreator || f.ViewerIsResponsible || f.ViewerIsSubmitter || f.ViewerChangedIt;

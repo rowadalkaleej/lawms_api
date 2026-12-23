@@ -219,7 +219,7 @@ public sealed class ReportLoadTests(PerformanceApiFactory factory) : IClassFixtu
                n % 5000 + 1 AS num,
                CASE WHEN n % 3 = 0 THEN NULL ELSE (SELECT s.id FROM seed s WHERE s.n = r.n % @items) END AS item,
                CASE WHEN n % 3 = 0 THEN 'internal' ELSE (SELECT s.conf FROM seed s WHERE s.n = r.n % @items) END AS item_conf,
-               CASE WHEN n % 10 = 1 THEN 'confidential' ELSE 'internal' END AS lvl,
+               CASE WHEN n % 10 = 1 THEN 'restricted' ELSE 'internal' END AS lvl,
                (ARRAY['draft','draft','draft','draft','in_approval','approved','approved','approved','issued','cancelled'])[1 + n % 10] AS status,
                @users[1 + n % 30] AS author,
                @users[1 + (n + 7) % 30] AS helper,
@@ -234,7 +234,7 @@ public sealed class ReportLoadTests(PerformanceApiFactory factory) : IClassFixtu
                (ARRAY['Legal opinion on the lease','Opinion on the supplier claim','Review of the employment contract','Trademark opinion'])[1 + n % 4] || ' ' || n,
                'Chief Executive Officer', @type, (SELECT id FROM tpl), 1, item, NULL, author, lvl,
                CASE WHEN lvl = 'restricted' OR item_conf = 'restricted' THEN 'restricted'
-                    WHEN lvl = 'confidential' OR item_conf = 'confidential' THEN 'confidential' ELSE 'internal' END,
+                    WHEN lvl = 'restricted' OR item_conf = 'restricted' THEN 'restricted' ELSE 'internal' END,
                status, 1, CASE WHEN status = 'draft' THEN 0 ELSE 1 END, 0,
                CASE WHEN status = 'in_approval' THEN 1 END,
                CASE WHEN status IN ('approved','issued') THEN 1 END,

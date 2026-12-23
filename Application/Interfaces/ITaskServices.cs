@@ -47,7 +47,7 @@ public interface IWorkItemLifecycleHook
 
     /// <summary>
     /// People left the item (feature 07 C1, C17): in the same unit of work, before it saves. Never blocks; the inbox cancels
-    /// their open routings on a confidential / restricted item.
+    /// their open routings on a restricted item.
     /// </summary>
     Task OnPeopleRemovedAsync(WorkItem item, IReadOnlyCollection<Guid> removed, CancellationToken ct = default);
 }

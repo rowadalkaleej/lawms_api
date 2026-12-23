@@ -15,7 +15,7 @@ namespace Infrastructure.Correspondence;
 /// <summary>
 /// Letter writes (feature 10, 03-design §5–§10, §13). Order in every command: change → activity → publish → track → audit last
 /// (<see cref="IAuditService.LogAsync"/> saves). A stale <c>version</c> gives 409. Nobody is added to a work item silently: the
-/// people who handle a letter on a confidential item must already be on it (09 §1). Audit rows hold the reference, never the
+/// people who handle a letter on a restricted item must already be on it (09 §1). Audit rows hold the reference, never the
 /// subject or the summary. Every step is measured in the same transaction (09 §4).
 /// </summary>
 internal sealed partial class CorrespondenceService(
@@ -51,7 +51,7 @@ internal sealed partial class CorrespondenceService(
     /// <summary>A letter loaded for a write (tracked) with its work item and what the policy needs.</summary>
     private sealed record Loaded(Letter Letter, ItemInfo? Item, CorrespondenceFacts Facts)
     {
-        public string Level => Confidentiality.OfLetter(Item?.Level);
+        public string Level => Confidentiality.OfLetters;
     }
 
     // ── register (03-design §2, §6) ──
@@ -101,7 +101,7 @@ internal sealed partial class CorrespondenceService(
         var letter = Letter.Create(today.Year, number, new LetterDraft(r.Type, direction, r.Subject, r.Party, r.PartyReference, r.LetterDate,
             r.Summary, responsible, item?.Id, taskId, r.ReplyToId, due.Value), Me, Now);
         db.Letters.Add(letter);
-        var level = Confidentiality.OfLetter(item?.Level);
+        const string level = Confidentiality.OfLetters;
         Activity(letter, CorrespondenceActivityKinds.Registered, new { letter.Type, letter.Direction, replyTo = original?.Letter.Reference });
         if (original is not null)
             Activity(original.Letter, CorrespondenceActivityKinds.Replied, new { reference = letter.Reference });
@@ -309,11 +309,10 @@ internal sealed partial class CorrespondenceService(
         var letter = await Handovers.LeftBehind.Letters(db).FirstOrDefaultAsync(x => x.Reference == reference, ct);
         if (letter is null) return HandoverErrors.NotFound;
         if (!await CanBeResponsibleAsync(newResponsibleId, letter.WorkItemId, ct)) return HandoverErrors.NewOwnerInvalid;
-        var item = letter.WorkItemId is { } itemId ? await ItemAsync(itemId, ct) : null;
         var old = letter.ResponsibleId;
         var changed = letter.HandOver(newResponsibleId, Now);
         if (changed.IsFailure) return changed.Error;
-        var saved = await ResponsibleMovedAsync(letter, Confidentiality.OfLetter(item?.Level), old, reason, AuditAction.RecordHandedOver, ct);
+        var saved = await ResponsibleMovedAsync(letter, Confidentiality.OfLetters, old, reason, AuditAction.RecordHandedOver, ct);
         return saved.IsSuccess ? Result.Success() : saved.Error;
     }
 
@@ -404,9 +403,10 @@ internal sealed partial class CorrespondenceService(
 
     // ── helpers ──
 
-    /// <summary>§2: active, may register letters, and on the work item when it is confidential or restricted.</summary>
+    /// <summary>§2: active, may open and register letters, and on the work item when it is restricted.</summary>
     private async Task<bool> CanBeResponsibleAsync(Guid userId, Guid? workItemId, CancellationToken ct) =>
         (await holders.ActiveAmongAsync(Permissions.Correspondence.Create, [userId], ct)).Contains(userId)
+        && (await holders.AmongAsync(Permissions.Correspondence.Read, [userId], ct)).Contains(userId)
         && (await access.WhoCanBeAssignedAsync(workItemId, [userId], ct)).Contains(userId);
 
     /// <summary>The reply date, or null when no reply is needed. Default: five working days from today (Q18).</summary>

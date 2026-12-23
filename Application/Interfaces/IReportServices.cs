@@ -8,7 +8,7 @@ namespace Application.Interfaces;
 
 /// <summary>
 /// Report visibility (feature 09, 03-design §4): internal reports follow their work item; a stricter report is seen by its
-/// people, the people on its work item (Q7) and, when confidential, <c>records.view_confidential</c> holders. A report
+/// people, the people on its work item (Q7) and the department manager. A report
 /// never opens a work item the viewer can't see. The only place the rule lives.
 /// </summary>
 public interface IReportAccess
@@ -18,7 +18,7 @@ public interface IReportAccess
     /// <summary>Ids of reports the viewer may NOT see (for KPIs and lists that join on ids, NOT IN).</summary>
     IQueryable<Guid> HiddenIds(WorkItemViewer viewer);
 
-    /// <summary>The people among <paramref name="userIds"/> who are active, hold reports.read and may see the report.</summary>
+    /// <summary>The people among <paramref name="userIds"/> who are active and may see the report.</summary>
     Task<IReadOnlySet<Guid>> WhoCanSeeAsync(Guid reportId, IEnumerable<Guid> userIds, CancellationToken ct = default);
 }
 

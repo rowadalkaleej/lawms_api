@@ -110,7 +110,7 @@ public sealed record ReportVersionDetail(ReportVersionItem Version, ReportSnapsh
 
 public sealed record CreateReportRequest(
     Guid TemplateId, string Title, string? AddressedTo, Guid? WorkItemId, Guid? TaskId, string? Level, DateOnly? DueDate,
-    IReadOnlyList<Guid>? ContributorIds, bool ConfirmAddToWorkItem = false);
+    IReadOnlyList<Guid>? ContributorIds, bool ConfirmAddToWorkItem = false, IReadOnlyList<Guid>? ReaderIds = null, bool OnlyMe = false);
 
 public sealed record CreateReportResponse(Guid Id, string Reference, uint Version, IReadOnlyList<UserReference> AddedToWorkItem);
 
@@ -132,9 +132,13 @@ public sealed record ReportPeopleRequest(IReadOnlyList<Guid>? ContributorIds, IR
 
 public sealed record ChangeAuthorRequest(Guid UserId, string? Reason, uint Version, bool ConfirmAddToWorkItem = false);
 
-public sealed record ReportLevelRequest(string Level, string? Reason, uint Version);
+/// <summary>Raise the level. A restricted report needs people: the ones it has, <c>ReaderIds</c>, or <c>OnlyMe</c> (feature 11, 09 RR1).</summary>
+public sealed record ReportLevelRequest(string Level, string? Reason, uint Version, IReadOnlyList<Guid>? ReaderIds = null, bool OnlyMe = false,
+    bool ConfirmAddToWorkItem = false);
 
-public sealed record SubmitReportRequest(IReadOnlyDictionary<int, Guid>? Approvers, uint Version, bool ConfirmAddToWorkItem = false);
+/// <summary><c>AskForApproval</c>: the department manager wants a second person anyway. For everyone else approval always applies.</summary>
+public sealed record SubmitReportRequest(IReadOnlyDictionary<int, Guid>? Approvers, uint Version, bool ConfirmAddToWorkItem = false,
+    bool AskForApproval = false);
 
 public sealed record SubmitStepOption(
     int Position, string NameEn, string NameAr, LabeledOption? Role, UserReference? FixedUser, bool FixedUserInvalid,
@@ -143,7 +147,7 @@ public sealed record SubmitStepOption(
 /// <summary>What the submit dialog shows (09 §5, V1): steps with candidates, empty required sections, required attachments as a reminder.</summary>
 public sealed record SubmitOptions(
     IReadOnlyList<SubmitStepOption> Steps, IReadOnlyList<string> EmptyRequiredSections, IReadOnlyList<string> RequiredAttachments,
-    int AttachmentsCount, bool CanFinalise);
+    int AttachmentsCount, bool CanFinalise, bool ApprovedByDefault = false);
 
 public sealed record ReportDecisionRequest(string Decision, string? Note, uint Version);
 

@@ -42,7 +42,7 @@ public sealed class WorkItemAttachmentTests(LawmsApiFactory factory)
         await _data.ExecuteAsync(async db => { db.LookupItems.Add(category); await db.SaveChangesAsync(); });
         var response = await _client.SendAsBearerAsync(HttpMethod.Post, "/api/work-items", owner.Token,
             new CreateWorkItemRequest("Supplier agreement files", "Details", category.Id, owner.Id, members, viewers, Priorities.Medium,
-                confidentiality, null, null));
+                confidentiality, null, null, OnlyMe: true));
         response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
         return (await response.Content.ReadFromJsonAsync<CreateWorkItemResponse>(AuthApi.Json))!;
     }

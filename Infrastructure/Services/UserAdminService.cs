@@ -149,6 +149,8 @@ internal sealed class UserAdminService(
             $"User {user.Email} created.",
             newValues: new { user.Email, user.FullNameEn, JobTitle = title.Code, Roles = allNames.Order(StringComparer.Ordinal) }, ct: ct);
 
+        await support.LogFullAccessAsync(user.Id, [.. roleIds, .. titleRoles], ct);
+
         if (request.SendWelcomeEmail)
             await SendWelcomeAsync(user, ct);
 
@@ -220,6 +222,7 @@ internal sealed class UserAdminService(
                 $"User roles changed via job title {newTitle.Code}.",
                 new { Roles = plan.Before.Select(id => names[id]).Order(StringComparer.Ordinal) },
                 new { Roles = plan.After.Select(id => names[id]).Order(StringComparer.Ordinal), Via = $"job_title:{newTitle.Code}" }, ct: ct);
+            await support.LogFullAccessAsync(userId, [.. plan.Add], ct);
         }
         return Result.Success();
     }
@@ -372,6 +375,7 @@ internal sealed class UserAdminService(
             new { Roles = before.Select(id => names[id]).Order(StringComparer.Ordinal) },
             new { Roles = after.Select(id => names[id]).Order(StringComparer.Ordinal),
                   Direct = wanted.Select(id => names[id]).Order(StringComparer.Ordinal) }, ct: ct);
+        await support.LogFullAccessAsync(userId, toAdd, ct);
         return Result.Success();
     }
 

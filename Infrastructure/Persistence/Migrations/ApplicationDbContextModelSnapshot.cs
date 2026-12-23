@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223211424_AssignedOnly";
+    public override string LastMigrationId => "20261223221131_OneRestrictedLevel";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1386,7 +1386,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_kpi_facts_kind", "kind IN ('task_assigned','task_finished','review_decided','routing_finished','work_item_finished','task_evaluated','report_submitted','report_decided','letter_started','letter_answered','letter_approved','letter_sent','letter_deadline_changed','letter_reopened')");
 
-                        t.HasCheckConstraint("ck_kpi_facts_level", "level IN ('internal','confidential','restricted')");
+                        t.HasCheckConstraint("ck_kpi_facts_level", "level IN ('internal','restricted')");
 
                         t.HasCheckConstraint("ck_kpi_facts_minutes", "working_minutes IS NULL OR working_minutes >= 0");
 
@@ -2758,11 +2758,11 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_reports_archived_by", "(archived_at_utc IS NULL) = (archived_by_id IS NULL)");
 
-                        t.HasCheckConstraint("ck_reports_effective_level", "effective_level IN ('internal','confidential','restricted')");
+                        t.HasCheckConstraint("ck_reports_effective_level", "effective_level IN ('internal','restricted')");
 
                         t.HasCheckConstraint("ck_reports_issued", "(status = 'issued') = (issued_on IS NOT NULL) OR status IN ('draft','in_approval')");
 
-                        t.HasCheckConstraint("ck_reports_level", "level IN ('internal','confidential','restricted')");
+                        t.HasCheckConstraint("ck_reports_level", "level IN ('internal','restricted')");
 
                         t.HasCheckConstraint("ck_reports_status", "status IN ('draft','in_approval','approved','issued','cancelled')");
 
@@ -2868,7 +2868,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
 
                 b.ToTable("report_approval_history", "lawms", t =>
                     {
-                        t.HasCheckConstraint("ck_report_approval_history_action", "action IN ('submitted','approved','returned','recalled','approver_changed','finalised')");
+                        t.HasCheckConstraint("ck_report_approval_history_action", "action IN ('submitted','approved','returned','recalled','approver_changed','finalised','approved_by_default')");
                     });
             });
 
@@ -5268,7 +5268,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_work_items_closed", "(status = 'closed') = (closed_at_utc IS NOT NULL)");
 
-                        t.HasCheckConstraint("ck_work_items_confidentiality", "confidentiality IN ('internal','confidential','restricted')");
+                        t.HasCheckConstraint("ck_work_items_confidentiality", "confidentiality IN ('internal','restricted')");
 
                         t.HasCheckConstraint("ck_work_items_dates", "due_date >= start_date");
 

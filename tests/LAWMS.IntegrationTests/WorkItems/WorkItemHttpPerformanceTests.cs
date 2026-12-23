@@ -33,7 +33,7 @@ public sealed class WorkItemHttpPerformanceTests(LawmsApiFactory factory)
         await _data.ExecuteAsync(async db => { db.LookupItems.Add(category); await db.SaveChangesAsync(); });
         var response = await _client.SendAsBearerAsync(HttpMethod.Post, "/api/work-items", token,
             new CreateWorkItemRequest("Lease renewal " + suffix, "Details", category.Id, owner, null, null, Priorities.Medium,
-                Confidentiality.Internal, null, null));
+                Confidentiality.Internal, null, null, OnlyMe: true));
         return (await response.Content.ReadFromJsonAsync<CreateWorkItemResponse>(AuthApi.Json, Ct))!;
     }
 

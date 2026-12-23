@@ -95,7 +95,7 @@ internal sealed class KpiEndpoints : IEndpoint
         w.MapGet("/candidates", async (IKpiExtrasService s, CancellationToken ct, Guid? taskId = null, Guid? workItemId = null) =>
                 Ok(await s.CandidatesAsync(taskId, workItemId, ct)))
             .WithMetadata(new HasPermissionAttribute(Permissions.Workload.View))
-            .WithSummary("X9: people with their load level, lightest first, flagged when not on a confidential item.")
+            .WithSummary("X9: people with their load level, lightest first, flagged when not on a restricted item.")
             .Produces<IReadOnlyList<AssignCandidate>>();
         w.MapGet("/{userId:guid}/capacity", async (Guid userId, IKpiExtrasService s, CancellationToken ct) =>
                 await s.CapacityAsync(userId, ct) is { } c ? Results.Ok(c) : Results.NoContent())

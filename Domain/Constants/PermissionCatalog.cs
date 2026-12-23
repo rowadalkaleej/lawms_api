@@ -80,6 +80,8 @@ public static class PermissionCatalog
         G("documents", "Documents", "المستندات",
             (Permissions.Documents.Read, "View documents", "عرض المستندات"),
             (Permissions.Documents.LegalHold, "Place / release legal hold", "وضع الحجز النظامي ورفعه")),
+        G("records", "Restricted records", "السجلات المقيدة",
+            (Permissions.Records.FullAccess, "Open every restricted record", "الاطلاع على كل السجلات المقيدة")),
         G("dashboard", "Department dashboard", "لوحة الإدارة",
             (Permissions.Dashboard.View, "Department dashboard", "لوحة الإدارة")),
         G("management_reports", "Management reports", "تقارير الإدارة",

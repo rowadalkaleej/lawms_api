@@ -251,7 +251,7 @@ internal sealed class KpiRecorder(ApplicationDbContext db, WorkingTimeStore work
         var item = await ItemAsync(letter.WorkItemId, ct);
         var due = kind == KpiFactKinds.LetterAnswered ? letter.ReplyDueDate : null;
         db.KpiFacts.Add(KpiFact.Create(new KpiFactDraft(kind, userId, now, on, KpiSubjectKinds.Correspondence, letter.Id, letter.Id, letter.WorkItemId,
-            Confidentiality.OfLetter(item.Level), item.CategoryId, Outcome: outcome, DueDate: due, OnTime: KpiMath.OnTime(due, on),
+            Confidentiality.OfLetters, item.CategoryId, Outcome: outcome, DueDate: due, OnTime: KpiMath.OnTime(due, on),
             WorkingMinutes: sinceUtc is { } since ? cal.WorkingMinutesBetween(since, now) : null, ReworkCount: returns)));
     }
 

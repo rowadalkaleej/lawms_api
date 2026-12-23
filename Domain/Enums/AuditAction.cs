@@ -185,6 +185,7 @@ public enum AuditAction
     TaskConfidentialViewed,
     ReportConfidentialViewed,
     RecordHandedOver,
+    FullAccessGiven,
 }
 
 public static class AuditActions

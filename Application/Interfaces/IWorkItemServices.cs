@@ -27,7 +27,10 @@ public interface IWorkItemAccess
     /// </summary>
     IQueryable<Guid> HiddenIds(WorkItemViewer viewer);
 
-    /// <summary>The people among <paramref name="userIds"/> who are active and may see the item (another user's permissions are read from the database).</summary>
+    /// <summary>
+    /// The people among <paramref name="userIds"/> who are active and may see the item (another user's permissions are read from the
+    /// database). On a restricted item: its people, also without the module's read permission unless it is denied, and the manager.
+    /// </summary>
     Task<IReadOnlySet<Guid>> WhoCanSeeAsync(Guid workItemId, IEnumerable<Guid> userIds, CancellationToken ct = default);
 }
 

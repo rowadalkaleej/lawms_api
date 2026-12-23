@@ -5,6 +5,13 @@ public sealed record WorkItemViewer(Guid UserId, IReadOnlySet<string> Permission
 {
     public bool Has(string permission) => Permissions.Contains(permission);
     public bool Manages => Has(Constants.Permissions.WorkItems.Manage);
+
+    /// <summary>The department manager: counts as assigned to every record, and their own work is approved by default (feature 11, 09 §3–§4).</summary>
+    public bool FullAccess => Has(Constants.Permissions.Records.FullAccess);
+
+    /// <summary>The same person without full access: tells whether they are assigned to a record themselves (FA4).</summary>
+    public WorkItemViewer AsAssigned() =>
+        FullAccess ? this with { Permissions = Permissions.Where(p => p != Constants.Permissions.Records.FullAccess).ToHashSet(StringComparer.Ordinal) } : this;
 }
 
 /// <summary>What the policy needs to know about one item.</summary>
@@ -19,7 +26,7 @@ public sealed record WorkItemState(
 public static class WorkItemPolicy
 {
     public static bool CanSee(WorkItemState s, WorkItemViewer v) =>
-        Constants.Confidentiality.CanSee(s.Confidentiality, s.ViewerRole is not null);
+        Constants.Confidentiality.CanSee(s.Confidentiality, s.ViewerRole is not null || v.FullAccess);
 
     public static bool ActsAsOwner(WorkItemState s, WorkItemViewer v) => s.OwnerId == v.UserId || v.Manages;
 
@@ -70,7 +77,7 @@ public static class WorkItemPolicy
                     break;
             }
         }
-        if (s.Status == WorkItemStatuses.InReview && s.PendingApproverId == v.UserId)
+        if (s.Status == WorkItemStatuses.InReview && (s.PendingApproverId == v.UserId || v.FullAccess))
             a.AddRange([WorkItemActions.ApproveClosure, WorkItemActions.RejectClosure]);
         if (editable && v.Has(Constants.Permissions.WorkItems.Transfer))
             a.Add(WorkItemActions.Transfer);
