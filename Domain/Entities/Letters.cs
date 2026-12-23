@@ -91,13 +91,17 @@ public sealed class Letter
         return Result.Success();
     }
 
-    /// <summary>Null = no reply needed. The service asks for a reason when a date that was set changes (CR14).</summary>
+    /// <summary>
+    /// Null = no reply needed. The service asks for a reason when a date that was set changes (CR14). A new date on a reopened
+    /// letter that was already answered means another reply is needed, so it waits for one again.
+    /// </summary>
     public Result SetReplyDeadline(DateOnly? dueDate, DateTime nowUtc)
     {
         var ok = Require(CorrespondenceStatuses.IsAwaitingReply(Status));
         if (ok.IsFailure) return ok;
         ReplyRequired = dueDate is not null;
         ReplyDueDate = dueDate;
+        if (dueDate is not null) AnsweredAtUtc = null;
         Touch(nowUtc);
         return Result.Success();
     }

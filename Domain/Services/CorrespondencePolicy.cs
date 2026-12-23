@@ -43,6 +43,10 @@ public static class CorrespondencePolicy
         Live(f) && f.Received && f.Status != CorrespondenceStatuses.Cancelled && ActsAsResponsible(f, v)
         && v.Has(Constants.Permissions.Correspondence.Create);
 
+    /// <summary>§6: the other side's answer to a letter we sent is a plain registration, open to everyone who registers letters.</summary>
+    public static bool CanRegisterAnswer(CorrespondenceFacts f, WorkItemViewer v) =>
+        Live(f) && f.Status == CorrespondenceStatuses.Sent && v.Has(Constants.Permissions.Correspondence.Create);
+
     public static bool CanClose(CorrespondenceFacts f, WorkItemViewer v) =>
         Live(f) && ActsAsResponsible(f, v)
         && (CorrespondenceStatuses.IsAwaitingReply(f.Status) || f.Status == CorrespondenceStatuses.Responded);
@@ -105,7 +109,7 @@ public static class CorrespondencePolicy
         Add(CanEdit(f, v), CorrespondenceActions.Edit);
         Add(CanChangeDeadline(f, v), CorrespondenceActions.ChangeDeadline);
         Add(CanStart(f, v), CorrespondenceActions.Start);
-        Add(CanReply(f, v), CorrespondenceActions.Reply);
+        Add(CanReply(f, v) || CanRegisterAnswer(f, v), CorrespondenceActions.Reply);
         Add(CanClose(f, v), CorrespondenceActions.Close);
         Add(CanReopen(f, v), CorrespondenceActions.Reopen);
         Add(CanSubmit(f, v), CorrespondenceActions.Submit);

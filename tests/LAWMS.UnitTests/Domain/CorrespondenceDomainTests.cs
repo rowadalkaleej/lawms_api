@@ -128,9 +128,9 @@ public class CorrespondenceDomainTests
         },
         {
             "outgoing", S.Sent,
-            [A.Link, A.Forward, A.Attach, A.CreateFollowUp],
-            [A.Forward],
-            [A.Link, A.Forward, A.Attach, A.CreateFollowUp, A.Archive]
+            [A.Reply, A.Link, A.Forward, A.Attach, A.CreateFollowUp],
+            [A.Reply, A.Forward],
+            [A.Reply, A.Link, A.Forward, A.Attach, A.CreateFollowUp, A.Archive]
         },
         { "outgoing", S.Cancelled, [], [], [A.Archive] },
     };

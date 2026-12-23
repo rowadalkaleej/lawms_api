@@ -46,10 +46,14 @@ internal sealed class CorrespondenceQueryService(
 
     private IQueryable<Letter> Base() => access.Visible(db.Letters.AsNoTracking(), Viewer);
 
-    /// <summary>Responsible or creator, open or answered: what I still have to finish.</summary>
-    private IQueryable<Letter> Mine(IQueryable<Letter> q)
+    /// <summary>
+    /// Responsible or creator, open or answered: what I still have to finish. Asking for a status or for the archive looks at all
+    /// my letters, because finished ones are never open.
+    /// </summary>
+    private IQueryable<Letter> Mine(IQueryable<Letter> q, bool finishedToo = false)
     {
         var me = Me;
+        if (finishedToo) return q.Where(l => l.ResponsibleId == me || l.CreatedById == me);
         string[] statuses = [.. CorrespondenceStatuses.Open, CorrespondenceStatuses.Responded];
         return q.Where(l => (l.ResponsibleId == me || l.CreatedById == me) && statuses.Contains(l.Status));
     }
@@ -65,7 +69,7 @@ internal sealed class CorrespondenceQueryService(
         var q = query.Archived ? Base().Where(l => l.ArchivedAtUtc != null) : Base().Where(l => l.ArchivedAtUtc == null);
         q = query.Tab switch
         {
-            CorrespondenceTabs.Mine => Mine(q),
+            CorrespondenceTabs.Mine => Mine(q, query.Archived || query.Status is { Count: > 0 }),
             CorrespondenceTabs.Reply => NeedsReply(q),
             _ => q,
         };
@@ -168,11 +172,13 @@ internal sealed class CorrespondenceQueryService(
         string? lastNote = null;
         if (l.Status == CorrespondenceStatuses.Draft)
         {
-            var data = await db.LetterActivities.AsNoTracking().Where(a => a.LetterId == l.Id && a.Kind == CorrespondenceActivityKinds.Returned)
-                .OrderByDescending(a => a.OccurredAtUtc).Select(a => a.Data).FirstOrDefaultAsync(ct);
-            if (data is not null)
+            // Only when the return is what brought the letter back to draft: a later recall makes the old note out of date.
+            var last = await db.LetterActivities.AsNoTracking().Where(a => a.LetterId == l.Id
+                    && (a.Kind == CorrespondenceActivityKinds.Returned || a.Kind == CorrespondenceActivityKinds.Recalled))
+                .OrderByDescending(a => a.OccurredAtUtc).ThenByDescending(a => a.Id).Select(a => new { a.Kind, a.Data }).FirstOrDefaultAsync(ct);
+            if (last?.Kind == CorrespondenceActivityKinds.Returned)
             {
-                using var doc = JsonDocument.Parse(data);
+                using var doc = JsonDocument.Parse(last.Data);
                 lastNote = doc.RootElement.TryGetProperty("note", out var n) ? n.GetString() : null;
             }
         }
