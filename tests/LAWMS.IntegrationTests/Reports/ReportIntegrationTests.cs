@@ -145,6 +145,49 @@ public sealed class ReportIntegrationTests(LawmsApiFactory factory)
 
     // ── tests ──
 
+    /// <summary>The orphan cleanup must know every owner of a stored file: it deleted report files an hour after upload.</summary>
+    [Fact]
+    public async Task Attachment_maintenance_keeps_report_files_and_purges_removed_ones_after_the_keep_period()
+    {
+        var admin = await PersonAsync(Manager);
+        var author = await PersonAsync(Writer);
+        var report = await CreateAsync(author, (await TemplateAsync(admin)).Id);
+        var form = new MultipartFormDataContent { { new ByteArrayContent(TestFiles.Pdf()), "files", "contract.pdf" } };
+        var request = new HttpRequestMessage(HttpMethod.Post, $"/api/reports/{report.Id}/attachments") { Content = form };
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", author.Token);
+        var upload = await _client.SendAsync(request);
+        upload.StatusCode.Should().Be(HttpStatusCode.OK, await upload.Content.ReadAsStringAsync());
+        var file = (await upload.Content.ReadFromJsonAsync<UploadResult>(AuthApi.Json))!.Accepted.Should().ContainSingle().Subject;
+
+        var key = await _data.QueryAsync(db => db.ReportAttachments.Where(a => a.Id == file.Id).Select(a => a.StorageKey).SingleAsync());
+        var path = Path.Combine(LawmsApiFactory.AttachmentsPath, key);
+        var orphan = Path.Combine(Path.GetDirectoryName(path)!, $"{Guid.NewGuid():N}.bin");
+        await File.WriteAllTextAsync(orphan, "no row");
+        foreach (var f in new[] { path, orphan })
+        {
+            File.SetAttributes(f, FileAttributes.Normal);
+            File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddHours(-2));
+        }
+
+        await factory.RunAttachmentOrphanCleanupAsync();
+        File.Exists(orphan).Should().BeFalse("a file without a row is an orphan");
+        File.Exists(path).Should().BeTrue("the report still uses the file");
+        (await SendAsync(HttpMethod.Get, $"/api/reports/{report.Id}/attachments/{file.Id}/content", author)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Removed: kept while it can be restored, purged after the keep period.
+        await _data.ExecuteAsync(db => db.ReportAttachments.Where(a => a.Id == file.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(a => a.RemovedAtUtc, DateTime.UtcNow).SetProperty(a => a.RemovedById, author.Id).SetProperty(a => a.RemovalReason, "Wrong file")));
+        await factory.RunAttachmentOrphanCleanupAsync();
+        await factory.RunAttachmentPurgeAsync();
+        File.Exists(path).Should().BeTrue("a removed file can still be restored");
+
+        await _data.ExecuteAsync(db => db.ReportAttachments.Where(a => a.Id == file.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(a => a.RemovedAtUtc, DateTime.UtcNow.AddDays(-400))));
+        await factory.RunAttachmentPurgeAsync();
+        File.Exists(path).Should().BeFalse("the keep period is over");
+        (await _data.QueryAsync(db => db.ReportAttachments.Where(a => a.Id == file.Id).Select(a => a.PurgedAtUtc).SingleAsync())).Should().NotBeNull();
+    }
+
     [Fact]
     public async Task Distribute_sends_information_routings_and_reports_accept_no_other_purpose()
     {
