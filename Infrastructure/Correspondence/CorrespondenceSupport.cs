@@ -17,12 +17,14 @@ internal sealed class CorrespondenceAccess(ApplicationDbContext db, IWorkItemAcc
     {
         if (!viewer.Has(Permissions.Correspondence.Read)) return letters.Where(_ => false);
         var me = viewer.UserId;
+        // One set for all letters, not a lookup per letter: the lookup made PostgreSQL overestimate and compile every query.
+        var strictItems = db.WorkItems.Where(w => w.Confidentiality != Confidentiality.Internal).Select(w => w.Id);
         var myStrictItems = db.WorkItems.Where(w => w.Confidentiality != Confidentiality.Internal
             && db.WorkItemPeople.Any(p => p.WorkItemId == w.Id && p.UserId == me)).Select(w => (Guid?)w.Id);
         var forwarded = Forwards().Where(r => r.ToUserId == me).Select(r => r.SubjectId);
         return letters.Where(l => myStrictItems.Contains(l.WorkItemId)
             || ((l.ResponsibleId == me || l.CreatedById == me || l.ApproverId == me || forwarded.Contains(l.Id))
-                && !db.WorkItems.Any(w => w.Id == l.WorkItemId && w.Confidentiality != Confidentiality.Internal)));
+                && (l.WorkItemId == null || !strictItems.Contains(l.WorkItemId.Value))));
     }
 
     /// <summary>Forwards that give access: not the ones taken back by the sender or handed back by the recipient.</summary>
