@@ -58,7 +58,7 @@ public static class RoutingPolicy
     // ── recipients (03-design §4) ──
 
     /// <summary>
-    /// Where a recipient stands: sees the record ⇒ ok; a confidential / restricted item they don't see, with the module read
+    /// Where a recipient stands: sees the record ⇒ ok; a restricted item they don't see, with the module read
     /// permission, and a sender who may manage the item's people ⇒ will be added as member; otherwise refused.
     /// </summary>
     public static string RecipientAccess(string confidentiality, bool recipientSees, bool recipientHasRead, bool senderManagesPeople)

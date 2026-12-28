@@ -6,7 +6,7 @@ using Infrastructure.Authorization;
 
 namespace API.Endpoints;
 
-/// <summary>/api/handovers: confidential records whose assigned person has left (feature 10, 09 §5). Rows show no title or content.</summary>
+/// <summary>/api/handovers: restricted records whose assigned person has left (feature 10, 09 §5). Rows show no title or content.</summary>
 internal sealed class HandoverEndpoints : IEndpoint
 {
     public void MapEndpoint(IEndpointRouteBuilder app)
@@ -14,7 +14,7 @@ internal sealed class HandoverEndpoints : IEndpoint
         var g = app.MapGroup("/api/handovers").WithTags("Handovers").RequireAuthorization().WithMetadata(
             new HasAnyPermissionAttribute(Permissions.WorkItems.Transfer, Permissions.Correspondence.Manage, Permissions.Reports.Manage));
         g.MapGet("/", async (IHandoverService s, CancellationToken ct) => TypedResults.Ok(await s.ListAsync(ct)))
-            .WithSummary("Confidential records with no active owner: kind, reference and who left.").Produces<IReadOnlyList<HandoverRow>>();
+            .WithSummary("Restricted records with no active owner: kind, reference and who left.").Produces<IReadOnlyList<HandoverRow>>();
         g.MapPost("/", async ([FromBody] HandoverRequest body, IHandoverService s, CancellationToken ct) => NoContent(await s.HandOverAsync(body, ct)))
             .RequireRateLimiting(RateLimitPolicies.WorkItemWrite)
             .WithSummary("Give such a record to someone else by reference, with a reason. Never to yourself.")

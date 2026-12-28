@@ -34,6 +34,8 @@ internal sealed class RoleAdminService(
 
     public async Task<Result<CreatedResponse>> CreateRoleAsync(CreateRoleRequest request, CancellationToken ct = default)
     {
+        if (request.Permissions.Any(Permissions.IsProtected))
+            return PermissionErrors.Protected;
         var normalized = request.Name.Trim().ToUpperInvariant();
         if (await db.Roles.AnyAsync(r => r.NormalizedName == normalized, ct))
             return RoleErrors.NameTaken;
@@ -108,6 +110,8 @@ internal sealed class RoleAdminService(
         var toAdd = wanted.Where(p => claims.All(c => c.ClaimValue != p)).ToList();
         if (toRemove.Count == 0 && toAdd.Count == 0)
             return Result.Success();
+        if (toAdd.Any(Permissions.IsProtected) || toRemove.Any(c => Permissions.IsProtected(c.ClaimValue!)))
+            return PermissionErrors.Protected;
 
         var result = await support.WithLastAdministratorGuardAsync(() =>
         {

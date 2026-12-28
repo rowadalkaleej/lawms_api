@@ -9,7 +9,7 @@ internal sealed class WorkItemConfiguration : IEntityTypeConfiguration<WorkItem>
         b.ToTable("work_items", t =>
         {
             t.HasCheckConstraint("ck_work_items_priority", "priority IN ('low','medium','high','urgent')");
-            t.HasCheckConstraint("ck_work_items_confidentiality", "confidentiality IN ('internal','confidential','restricted')");
+            t.HasCheckConstraint("ck_work_items_confidentiality", "confidentiality IN ('internal','restricted')");
             t.HasCheckConstraint("ck_work_items_status",
                 "status IN ('open','in_progress','in_review','on_hold','closed','cancelled')");
             t.HasCheckConstraint("ck_work_items_dates", "due_date >= start_date");

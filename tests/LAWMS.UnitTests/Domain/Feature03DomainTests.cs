@@ -100,7 +100,7 @@ public sealed class AuditEventCatalogTests
              AuditAction.AttachmentRejectedInfected, AuditAction.AttachmentIntegrityFailed, AuditAction.WorkItemDeleted,   // feature 05
              AuditAction.TaskDeleted,   // feature 06
              AuditAction.ReportDeleted,   // feature 09
-             AuditAction.RecordHandedOver]);   // feature 10
+             AuditAction.RecordHandedOver, AuditAction.FullAccessGiven]);   // feature 10
     }
 
     [Fact]

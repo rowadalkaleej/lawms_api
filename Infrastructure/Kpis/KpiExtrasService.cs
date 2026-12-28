@@ -166,7 +166,7 @@ internal sealed class KpiExtrasService(
             int Cx(string c) => load.Where(l => l.AssigneeId == id && l.Complexity == c).Sum(l => l.N);
             var points = KpiMath.LoadPoints(s, Cx(TaskComplexities.Simple), Cx(TaskComplexities.Moderate), Cx(TaskComplexities.Complex));
             var percent = KpiMath.LoadPercent(points, capacities.TryGetValue(id, out var c) ? c : s.CapacityPoints);
-            // T4: on a confidential / restricted item, people not on it are flagged (they would be added on confirm).
+            // T4: on a restricted item, people not on it are flagged (they would be added on confirm).
             var onItem = item is null || item.Confidentiality == Confidentiality.Internal || item.IsOnItem(id);
             list.Add(new AssignCandidate(persons[id], Math.Min(percent, 9999), KpiMath.LoadLevel(s, percent), onItem));
         }

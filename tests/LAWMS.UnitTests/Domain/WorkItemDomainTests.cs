@@ -155,8 +155,6 @@ public sealed class WorkItemDomainTests
 
     [Theory]
     [InlineData(Confidentiality.Internal, false, true)]
-    [InlineData(Confidentiality.Confidential, false, false)]
-    [InlineData(Confidentiality.Confidential, true, true)]
     [InlineData(Confidentiality.Restricted, false, false)]
     [InlineData(Confidentiality.Restricted, true, true)]
     public void Visibility_truth_table(string level, bool isAssigned, bool visible) =>
@@ -203,13 +201,28 @@ public sealed class WorkItemDomainTests
     }
 
     [Fact]
-    public void Confidential_and_restricted_items_give_nothing_to_a_manager_who_is_not_on_them()
+    public void Restricted_items_give_nothing_to_someone_who_is_not_on_them_except_with_full_access()
     {
-        var manager = Viewer(Permissions.WorkItems.Manage, Permissions.WorkItems.Delete);
-        WorkItemPolicy.AllowedActions(State(WorkItemStatuses.Open, Guid.NewGuid(), null, Confidentiality.Restricted), manager)
-            .Should().BeEmpty();
-        WorkItemPolicy.AllowedActions(State(WorkItemStatuses.Open, Guid.NewGuid(), null, Confidentiality.Confidential), manager)
-            .Should().BeEmpty();
+        var state = State(WorkItemStatuses.Open, Guid.NewGuid(), null, Confidentiality.Restricted);
+        WorkItemPolicy.AllowedActions(state, Viewer(Permissions.WorkItems.Manage, Permissions.WorkItems.Delete)).Should().BeEmpty();
+        WorkItemPolicy.AllowedActions(state, Viewer(Permissions.WorkItems.Manage, Permissions.Records.FullAccess)).Should().Contain(WorkItemActions.Edit);
+    }
+
+    [Fact]
+    public void Full_access_decides_a_closure_someone_else_was_asked_for()
+    {
+        var state = State(WorkItemStatuses.InReview, Guid.NewGuid(), null, Confidentiality.Restricted, approver: Guid.NewGuid());
+        WorkItemPolicy.AllowedActions(state, Viewer(Permissions.Approvals.Perform, Permissions.Records.FullAccess))
+            .Should().Contain([WorkItemActions.ApproveClosure, WorkItemActions.RejectClosure]);
+    }
+
+    [Fact]
+    public void Full_access_belongs_to_the_manager_role_only()
+    {
+        DefaultRoles.All.Where(r => r.Permissions.Contains(Permissions.Records.FullAccess)).Select(r => r.Name).Should().Equal(DefaultRoles.Manager);
+        Permissions.IsProtected(Permissions.Records.FullAccess).Should().BeTrue();
+        Permissions.IsProtected(Permissions.WorkItems.Read).Should().BeFalse();
+        Confidentiality.All.Select(l => l.Key).Should().Equal(Confidentiality.Internal, Confidentiality.Restricted);
     }
 
     [Fact]

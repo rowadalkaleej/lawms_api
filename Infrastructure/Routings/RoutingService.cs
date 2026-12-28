@@ -141,7 +141,7 @@ internal sealed class RoutingService(
         }
         else
         {
-            // 2. A letter outside a confidential item is opened by the forward itself. Otherwise: members for recipients who can't see a confidential / restricted item (R5), and the delegate (§7).
+            // 2. A letter outside a restricted item is opened by the forward itself. Otherwise: members for recipients who can't see a restricted item (R5), and the delegate (§7).
             var members = new List<Guid>(c.WillBeAdded);
             if (purpose == RoutingPurposes.Delegation && s.Kind == RoutingSubjectKinds.WorkItem) members.Add(wanted[0]);
             if (members.Count > 0 && !s.OpenedByForward && s.WorkItemId is { } itemId)
@@ -362,9 +362,13 @@ internal sealed class RoutingService(
             RoutingSubjectKinds.Correspondence => Permissions.Correspondence.Read,
             _ => Permissions.WorkItems.Read,
         };
-        var read = await holders.AmongAsync(readPermission, candidates, ct);
+        // Being sent a restricted record is enough to read it, unless reading was denied (feature 11, 09 RR2, RR4). Whoever takes the
+        // work over needs the permission itself.
+        var restricted = s.Confidentiality != Confidentiality.Internal;
+        var assignable = restricted && purpose is not (RoutingPurposes.Delegation or RoutingPurposes.Transfer);
+        var read = await holders.AssignableAmongAsync(readPermission, assignable, candidates, ct);
         if (s.Kind is RoutingSubjectKinds.Task or RoutingSubjectKinds.Correspondence && s.WorkItemId is not null && !s.OpenedByForward)
-            read.IntersectWith(await holders.AmongAsync(Permissions.WorkItems.Read, candidates, ct));
+            read.IntersectWith(await holders.AssignableAmongAsync(Permissions.WorkItems.Read, assignable, candidates, ct));
         // Reports add their readers in the report module (Distribute), never item members here.
         var managesPeople = s.OpenedByForward || s.Kind != RoutingSubjectKinds.Report && s.WorkItemId is not null && !s.Archived && !s.Finished && !s.Cancelled
                             && !s.ItemFinished && (s.ItemOwnerId == Me || Viewer.Manages);
@@ -373,7 +377,7 @@ internal sealed class RoutingService(
             var state = RoutingPolicy.RecipientAccess(s.Confidentiality, sees.Contains(id), read.Contains(id), managesPeople);
             if (state == RecipientAccessStates.Ok) result.Ok.Add(id);
             else if (state == RecipientAccessStates.WillBeAdded) result.WillBeAdded.Add(id);
-            else result.Refused.Add(new(id, read.Contains(id) ? RecipientRefusals.CannotAdd : RecipientRefusals.NoRecordAccess));
+            else result.Refused.Add(new(id, read.Contains(id) || assignable ? RecipientRefusals.CannotAdd : RecipientRefusals.NoRecordAccess));
         }
         return result;
     }
@@ -392,7 +396,7 @@ internal sealed class RoutingService(
         return TaskClock.AddWorkingDays(await workingTime.CalendarAsync(ct), await calendar.TodayAsync(ct), settings.DefaultResponseWorkingDays);
     }
 
-    /// <summary>V6: was the delegate added to a confidential / restricted item for this delegation?</summary>
+    /// <summary>V6: was the delegate added to a restricted item for this delegation?</summary>
     private async Task<bool> AddedForRoutingAsync(Routing r, RoutingSubject s, CancellationToken ct)
     {
         if (s.WorkItemId is not { } itemId || s.Confidentiality == Confidentiality.Internal) return false;

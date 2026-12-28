@@ -61,7 +61,8 @@ public sealed record UpdateRoleRequest(string NameEn, string NameAr, string? Des
 public sealed record SetRolePermissionsRequest(IReadOnlyList<string> Permissions);
 
 // Permissions (05-api §4)
-public sealed record PermissionItem(string Key, string NameEn, string NameAr, string? DescriptionEn, string? DescriptionAr);
+/// <summary><c>IsProtected</c>: belongs to a system role and can't be given or taken (feature 11, 09 FA3).</summary>
+public sealed record PermissionItem(string Key, string NameEn, string NameAr, string? DescriptionEn, string? DescriptionAr, bool IsProtected = false);
 
 public sealed record PermissionGroup(string Group, string NameEn, string NameAr, IReadOnlyList<PermissionItem> Permissions);
 

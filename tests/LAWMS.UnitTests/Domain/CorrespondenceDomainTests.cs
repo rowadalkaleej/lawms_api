@@ -31,8 +31,8 @@ public class CorrespondenceDomainTests
             case S.Responded: l.MarkAnswered(Now); break;
             case S.Closed: l.Close(null, Now); break;
             case S.InApproval: l.Submit(Approver, Responsible, Now); break;
-            case S.Approved: l.Submit(Approver, Responsible, Now); l.Approve(Now); break;
-            case S.Sent: l.Submit(Approver, Responsible, Now); l.Approve(Now); l.MarkSent(Today, Now); break;
+            case S.Approved: l.Submit(Approver, Responsible, Now); l.Approve(Approver, Now); break;
+            case S.Sent: l.Submit(Approver, Responsible, Now); l.Approve(Approver, Now); l.MarkSent(Today, Now); break;
             case S.Cancelled: l.Cancel("Registered twice", Now); break;
         }
         Assert.Equal(status, l.Status);
@@ -185,7 +185,7 @@ public class CorrespondenceDomainTests
         Assert.Equal(CorrespondenceErrors.ApprovalRequired, l.MarkSent(Today, Now).Error);
         l.Submit(Approver, Responsible, Now);
         Assert.Equal(CorrespondenceErrors.ApprovalRequired, l.MarkSent(Today, Now).Error);
-        l.Approve(Now);
+        l.Approve(Approver, Now);
         Assert.Equal(CorrespondenceErrors.InvalidState, l.UpdateDetails("New subject", "Party", null, Today, null, Now).Error);   // CR11
         Assert.True(l.BackToDraft(Now).IsSuccess);
         Assert.Null(l.ApproverId);

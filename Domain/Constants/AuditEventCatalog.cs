@@ -88,12 +88,12 @@ public static class AuditEventCatalog
         S(AuditAction.WorkItemOwnershipTransferred, AuditModules.WorkItems, "Ownership transferred", "نقل الملكية"),
         S(AuditAction.WorkItemPeopleChanged, AuditModules.WorkItems, "Work item people changed", "تغيير أشخاص موضوع العمل"),
         S(AuditAction.WorkItemConfidentialityChanged, AuditModules.WorkItems, "Confidentiality changed", "تغيير مستوى السرية"),
-        S(AuditAction.WorkItemRestrictedViewed, AuditModules.WorkItems, "Confidential work item opened", "فتح موضوع عمل سري"),
+        S(AuditAction.WorkItemRestrictedViewed, AuditModules.WorkItems, "Restricted work item opened", "فتح موضوع عمل مقيد"),
         N(AuditAction.WorkItemSettingsChanged, AuditModules.WorkItems, "Work item settings changed", "تغيير إعدادات موضوعات العمل"),
         N(AuditAction.WorkItemAttachmentAdded, AuditModules.WorkItems, "Attachment added", "إضافة مرفق"),
         N(AuditAction.WorkItemAttachmentRemoved, AuditModules.WorkItems, "Attachment removed", "إزالة مرفق"),
         N(AuditAction.WorkItemAttachmentRestored, AuditModules.WorkItems, "Attachment restored", "استعادة مرفق"),
-        S(AuditAction.WorkItemAttachmentDownloaded, AuditModules.WorkItems, "Confidential attachment downloaded", "تنزيل مرفق سري"),
+        S(AuditAction.WorkItemAttachmentDownloaded, AuditModules.WorkItems, "Restricted attachment downloaded", "تنزيل مرفق مقيد"),
         S(AuditAction.AttachmentRejectedInfected, AuditModules.WorkItems, "Infected file refused", "رفض ملف مصاب", critical: true),
         S(AuditAction.AttachmentIntegrityFailed, AuditModules.WorkItems, "Stored file changed on disk", "تغيّر ملف مخزن", critical: true),
         S(AuditAction.WorkItemArchived, AuditModules.WorkItems, "Work item archived", "أرشفة موضوع عمل"),
@@ -197,9 +197,10 @@ public static class AuditEventCatalog
         S(AuditAction.CorrespondenceUnarchived, AuditModules.Correspondence, "Letter restored from archive", "استعادة مراسلة من الأرشيف"),
         S(AuditAction.CorrespondenceViewed, AuditModules.Correspondence, "Letter opened", "فتح مراسلة"),
         S(AuditAction.CorrespondenceAttachmentRenamed, AuditModules.Correspondence, "Letter attachment renamed", "إعادة تسمية مرفق مراسلة"),
-        S(AuditAction.TaskConfidentialViewed, AuditModules.Tasks, "Confidential task opened", "فتح مهمة سرية"),
-        S(AuditAction.ReportConfidentialViewed, AuditModules.Reports, "Confidential report opened", "فتح تقرير سري"),
+        S(AuditAction.TaskConfidentialViewed, AuditModules.Tasks, "Restricted task opened", "فتح مهمة مقيدة"),
+        S(AuditAction.ReportConfidentialViewed, AuditModules.Reports, "Restricted report opened", "فتح تقرير مقيد"),
         S(AuditAction.RecordHandedOver, AuditModules.WorkItems, "Record handed over without opening it", "تسليم سجل دون الاطلاع عليه", critical: true),
+        S(AuditAction.FullAccessGiven, AuditModules.Identity, "Access to every restricted record given", "منح الاطلاع على كل السجلات المقيدة", critical: true),
     ];
 
     private static readonly Dictionary<AuditAction, AuditEventDefinition> ByAction = All.ToDictionary(e => e.Action);

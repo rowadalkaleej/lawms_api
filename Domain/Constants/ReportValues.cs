@@ -93,6 +93,8 @@ public static class ReportApprovalActions
     public const string Recalled = "recalled";
     public const string ApproverChanged = "approver_changed";
     public const string Finalised = "finalised";
+    /// <summary>The department manager submitted: approved without the steps (feature 11, 09 §4).</summary>
+    public const string ApprovedByDefault = "approved_by_default";
 }
 
 /// <summary>Action keys the server returns with a report (03-design §6).</summary>

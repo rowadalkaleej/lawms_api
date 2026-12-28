@@ -76,7 +76,7 @@ public sealed class PendingAction
 
     public void ChangeDue(DateOnly? due) => DueDate = due;
 
-    /// <summary>The module changed what may be shown (feature 05 W14: a work item became confidential).</summary>
+    /// <summary>The module changed what may be shown (feature 05 W14: a work item became restricted).</summary>
     public void Retitle(string titleEn, string titleAr)
     {
         TitleEn = titleEn;

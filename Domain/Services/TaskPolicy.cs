@@ -40,6 +40,9 @@ public static class TaskPolicy
     /// </summary>
     public static bool IsAssignee(TaskFacts t, WorkItemViewer v) => t.AssigneeId == v.UserId || t.ViewerIsActiveDelegate;
 
+    /// <summary>The department manager's own task is done when they complete it, also when it asks for a review (feature 11, 09 §4).</summary>
+    public static bool CompletesWithoutReview(TaskFacts t, WorkItemViewer v) => t.RequiresReview && v.FullAccess && t.AssigneeId == v.UserId;
+
     /// <summary>Upload files (10 TA3): assignee, participants, review group while in review, managers; task open.</summary>
     public static bool CanAttach(TaskFacts t, WorkItemViewer v) =>
         t.AttachmentsEnabled && !t.IsArchived && TaskStatuses.IsOpen(t.Status)
@@ -73,11 +76,12 @@ public static class TaskPolicy
             {
                 case TaskStatuses.Todo:
                     if (t.AssigneeId is not null) a.Add(TaskActions.Start);
-                    if (!t.RequiresReview) a.Add(TaskActions.Complete);
+                    if (!t.RequiresReview || CompletesWithoutReview(t, v)) a.Add(TaskActions.Complete);
                     a.Add(TaskActions.Hold);
                     break;
                 case TaskStatuses.InProgress:
-                    a.Add(t.RequiresReview ? TaskActions.SubmitReview : TaskActions.Complete);
+                    if (t.RequiresReview) a.Add(TaskActions.SubmitReview);
+                    if (!t.RequiresReview || CompletesWithoutReview(t, v)) a.Add(TaskActions.Complete);
                     a.Add(TaskActions.Hold);
                     break;
                 case TaskStatuses.InReview:
@@ -88,7 +92,7 @@ public static class TaskPolicy
                     break;
             }
         }
-        if (t.Status == TaskStatuses.InReview && t.ViewerInReviewGroup)
+        if (t.Status == TaskStatuses.InReview && (t.ViewerInReviewGroup || v.FullAccess))
             a.AddRange([TaskActions.Approve, TaskActions.RequestChanges]);
         if (manager && t.Status == TaskStatuses.Done) a.Add(TaskActions.Reopen);
         if (manager && open) a.Add(TaskActions.Cancel);

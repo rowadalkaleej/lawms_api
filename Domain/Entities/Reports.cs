@@ -376,23 +376,26 @@ public sealed class Report
         return Result.Success();
     }
 
-    /// <summary>Template without steps: approve without approval (09 §3).</summary>
-    public Result Finalise(DateTime nowUtc)
+    /// <summary>
+    /// Approve without approval: a template without steps (09 §3), or <paramref name="skipSteps"/> when the department manager
+    /// submits (feature 11, 09 §4).
+    /// </summary>
+    public Result Finalise(DateTime nowUtc, bool skipSteps = false)
     {
         var ok = CanEdit();
         if (ok.IsFailure) return ok;
-        if (HasSteps) return ReportErrors.HasSteps;
+        if (HasSteps && !skipSteps) return ReportErrors.HasSteps;
         Round++;
         Approve(nowUtc);
         return Result.Success();
     }
 
     /// <summary>The current approver approves: next step, or approved when it was the last (AP4, AP5). Returns true when the report is now approved.</summary>
-    public Result<bool> ApproveStep(Guid by, DateTime nowUtc)
+    public Result<bool> ApproveStep(Guid by, DateTime nowUtc, bool anyDecider = false)
     {
         if (IsArchived) return ReportErrors.Archived;
         if (Status != ReportStatuses.InApproval) return ReportErrors.InvalidState;
-        if (!IsCurrentApprover(by)) return ReportErrors.NotApprover;
+        if (!anyDecider && !IsCurrentApprover(by)) return ReportErrors.NotApprover;
         var next = _steps.Where(s => s.Position > CurrentStep).OrderBy(s => s.Position).FirstOrDefault();
         if (next is not null)
         {
@@ -415,11 +418,11 @@ public sealed class Report
     }
 
     /// <summary>Return for changes (AP5): back to draft; the next submit starts at step 1.</summary>
-    public Result ReturnForChanges(Guid by, DateTime nowUtc)
+    public Result ReturnForChanges(Guid by, DateTime nowUtc, bool anyDecider = false)
     {
         if (IsArchived) return ReportErrors.Archived;
         if (Status != ReportStatuses.InApproval) return ReportErrors.InvalidState;
-        if (!IsCurrentApprover(by)) return ReportErrors.NotApprover;
+        if (!anyDecider && !IsCurrentApprover(by)) return ReportErrors.NotApprover;
         Status = ReportStatuses.Draft;
         CurrentStep = null;
         ReturnsCount++;

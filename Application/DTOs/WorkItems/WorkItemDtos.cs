@@ -39,7 +39,7 @@ public sealed record WorkItemDetail(
 
 public sealed record CreateWorkItemRequest(
     string Title, string? Description, Guid CategoryId, Guid OwnerId, IReadOnlyList<Guid>? MemberIds, IReadOnlyList<Guid>? ViewerIds,
-    string Priority, string Confidentiality, DateOnly? StartDate, DateOnly? DueDate);
+    string Priority, string Confidentiality, DateOnly? StartDate, DateOnly? DueDate, bool OnlyMe = false);
 
 public sealed record CreateWorkItemResponse(Guid Id, string Reference, IReadOnlyList<string> Warnings);
 
@@ -64,7 +64,9 @@ public sealed record TransferWorkItemRequest(Guid NewOwnerId, string Reason, uin
 public sealed record SetPeopleRequest(
     IReadOnlyList<Guid>? Members, IReadOnlyList<Guid>? Viewers, string? RemovalReason, bool RemoveCreator, uint Version);
 
-public sealed record ChangeConfidentialityRequest(string Confidentiality, string? Reason, uint Version);
+/// <summary>Making an item restricted needs people: the ones it has, <c>MemberIds</c>, or <c>OnlyMe</c> (feature 11, 09 RR1).</summary>
+public sealed record ChangeConfidentialityRequest(string Confidentiality, string? Reason, uint Version, IReadOnlyList<Guid>? MemberIds = null,
+    bool OnlyMe = false);
 
 public sealed record ActivityItem(Guid Id, string Kind, UserReference? Actor, DateTime OccurredAt, JsonElement Data);
 

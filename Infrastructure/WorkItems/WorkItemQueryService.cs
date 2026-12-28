@@ -16,6 +16,7 @@ internal sealed class WorkItemQueryService(
     ICurrentUser currentUser,
     IWorkItemAccess access,
     RecipientResolver recipients,
+    PermissionHolders holders,
     WorkItemSettingsStore settingsStore,
     AppCalendar calendar,
     IAvailabilityReader availability,
@@ -205,11 +206,12 @@ internal sealed class WorkItemQueryService(
                 ? new WorkItemArchiveInfo(at, item.ArchivedById is { } a ? refs.GetValueOrDefault(a) : null, item.ArchiveReason,
                     item.DeleteAvailableFrom(settings.DeleteAfterArchiveDays)!.Value)
                 : null,
-            myRole, WorkItemPolicy.AllowedActions(state, Viewer), warnings, await tasks.WorkItemCountsAsync(item.Id, ct));
+            myRole, Viewer.Has(Permissions.WorkItems.Read) ? WorkItemPolicy.AllowedActions(state, Viewer) : [], warnings, await tasks.WorkItemCountsAsync(item.Id, ct));
 
         if (item.Confidentiality != Confidentiality.Internal)
             await audit.LogAsync(AuditAction.WorkItemRestrictedViewed, AuditOutcome.Success, WorkItemTexts.EntityName, item.Id.ToString(),
-                $"Opened {item.Confidentiality} work item {item.Reference}.", newValues: new { item.Reference }, ct: ct);
+                $"Opened {item.Confidentiality} work item {item.Reference}{(myRole is null ? " with full access" : "")}.",
+                newValues: new { item.Reference, FullAccess = myRole is null }, ct: ct);
         return detail;
     }
 
@@ -268,7 +270,12 @@ internal sealed class WorkItemQueryService(
     public async Task<Result<IReadOnlyList<PersonOption>>> MentionableAsync(Guid id, string? q, CancellationToken ct = default)
     {
         if (!await CanSeeAsync(id, ct)) return WorkItemErrors.NotFound;
-        var candidates = await people.SearchAsync(q, Permissions.WorkItems.Read, null, 100, ct);
+        var restricted = await db.WorkItems.Where(w => w.Id == id && w.Confidentiality != Confidentiality.Internal)
+            .Select(w => new { WorkItemId = (Guid?)w.Id, ReportId = (Guid?)null }).FirstOrDefaultAsync(ct);
+        // Restricted: its people, who may not hold the permission. Internal: whoever may read the module.
+        var candidates = restricted is { } r
+            ? await people.SearchAsync(q, null, await holders.RestrictedAudienceAsync(r.WorkItemId, r.ReportId, ct), 100, ct)
+            : await people.SearchAsync(q, Permissions.WorkItems.Read, null, 100, ct);
         var seers = await access.WhoCanSeeAsync(id, candidates.Select(c => c.User.Id), ct);
         return Result.Success<IReadOnlyList<PersonOption>>([.. candidates.Where(c => seers.Contains(c.User.Id) && c.User.Id != Me).Take(20)]);
     }

@@ -106,8 +106,8 @@ internal sealed class ReportConfiguration : IEntityTypeConfiguration<Report>
     {
         b.ToTable("reports", t =>
         {
-            t.HasCheckConstraint("ck_reports_level", "level IN ('internal','confidential','restricted')");
-            t.HasCheckConstraint("ck_reports_effective_level", "effective_level IN ('internal','confidential','restricted')");
+            t.HasCheckConstraint("ck_reports_level", "level IN ('internal','restricted')");
+            t.HasCheckConstraint("ck_reports_effective_level", "effective_level IN ('internal','restricted')");
             t.HasCheckConstraint("ck_reports_status", "status IN ('draft','in_approval','approved','issued','cancelled')");
             t.HasCheckConstraint("ck_reports_step", "(status = 'in_approval') = (current_step IS NOT NULL)");
             t.HasCheckConstraint("ck_reports_issued", "(status = 'issued') = (issued_on IS NOT NULL) OR status IN ('draft','in_approval')");
@@ -335,7 +335,7 @@ internal sealed class ReportApprovalHistoryConfiguration : IEntityTypeConfigurat
     public void Configure(EntityTypeBuilder<ReportApprovalHistory> b)
     {
         b.ToTable("report_approval_history", t => t.HasCheckConstraint("ck_report_approval_history_action",
-            "action IN ('submitted','approved','returned','recalled','approver_changed','finalised')"));
+            "action IN ('submitted','approved','returned','recalled','approver_changed','finalised','approved_by_default')"));
         b.HasKey(x => x.Id).HasName("pk_report_approval_history");
         b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
         b.Property(x => x.ReportId).HasColumnName("report_id");

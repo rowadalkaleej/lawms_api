@@ -8,17 +8,22 @@ using Infrastructure.WorkItems;
 namespace Infrastructure.Correspondence;
 
 /// <summary>
-/// Letter visibility (09 §1): only assigned people. On a confidential / restricted work item those are the item's people;
-/// otherwise the responsible person, the creator, the current approver and forward recipients. No permission opens a letter.
+/// Letter visibility (09 §1; feature 11, 09 §2–§3): only assigned people, and the department manager. On a restricted work item those
+/// are the item's people; otherwise the responsible person, the creator, the current approver and forward recipients.
 /// </summary>
 internal sealed class CorrespondenceAccess(ApplicationDbContext db, IWorkItemAccess items, PermissionHolders holders) : ICorrespondenceAccess
 {
     public IQueryable<Letter> Visible(IQueryable<Letter> letters, WorkItemViewer viewer)
     {
-        if (!viewer.Has(Permissions.Correspondence.Read)) return letters.Where(_ => false);
+        if (viewer.FullAccess) return letters;
         var me = viewer.UserId;
         // One set for all letters, not a lookup per letter: the lookup made PostgreSQL overestimate and compile every query.
         var strictItems = db.WorkItems.Where(w => w.Confidentiality != Confidentiality.Internal).Select(w => w.Id);
+        if (!viewer.Has(Permissions.Correspondence.Read))   // assigned without the permission: fine, unless it was denied (RR2, RR4)
+        {
+            var denied = holders.Denials(Permissions.Correspondence.Read);
+            letters = letters.Where(_ => !denied.Any(o => o.UserId == me));
+        }
         var myStrictItems = db.WorkItems.Where(w => w.Confidentiality != Confidentiality.Internal
             && db.WorkItemPeople.Any(p => p.WorkItemId == w.Id && p.UserId == me)).Select(w => (Guid?)w.Id);
         var forwarded = Forwards().Where(r => r.ToUserId == me).Select(r => r.SubjectId);
@@ -36,11 +41,14 @@ internal sealed class CorrespondenceAccess(ApplicationDbContext db, IWorkItemAcc
         var letter = await db.Letters.AsNoTracking().Where(l => l.Id == letterId)
             .Select(l => new { l.WorkItemId, l.ResponsibleId, l.CreatedById, l.ApproverId }).FirstOrDefaultAsync(ct);
         if (letter is null) return new HashSet<Guid>();
-        var able = await WhoCanBeAssignedAsync(letter.WorkItemId, userIds, ct);
+        var asked = userIds.Distinct().ToList();
+        var able = await WhoCanBeAssignedAsync(letter.WorkItemId, asked, ct);
         if (able.Count == 0 || await IsStrictAsync(letter.WorkItemId, ct)) return able;
+        var manager = await holders.FullAccessAmongAsync(asked, ct);
         var ids = able.ToList();
         var assigned = await Forwards().AsNoTracking().Where(r => r.SubjectId == letterId && ids.Contains(r.ToUserId)).Select(r => r.ToUserId).ToListAsync(ct);
-        return ids.Where(u => u == letter.ResponsibleId || u == letter.CreatedById || u == letter.ApproverId || assigned.Contains(u)).ToHashSet();
+        return ids.Where(u => u == letter.ResponsibleId || u == letter.CreatedById || u == letter.ApproverId || assigned.Contains(u)
+            || manager.Contains(u)).ToHashSet();
     }
 
     private Task<bool> IsStrictAsync(Guid? workItemId, CancellationToken ct) =>
@@ -48,8 +56,9 @@ internal sealed class CorrespondenceAccess(ApplicationDbContext db, IWorkItemAcc
 
     public async Task<IReadOnlySet<Guid>> WhoCanBeAssignedAsync(Guid? workItemId, IEnumerable<Guid> userIds, CancellationToken ct = default)
     {
-        var readers = await holders.ActiveAmongAsync(Permissions.Correspondence.Read, [.. userIds.Distinct()], ct);
-        return workItemId is { } itemId ? await items.WhoCanSeeAsync(itemId, readers, ct) : readers;
+        // Every letter is restricted, so nobody needs the module's permission to be named on one. An internal item adds no condition.
+        var able = await holders.AssignableAmongAsync(Permissions.Correspondence.Read, true, [.. userIds.Distinct()], ct);
+        return workItemId is { } itemId && await IsStrictAsync(itemId, ct) ? await items.WhoCanSeeAsync(itemId, able, ct) : able;
     }
 }
 
@@ -109,7 +118,7 @@ internal static class CorrespondenceTexts
 
     /// <summary>Pending action titles appear in reminder emails: reference only.</summary>
     public static (string En, string Ar) PendingTitle(Letter letter) =>
-        ($"Confidential letter {letter.Reference}", $"مراسلة سرية {letter.Reference}");
+        ($"Restricted letter {letter.Reference}", $"مراسلة مقيدة {letter.Reference}");
 
     public static string Date(DateOnly date) => date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
@@ -166,7 +175,7 @@ internal sealed class LetterRoutings(ApplicationDbContext db, RoutingSubjects su
             .ExecuteUpdateAsync(u => u.SetProperty(r => r.WorkItemId, itemId), ct);
         await db.RoutingSends.Where(s => s.SubjectKind == RoutingSubjectKinds.Correspondence && letterIds.Contains(s.SubjectId))
             .ExecuteUpdateAsync(u => u.SetProperty(s => s.WorkItemId, itemId), ct);
-        var level = Confidentiality.OfLetter(item.Confidentiality);
+        const string level = Confidentiality.OfLetters;
         await db.KpiFacts.Where(f => f.SubjectKind == KpiSubjectKinds.Correspondence && letterIds.Contains(f.SubjectId))
             .ExecuteUpdateAsync(u => u.SetProperty(f => f.WorkItemId, itemId).SetProperty(f => f.Level, level), ct);
         var routingIds = db.Routings.Where(r => r.SubjectKind == RoutingSubjectKinds.Correspondence && letterIds.Contains(r.SubjectId)).Select(r => r.Id);

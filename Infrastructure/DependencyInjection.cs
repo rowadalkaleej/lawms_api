@@ -412,6 +412,7 @@ public static class DependencyInjection
     private static IServiceCollection AddPermissionAuthorization(this IServiceCollection services)
     {
         services.AddSingleton<IAuthorizationHandler, PermissionAuthorizationHandler>();
+        services.AddSingleton<IAuthorizationHandler, AssignedRecordHandler>();
         services.AddSingleton<IAuthorizationHandler, AnyPermissionAuthorizationHandler>();
         services.AddSingleton<IAuthorizationHandler, PasswordChangeRequiredHandler>();
 

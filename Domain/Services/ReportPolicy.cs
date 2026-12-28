@@ -37,7 +37,9 @@ public static class ReportPolicy
 
     public static bool CanRecall(ReportFacts f, WorkItemViewer v) => Live(f) && f.Status == ReportStatuses.InApproval && ActsAsAuthor(f, v);
 
-    public static bool CanDecide(ReportFacts f) => Live(f) && f.Status == ReportStatuses.InApproval && f.ViewerIsCurrentApprover && !IsWriter(f);
+    /// <summary>The current approver, never a writer. The department manager may decide any report (feature 11, 09 §4).</summary>
+    public static bool CanDecide(ReportFacts f, WorkItemViewer v) =>
+        Live(f) && f.Status == ReportStatuses.InApproval && (v.FullAccess || (f.ViewerIsCurrentApprover && !IsWriter(f)));
 
     public static bool CanChangeApprover(ReportFacts f, WorkItemViewer v) => CanRecall(f, v);
 
@@ -85,7 +87,7 @@ public static class ReportPolicy
         Add(CanSubmit(f, v), ReportActions.Submit);
         Add(CanFinalise(f, v), ReportActions.Finalise);
         Add(CanRecall(f, v), ReportActions.Recall);
-        Add(CanDecide(f), ReportActions.Decide);
+        Add(CanDecide(f, v), ReportActions.Decide);
         Add(CanChangeApprover(f, v), ReportActions.ChangeApprover);
         Add(CanRevise(f, v), ReportActions.Revise);
         Add(CanDiscardRevision(f, v), ReportActions.DiscardRevision);

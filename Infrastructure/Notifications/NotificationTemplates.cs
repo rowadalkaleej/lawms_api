@@ -310,8 +310,8 @@ internal static class NotificationTemplates
                         inactive
                             ? (ar ? $"المكلَّف بـ {Tk(c)} لم يعد نشطًا، فظهرت المهمة دون مكلَّف. اختر من يتولاها."
                                   : $"The assignee of {Tk(c)} is no longer active, so it was released unassigned. Choose who takes it.")
-                            : (ar ? $"بعض أشخاص {Tk(c)} لم يعودوا ضمن الموضوع السري، فبقيت مجدولة. عدّل أشخاصها."
-                                  : $"Some people of {Tk(c)} are no longer on its confidential work item, so it stays scheduled. Change its people."),
+                            : (ar ? $"بعض أشخاص {Tk(c)} لم يعودوا ضمن الموضوع المقيد، فبقيت مجدولة. عدّل أشخاصها."
+                                  : $"Some people of {Tk(c)} are no longer on its restricted work item, so it stays scheduled. Change its people."),
                         c.SubjectLink, null);
                 }
             case NotificationTypes.TaskSeriesStopped:
@@ -474,6 +474,9 @@ internal static class NotificationTemplates
             case NotificationTypes.ReportIssued:
                 return (ar ? $"صدر {Rp(c)}" : $"{Cap(Rp(c))} was issued",
                     ar ? $"أصدر {Actor(c)} {Rp(c)} بتاريخ {Get(c, "date")}." : $"{Actor(c)} issued {Rp(c)} on {Get(c, "date")}.", c.SubjectLink, null);
+            case NotificationTypes.ReportContributorAdded when Get(c, "role") == ReportPersonRoles.Reader:
+                return (ar ? $"أُضفت إلى {Rp(c)}" : $"You were added to {Rp(c)}",
+                    ar ? $"منحك {Actor(c)} حق الاطلاع على {Rp(c)}." : $"{Actor(c)} gave you access to {Rp(c)}.", c.SubjectLink, null);
             case NotificationTypes.ReportContributorAdded:
                 return (ar ? $"أُضفت إلى {Rp(c)}" : $"You were added to {Rp(c)}",
                     ar ? $"أضافك {Actor(c)} مشاركًا في كتابة {Rp(c)}." : $"{Actor(c)} added you as a contributor to {Rp(c)}.", c.SubjectLink, null);
@@ -504,7 +507,7 @@ internal static class NotificationTemplates
 
     /// <summary>
     /// How a work item is named in a notification (W14): "WI-2026-0041 · title" for internal items, and only
-    /// "a confidential work item (WI-2026-0041)" otherwise. The service never sends the title of a non-internal item.
+    /// "a restricted work item (WI-2026-0041)" otherwise. The service never sends the title of a non-internal item.
     /// </summary>
     private static string Wi(TemplateContext c)
     {
@@ -512,20 +515,20 @@ internal static class NotificationTemplates
         var title = Get(c, "title");
         if (Get(c, "conf") == Confidentiality.Internal && title.Length > 0)
             return $"{reference} · {title}";
-        return c.Arabic ? $"موضوع عمل سري ({reference})" : $"a confidential work item ({reference})";
+        return c.Arabic ? $"موضوع عمل مقيد ({reference})" : $"a restricted work item ({reference})";
     }
 
-    /// <summary>Tasks follow their item (Q27): "TSK-… · title" when internal, else "a confidential task (TSK-…)".</summary>
+    /// <summary>Tasks follow their item (Q27): "TSK-… · title" when internal, else "a restricted task (TSK-…)".</summary>
     private static string Tk(TemplateContext c)
     {
         var reference = Get(c, "ref", c.SubjectReference ?? "-");
         var title = Get(c, "title");
         if (Get(c, "conf") == Confidentiality.Internal && title.Length > 0)
             return c.Arabic ? $"المهمة {reference} · {title}" : $"task {reference} · {title}";
-        return c.Arabic ? $"مهمة سرية ({reference})" : $"a confidential task ({reference})";
+        return c.Arabic ? $"مهمة مقيدة ({reference})" : $"a restricted task ({reference})";
     }
 
-    /// <summary>The routed record (Q27): title only for internal records, else "a confidential work item / task (ref)".</summary>
+    /// <summary>The routed record (Q27): title only for internal records, else "a restricted work item / task (ref)".</summary>
     private static string Rec(TemplateContext c)
     {
         var reference = Get(c, "rec", "-");
@@ -536,28 +539,28 @@ internal static class NotificationTemplates
         if (Get(c, "kind") == RoutingSubjectKinds.Report)
             return Get(c, "conf") == Confidentiality.Internal && title.Length > 0
                 ? (c.Arabic ? $"التقرير {reference} · {title}" : $"report {reference} · {title}")
-                : (c.Arabic ? $"تقرير سري ({reference})" : $"a confidential report ({reference})");
+                : (c.Arabic ? $"تقرير مقيد ({reference})" : $"a restricted report ({reference})");
         if (Get(c, "conf") == Confidentiality.Internal && title.Length > 0)
             return task ? (c.Arabic ? $"المهمة {reference} · {title}" : $"task {reference} · {title}") : $"{reference} · {title}";
-        return task ? (c.Arabic ? $"مهمة سرية ({reference})" : $"a confidential task ({reference})")
-                    : (c.Arabic ? $"موضوع عمل سري ({reference})" : $"a confidential work item ({reference})");
+        return task ? (c.Arabic ? $"مهمة مقيدة ({reference})" : $"a restricted task ({reference})")
+                    : (c.Arabic ? $"موضوع عمل مقيد ({reference})" : $"a restricted work item ({reference})");
     }
 
-    /// <summary>Reports (03-design §12): "report RPT-… · title" when internal, else "a confidential report (RPT-…)".</summary>
+    /// <summary>Reports (03-design §12): "report RPT-… · title" when internal, else "a restricted report (RPT-…)".</summary>
     private static string Rp(TemplateContext c)
     {
         var reference = Get(c, "ref", c.SubjectReference ?? "-");
         var title = Get(c, "title");
         if (Get(c, "conf") == Confidentiality.Internal && title.Length > 0)
             return c.Arabic ? $"التقرير {reference} · {title}" : $"report {reference} · {title}";
-        return c.Arabic ? $"تقرير سري ({reference})" : $"a confidential report ({reference})";
+        return c.Arabic ? $"تقرير مقيد ({reference})" : $"a restricted report ({reference})";
     }
 
     /// <summary>A letter: its subject only when it is internal.</summary>
     private static string Co(TemplateContext c) => Letter(c, Get(c, "ref", c.SubjectReference ?? "-"));
 
     private static string Letter(TemplateContext c, string reference) =>
-        c.Arabic ? $"مراسلة سرية ({reference})" : $"a confidential letter ({reference})";
+        c.Arabic ? $"مراسلة مقيدة ({reference})" : $"a restricted letter ({reference})";
 
     private static string ReplyBy(TemplateContext c) =>
         Get(c, "due") is { Length: > 0 } d ? (c.Arabic ? $" الرد مطلوب قبل {d}." : $" A reply is due by {d}.") : string.Empty;
@@ -573,7 +576,7 @@ internal static class NotificationTemplates
     private static string Due(TemplateContext c) =>
         Get(c, "due") is { Length: > 0 } d ? (c.Arabic ? $" موعد الاستحقاق {d}." : $" Due {d}.") : string.Empty;
 
-    /// <summary>Calendar events: the title only for events without a confidential item.</summary>
+    /// <summary>Calendar events: the title only for events without a restricted item.</summary>
     private static string Ev(TemplateContext c)
     {
         var kind = Get(c, "type") == CalendarEventTypes.LegalDate ? (c.Arabic ? "موعد نظامي" : "legal date")
@@ -581,7 +584,7 @@ internal static class NotificationTemplates
         var title = Get(c, "title");
         if (Get(c, "conf") == Confidentiality.Internal && title.Length > 0)
             return c.Arabic ? $"{kind} «{title}»" : $"{kind} \"{title}\"";
-        return c.Arabic ? $"{kind} سري" : $"a confidential {kind}";
+        return c.Arabic ? $"{kind} مقيد" : $"a restricted {kind}";
     }
 
     private static string PersonLink(TemplateContext c) =>

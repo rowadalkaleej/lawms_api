@@ -26,7 +26,7 @@ internal sealed class CorrespondenceWorkItemHooks(ApplicationDbContext db) : IWo
 
     public Task OnFinishedAsync(WorkItem item, string reason, CancellationToken ct = default) => Task.CompletedTask;
 
-    /// <summary>On a confidential / restricted item, the responsible person and the waiting approver of an open letter can't leave.</summary>
+    /// <summary>On a restricted item, the responsible person and the waiting approver of an open letter can't leave.</summary>
     public async Task<IReadOnlyList<string>> BlockingPeopleRemovalAsync(WorkItem item, IReadOnlyCollection<Guid> leaving, CancellationToken ct = default)
     {
         if (item.Confidentiality == Confidentiality.Internal || leaving.Count == 0) return [];

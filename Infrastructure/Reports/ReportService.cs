@@ -85,18 +85,25 @@ internal sealed partial class ReportService(
             if (item is null) return ReportErrors.WorkItemNotFound;
             if (item.IsArchived || WorkItemStatuses.IsFinished(item.Status)) return ReportErrors.WorkItemNotOpen;
         }
-        // Q6: never less confidential than the item.
+        // Q6: never less strict than the item.
         if (item is not null && Confidentiality.Level(level) < Confidentiality.Level(item.Confidentiality)) return ReportErrors.LevelLower;
 
         var contributors = (r.ContributorIds ?? []).Distinct().Where(c => c != Me).ToList();
         if (contributors.Count > ReportLimits.MaxContributors) return ReportErrors.PeopleInvalid;
         if (contributors.Count > 0 && (await holders.ActiveAmongAsync(Permissions.Reports.Read, contributors, ct)).Count != contributors.Count)
             return ReportErrors.PeopleInvalid;
+        // RR1, RR2: a restricted report names its people now, and being named is enough to read it.
+        var restricted = level != Confidentiality.Internal;
+        var readers = (r.ReaderIds ?? []).Distinct().Where(u => u != Me && !contributors.Contains(u)).ToList();
+        if (readers.Count > ReportLimits.MaxReaders || (await holders.AssignableAmongAsync(Permissions.Reports.Read, restricted, readers, ct)).Count != readers.Count)
+            return ReportErrors.PeopleInvalid;
+        if (restricted && !r.OnlyMe && contributors.Count + readers.Count == 0 && item?.People.Any(p => p.UserId != Me) != true)
+            return ReportErrors.PeopleRequired;
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var number = await references.NextAsync(today.Year, ct);
         var reference = Report.FormatReference(today.Year, number);
-        var added = await EnsureOnItemAsync(item, [Me, .. contributors], r.ConfirmAddToWorkItem, reference, ct);
+        var added = await EnsureOnItemAsync(item, [Me, .. contributors, .. readers], r.ConfirmAddToWorkItem, reference, ct);
         if (added.IsFailure) return added.Error;
 
         var report = Report.Create(today.Year, number, new ReportDraft(r.Title, r.AddressedTo, template.ReportTypeId, template.Id,
@@ -104,16 +111,18 @@ internal sealed partial class ReportService(
             [.. template.Sections.OrderBy(s => s.Position).Select(s => s.ToSpec())],
             [.. template.Steps.OrderBy(s => s.Position).Select(s => s.ToSpec())], contributors), Me, Now);
         report.SyncEffectiveLevel(item?.Confidentiality);
+        report.AddReaders(readers, Me, Now);
         db.Reports.Add(report);
         Activity(report, ReportActivityKinds.Created, new { template = template.NameEn, templateAr = template.NameAr, level });
         if (contributors.Count > 0)
             Notify(report, NotificationTypes.ReportContributorAdded, contributors);
+        NotifyReaders(report, readers);
 
         await audit.LogAsync(AuditAction.ReportCreated, AuditOutcome.Success, ReportTexts.EntityName, report.Id.ToString(),
             $"Created report {report.Reference}.", newValues: new
             {
                 report.Reference, Template = template.Id, template.TemplateVersion, report.WorkItemId, report.TaskId, report.Level,
-                report.EffectiveLevel, report.DueDate, Contributors = contributors.Count, Steps = template.Steps.Count, AddedToWorkItem = added.Value,
+                report.EffectiveLevel, report.DueDate, Contributors = contributors.Count, Readers = readers.Count, Steps = template.Steps.Count, AddedToWorkItem = added.Value,
             }, ct: ct);
         await tx.CommitAsync(ct);
         return new CreateReportResponse(report.Id, report.Reference, report.Version, await TaskItemMembership.RefsAsync(db, added.Value, ct));
@@ -221,7 +230,9 @@ internal sealed partial class ReportService(
         var report = l.Report;
         var everyone = contributors.Concat(readers).ToList();
         if (everyone.Contains(report.AuthorId)) return ReportErrors.PeopleInvalid;
-        if (everyone.Count > 0 && (await holders.ActiveAmongAsync(Permissions.Reports.Read, everyone, ct)).Count != everyone.Count)
+        // Contributors write, so they need the permission. Readers of a restricted report only need to be named (RR2, RR3).
+        if ((await holders.ActiveAmongAsync(Permissions.Reports.Read, contributors, ct)).Count != contributors.Count
+            || (await holders.AssignableAmongAsync(Permissions.Reports.Read, report.EffectiveLevel != Confidentiality.Internal, readers, ct)).Count != readers.Count)
             return ReportErrors.PeopleInvalid;
         // RP8 / AP3: a waiting approver can't become a writer.
         if (report.Current?.ApproverId is { } waiting && contributors.Contains(waiting)) return ReportErrors.SelfDecision;
@@ -240,6 +251,7 @@ internal sealed partial class ReportService(
         });
         if (newContributors.Count > 0)
             Notify(report, NotificationTypes.ReportContributorAdded, newContributors);
+        NotifyReaders(report, readers.Where(u => !oldReaders.Contains(u) && !oldContributors.Contains(u)));
         var saved = await CommitAsync(() => audit.LogAsync(AuditAction.ReportPeopleChanged, AuditOutcome.Success, ReportTexts.EntityName,
             report.Id.ToString(), $"Changed the people of report {report.Reference}.",
             newValues: new { report.Reference, Contributors = contributors, Readers = readers, Removed = removed, AddedToWorkItem = added.Value }, ct: ct));
@@ -273,7 +285,7 @@ internal sealed partial class ReportService(
         var report = await Handovers.LeftBehind.Reports(db).Include(x => x.People).Include(x => x.ApprovalSteps).AsSplitQuery()
             .FirstOrDefaultAsync(x => x.Reference == reference, ct);
         if (report is null) return HandoverErrors.NotFound;
-        // On a confidential work item nobody is added silently: the new author must be on it already.
+        // On a restricted work item nobody is added silently: the new author must be on it already.
         if (!(await holders.ActiveAmongAsync(Permissions.Reports.Create, [newAuthorId], ct)).Contains(newAuthorId)
             || (report.WorkItemId is { } itemId && await db.WorkItems.AnyAsync(w => w.Id == itemId && w.Confidentiality != Confidentiality.Internal
                 && !w.People.Any(p => p.UserId == newAuthorId), ct)))
@@ -308,16 +320,30 @@ internal sealed partial class ReportService(
         if (l is null) return error!;
         if (!ReportPolicy.CanRaiseLevel(l.Facts, Viewer)) return Denied(l);
         if (r.Version != l.Report.Version) return ReportErrors.Concurrency;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         var report = l.Report;
         var old = report.Level;
+        // RR1: someone is named, is already on the report or its item, or "only me" is confirmed.
+        var readers = (r.ReaderIds ?? []).Distinct().Where(u => !report.IsPerson(u)).ToList();
+        if (report.Readers().Count() + readers.Count > ReportLimits.MaxReaders
+            || (await holders.AssignableAmongAsync(Permissions.Reports.Read, true, readers, ct)).Count != readers.Count)
+            return ReportErrors.PeopleInvalid;
+        if (!r.OnlyMe && !report.People.Select(p => p.UserId).Concat(readers).Concat(l.Item?.People.Select(p => p.UserId) ?? []).Any(u => u != Me))
+            return ReportErrors.PeopleRequired;
         var raised = report.RaiseLevel(r.Level, l.Item?.Confidentiality, Now);
         if (raised.IsFailure) return raised.Error;
+        var added = await EnsureOnItemAsync(l.Item, readers, r.ConfirmAddToWorkItem, report.Reference, ct);
+        if (added.IsFailure) return added.Error;
+        report.AddReaders(readers, Me, Now);
+        NotifyReaders(report, readers);
         var reason = r.Reason!.Trim();
         Activity(report, ReportActivityKinds.ConfidentialityChanged, new { from = old, to = report.Level, reason });
         await RetitlePendingAsync(report, ct);
-        return await SaveAsync(l, () => audit.LogAsync(AuditAction.ReportConfidentialityChanged, AuditOutcome.Success, ReportTexts.EntityName,
-            report.Id.ToString(), $"Raised the confidentiality of report {report.Reference}.",
-            oldValues: new { Level = old }, newValues: new { report.Reference, report.Level, report.EffectiveLevel, Reason = reason }, ct: ct));
+        var saved = await SaveAsync(l, () => audit.LogAsync(AuditAction.ReportConfidentialityChanged, AuditOutcome.Success, ReportTexts.EntityName,
+            report.Id.ToString(), $"Raised the confidentiality of report {report.Reference}.", oldValues: new { Level = old },
+            newValues: new { report.Reference, report.Level, report.EffectiveLevel, Reason = reason, ReadersAdded = readers, AddedToWorkItem = added.Value }, ct: ct));
+        if (saved.IsSuccess) await tx.CommitAsync(ct);
+        return saved;
     }
 
     // ── comments (Q22) ──
@@ -410,7 +436,7 @@ internal sealed partial class ReportService(
 
     // ── helpers ──
 
-    /// <summary>RP14 (F06 T4): people on a report of a confidential / restricted item must be on the item.</summary>
+    /// <summary>RP14 (F06 T4): people on a report of a restricted item must be on the item.</summary>
     private async Task<Result<IReadOnlyList<Guid>>> EnsureOnItemAsync(WorkItem? item, IEnumerable<Guid> who, bool confirm, string reference,
         CancellationToken ct)
     {
@@ -436,6 +462,14 @@ internal sealed partial class ReportService(
 
     private void Activity(Report report, string kind, object data) =>
         db.ReportActivities.Add(ReportActivity.Create(report.Id, kind, Me, ReportTexts.Data(data), Now));
+
+    /// <summary>RR6: whoever is named on a restricted report is told, by reference and with a link. Readers of internal reports are not.</summary>
+    private void NotifyReaders(Report report, IEnumerable<Guid> readers)
+    {
+        var to = readers.ToList();
+        if (to.Count > 0 && report.EffectiveLevel != Confidentiality.Internal)
+            Notify(report, NotificationTypes.ReportContributorAdded, to, ("role", ReportPersonRoles.Reader));
+    }
 
     private void Notify(Report report, string type, IReadOnlyCollection<Guid> userIds, params (string Key, string Value)[] extra)
     {

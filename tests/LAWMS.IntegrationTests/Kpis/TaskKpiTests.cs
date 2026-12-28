@@ -65,7 +65,7 @@ public sealed class TaskKpiTests(LawmsApiFactory factory)
     private async Task<CreateWorkItemResponse> ItemAsync(Person owner, string level = Confidentiality.Internal, Guid[]? members = null) =>
         await OkAsync<CreateWorkItemResponse>(HttpMethod.Post, "/api/work-items", owner,
             new CreateWorkItemRequest("Lease renewal file", "Details", await LookupAsync(LookupLists.WorkItemCategories), owner.Id, members, null,
-                Priorities.Medium, level, null, null));
+                Priorities.Medium, level, null, null, OnlyMe: true));
 
     private async Task<CreateTaskResponse> TaskAsync(Person creator, Guid? itemId, Guid assignee, bool review = false, DateOnly? due = null) =>
         await OkAsync<CreateTaskResponse>(HttpMethod.Post, "/api/tasks", creator,

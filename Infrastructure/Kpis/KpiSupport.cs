@@ -12,8 +12,8 @@ namespace Infrastructure.Kpis;
 
 /// <summary>
 /// What every KPI query needs (03-design §3–§5): the viewer, the listed people (<c>workPeople</c>), who may see whose
-/// numbers, and rule V: one's own numbers count everything. Managers count internal and confidential work as totals and times, but
-/// lists only name records they are assigned to (feature 10, 09 §4). Restricted work counts only for the person who did it.
+/// numbers, and rule V: one's own numbers count everything. Whoever sees the team's numbers counts all work as totals and times,
+/// restricted work included; lists only name records they can open (feature 11, 09 §1).
 /// </summary>
 internal sealed class KpiScope(
     KpiCache cache,
@@ -78,32 +78,16 @@ internal sealed class KpiScope(
 
     private bool CountsTeam => CanViewTeam || CanViewWorkload;
 
-    private IQueryable<Guid> RestrictedItems => db.WorkItems.Where(w => w.Confidentiality == Confidentiality.Restricted).Select(w => w.Id);
-
     /// <summary>Tasks behind totals and times. For anything that names a task, use <see cref="VisibleTasks"/>.</summary>
-    public IQueryable<WorkTask> CountableTasks(Guid? person)
-    {
-        if (person == Me || !CountsTeam) return VisibleTasks(person);
-        var restricted = RestrictedItems;
-        return db.Tasks.AsNoTracking().Where(t => t.WorkItemId == null || !restricted.Contains(t.WorkItemId.Value));
-    }
+    public IQueryable<WorkTask> CountableTasks(Guid? person) => CountsTeam ? db.Tasks.AsNoTracking() : VisibleTasks(person);
 
     /// <summary>Work items behind totals. For anything that names an item, use <see cref="VisibleItems"/>.</summary>
-    public IQueryable<WorkItem> CountableItems(Guid? person) =>
-        person == Me || !CountsTeam ? VisibleItems(person) : db.WorkItems.AsNoTracking().Where(w => w.Confidentiality != Confidentiality.Restricted);
+    public IQueryable<WorkItem> CountableItems(Guid? person) => CountsTeam ? db.WorkItems.AsNoTracking() : VisibleItems(person);
 
     /// <summary>Facts the viewer may count for <paramref name="person"/> (null = several people, never "own").</summary>
     public IQueryable<KpiFact> Countable(IQueryable<KpiFact> facts, Guid? person)
     {
-        if (person == Me) return facts;
-        if (CountsTeam)
-        {
-            var restrictedItems = RestrictedItems;
-            var restrictedReports = db.Reports.Where(r => r.EffectiveLevel == Confidentiality.Restricted).Select(r => r.Id);
-            return facts.Where(f => f.Level != Confidentiality.Restricted
-                && (f.WorkItemId == null || !restrictedItems.Contains(f.WorkItemId.Value))
-                && (f.SubjectKind != KpiSubjectKinds.Report || !restrictedReports.Contains(f.SubjectId)));
-        }
+        if (person == Me || CountsTeam) return facts;
         var hidden = items.HiddenIds(Viewer);
         // Feature 09 C3: a report can be stricter than its item, so report facts follow the report's own visibility; facts of a
         // deleted report follow their level snapshot (and their item, when it still exists).
@@ -133,25 +117,10 @@ internal sealed class KpiScope(
     public IQueryable<Letter> VisibleLetters() => letters.Visible(db.Letters.AsNoTracking(), Viewer);
 
     /// <summary>Letters behind totals.</summary>
-    public IQueryable<Letter> CountableLetters(Guid? person)
-    {
-        if (person == Me) return db.Letters.AsNoTracking();
-        if (!CountsTeam) return VisibleLetters();
-        var restricted = RestrictedItems;
-        return db.Letters.AsNoTracking().Where(l => l.WorkItemId == null || !restricted.Contains(l.WorkItemId.Value));
-    }
+    public IQueryable<Letter> CountableLetters(Guid? person) => person == Me || CountsTeam ? db.Letters.AsNoTracking() : VisibleLetters();
 
-    /// <summary>Routings behind totals, by the level of their record.</summary>
-    public IQueryable<Routing> CountableRoutings(Guid? person)
-    {
-        if (person == Me) return db.Routings.AsNoTracking();
-        if (CountsTeam)
-        {
-            var restricted = RestrictedItems;
-            return db.Routings.AsNoTracking().Where(r => r.WorkItemId == null || !restricted.Contains(r.WorkItemId.Value));
-        }
-        return VisibleRoutings();
-    }
+    /// <summary>Routings behind totals.</summary>
+    public IQueryable<Routing> CountableRoutings(Guid? person) => person == Me || CountsTeam ? db.Routings.AsNoTracking() : VisibleRoutings();
 
     /// <summary>Routings whose record the viewer can see. Letters have their own people, not only the item's.</summary>
     public IQueryable<Routing> VisibleRoutings()

@@ -18,38 +18,38 @@ using P = Domain.Constants.Permissions;
 
 namespace LAWMS.IntegrationTests.Correspondence;
 
-/// <summary>Feature 10, 09-assigned-only: confidential records open only for the people assigned to them, whatever permissions others hold.</summary>
+/// <summary>Feature 10, 09-assigned-only: restricted records open only for the people assigned to them, whatever permissions others hold.</summary>
 [Collection(ApiCollection.Name)]
 public sealed class AssignedOnlyTests(LawmsApiFactory factory) : CorrespondenceTestBase(factory)
 {
-    private static readonly string[] Everything = [.. PermissionCatalog.ByKey.Keys];
+    /// <summary>Everything an administrator can give. Full access belongs to the manager role (feature 11, 09 §3).</summary>
+    private static readonly string[] Everything = [.. PermissionCatalog.ByKey.Keys.Where(k => !P.IsProtected(k))];
 
     private static string NewTag() => "Zq" + Guid.NewGuid().ToString("N")[..10];
 
     private async Task<CreateWorkItemResponse> SecretItemAsync(Person owner, string tag, string level, params Guid[] members) =>
         await OkAsync<CreateWorkItemResponse>(HttpMethod.Post, "/api/work-items", owner, new CreateWorkItemRequest(tag + " subject", tag,
-            await LookupAsync(LookupLists.WorkItemCategories), owner.Id, members, null, Priorities.Medium, level, null, null));
+            await LookupAsync(LookupLists.WorkItemCategories), owner.Id, members, null, Priorities.Medium, level, null, null, OnlyMe: true));
 
     private async Task<CreateTaskResponse> SecretTaskAsync(Person creator, string tag, Guid itemId, Guid assignee, DateOnly due, Guid? reviewer = null) =>
         await OkAsync<CreateTaskResponse>(HttpMethod.Post, "/api/tasks", creator, new CreateTaskRequest(tag + " task", tag, await LookupAsync(LookupLists.TaskTypes),
             itemId, null, assignee, reviewer is not null, reviewer, null, Priorities.Medium, TaskComplexities.Simple, null, due, 2m, null, null, false, false));
 
-    private async Task<CreateReportResponse> SecretReportAsync(Person author, string tag, Guid? itemId, string level = Confidentiality.Confidential)
+    private async Task<CreateReportResponse> SecretReportAsync(Person author, string tag, Guid? itemId, string level = Confidentiality.Restricted)
     {
         var admin = await PersonAsync(P.Reports.Read, P.ReportTemplates.Manage);
         var name = "Opinion " + Guid.NewGuid().ToString("N")[..6];
         var template = await OkAsync<ReportTemplateDetail>(HttpMethod.Post, "/api/report-templates", admin, new SaveReportTemplateRequest(name, "رأي " + name[^6..],
             "Opinion", await LookupAsync(LookupLists.ReportTypes), [], [new ReportTemplateSectionDto("findings", "Findings", "النتائج", ReportSectionKinds.Text, true, null, null)], []));
         return await OkAsync<CreateReportResponse>(HttpMethod.Post, "/api/reports", author, new CreateReportRequest(template.Id, tag + " report", "Department", itemId, null,
-            level, null, null));
+            level, null, null, OnlyMe: true));
     }
 
     /// <summary>One record of every module, then every read route as someone with every permission who is assigned to none of them.</summary>
-    [Theory]
-    [InlineData(Confidentiality.Confidential)]
-    [InlineData(Confidentiality.Restricted)]
-    public async Task Every_permission_together_opens_nothing_confidential_in_any_module(string level)
+    [Fact]
+    public async Task Every_permission_together_opens_nothing_restricted_in_any_module()
     {
+        const string level = Confidentiality.Restricted;
         var owner = await PersonAsync(Everything);
         var member = await PersonAsync(Everything);
         var outsider = await PersonAsync(Everything);
@@ -198,7 +198,7 @@ public sealed class AssignedOnlyTests(LawmsApiFactory factory) : CorrespondenceT
         var manager = await PersonAsync(Everything);
         var today = await TodayAsync(leaver);
         var tag = NewTag();
-        var item = await SecretItemAsync(leaver, tag, Confidentiality.Confidential);
+        var item = await SecretItemAsync(leaver, tag, Confidentiality.Restricted);
         var report = await SecretReportAsync(leaver, tag, null);
         var letter = await RegisterAsync(leaver, Incoming(today, subject: tag));
         const string url = "/api/handovers";

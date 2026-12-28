@@ -43,10 +43,14 @@ internal sealed class TaskAccess(ApplicationDbContext db, IWorkItemAccess items,
     public async Task<IReadOnlySet<Guid>> WhoCanSeeAsync(Guid taskId, IEnumerable<Guid> userIds, CancellationToken ct = default)
     {
         var task = await db.Tasks.AsNoTracking().Where(t => t.Id == taskId)
-            .Select(t => new { t.WorkItemId, t.Status, t.CreatedById }).FirstOrDefaultAsync(ct);
+            .Select(t => new
+            {
+                t.WorkItemId, t.Status, t.CreatedById,
+                Restricted = db.WorkItems.Any(w => w.Id == t.WorkItemId && w.Confidentiality != Confidentiality.Internal),
+            }).FirstOrDefaultAsync(ct);
         if (task is null)
             return new HashSet<Guid>();
-        var readers = await holders.ActiveAmongAsync(Permissions.Tasks.Read, [.. userIds.Distinct()], ct);
+        var readers = await holders.AssignableAmongAsync(Permissions.Tasks.Read, task.Restricted, [.. userIds.Distinct()], ct);
         IReadOnlySet<Guid> seers = task.WorkItemId is { } itemId ? await items.WhoCanSeeAsync(itemId, readers, ct) : readers;
         if (task.Status != TaskStatuses.Scheduled || seers.Count == 0)
             return seers;
@@ -150,19 +154,20 @@ internal static class TaskTexts
         return p;
     }
 
-    /// <summary>Pending action titles appear in reminder emails: reference only for confidential / restricted tasks (C3).</summary>
+    /// <summary>Pending action titles appear in reminder emails: reference only for restricted tasks (C3).</summary>
     public static (string En, string Ar) PendingTitle(WorkTask task, string confidentiality) =>
         confidentiality == Confidentiality.Internal
             ? (task.Title, task.Title)
-            : ($"Confidential task {task.Reference}", $"مهمة سرية {task.Reference}");
+            : ($"Restricted task {task.Reference}", $"مهمة مقيدة {task.Reference}");
 
     public static string Data(object value) => JsonSerializer.Serialize(value, Json);
 }
 
 /// <summary>
-/// T4 (Q4): on a confidential / restricted item every task person (assignee, reviewer, participants, invitees) must be on
+/// T4 (Q4): on a restricted item every task person (assignee, reviewer, participants, invitees) must be on
 /// the item. Missing people are added as members only when the caller confirms and may manage the item's people;
-/// the item's history says why, they are notified, and it is audited (R2).
+/// the item's history says why, they are notified, and it is audited (R2). The department manager who takes something on
+/// joins without being asked.
 /// </summary>
 internal sealed class TaskItemMembership(
     ApplicationDbContext db, INotificationPublisher publisher, IAuditService audit, TimeProvider time)
@@ -184,7 +189,8 @@ internal sealed class TaskItemMembership(
         if (missing.Count == 0)
             return Result.Success<IReadOnlyList<Guid>>([]);
         var canAdd = !item.IsArchived && !WorkItemStatuses.IsFinished(item.Status) && (item.OwnerId == viewer.UserId || viewer.Manages);
-        if (!confirm || !canAdd)
+        var onlyTheManager = viewer.FullAccess && missing.All(u => u == viewer.UserId);
+        if (!canAdd || !(confirm || onlyTheManager))
             return TaskErrors.PersonNotOnItem(missing, canAdd);
         if (item.People.Count + missing.Count > WorkItemLimits.MaxPeople)
             return WorkItemErrors.TooManyPeople;

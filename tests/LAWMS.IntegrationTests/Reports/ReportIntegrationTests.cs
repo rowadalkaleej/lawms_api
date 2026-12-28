@@ -96,7 +96,7 @@ public sealed class ReportIntegrationTests(LawmsApiFactory factory)
         bool confirm = false) =>
         OkAsync<CreateReportResponse>(HttpMethod.Post, "/api/reports", who,
             new CreateReportRequest(templateId, "Opinion on the supplier agreement", "Chief Executive Officer", workItemId, null, level, null, contributors,
-                confirm));
+                confirm, OnlyMe: true));
 
     private Task<ReportDetail> DetailAsync(string reference, Person who) => OkAsync<ReportDetail>(HttpMethod.Get, $"/api/reports/{reference}", who);
 
@@ -123,7 +123,7 @@ public sealed class ReportIntegrationTests(LawmsApiFactory factory)
     {
         var category = await LookupAsync(LookupLists.WorkItemCategories);
         return await OkAsync<CreateWorkItemResponse>(HttpMethod.Post, "/api/work-items", owner,
-            new CreateWorkItemRequest("Supplier agreement", "Details", category, owner.Id, members, null, Priorities.Medium, confidentiality, null, null));
+            new CreateWorkItemRequest("Supplier agreement", "Details", category, owner.Id, members, null, Priorities.Medium, confidentiality, null, null, OnlyMe: true));
     }
 
     private async Task<DateOnly> TodayAsync(Person who) => (await OkAsync<TaskMeta>(HttpMethod.Get, "/api/tasks/meta", who)).Today;
@@ -194,9 +194,14 @@ public sealed class ReportIntegrationTests(LawmsApiFactory factory)
         var admin = await PersonAsync(Manager);
         var author = await PersonAsync(Writer);
         var reader = await PersonAsync(Reader);
-        var noReports = await PersonAsync(P.WorkItems.Read, P.Inbox.Read);
+        var noReports = await PersonAsync(P.WorkItems.Read, P.Inbox.Read);   // reading reports is denied to them (feature 11, 09 RR4)
+        await _data.ExecuteAsync(async db =>
+        {
+            db.UserPermissionOverrides.Add(Domain.Entities.UserPermissionOverride.Create(noReports.Id, P.Reports.Read, false, "Not allowed", admin.Id, null));
+            await db.SaveChangesAsync();
+        });
         var template = await TemplateAsync(admin);
-        var draft = await CreateAsync(author, template.Id, level: Confidentiality.Confidential);
+        var draft = await CreateAsync(author, template.Id, level: Confidentiality.Restricted);
 
         // a draft can't be distributed or routed
         (await FailAsync(HttpMethod.Post, "/api/routings", author,
@@ -210,7 +215,7 @@ public sealed class ReportIntegrationTests(LawmsApiFactory factory)
         sent.Sent.Should().Be(1);
         sent.Refused.Should().ContainSingle(u => u.Id == noReports.Id);
 
-        // the reader was added as a reader of the confidential report and got an information routing
+        // the reader was added as a reader of the restricted report and got an information routing
         (await DetailAsync(draft.Reference, reader)).Readers.Should().Contain(u => u.Id == reader.Id);
         var inbox = await OkAsync<PagedResult<InboxRow>>(HttpMethod.Get, "/api/inbox?tab=information", reader);
         var row = inbox.Items.Should().ContainSingle(x => x.Subject.Id == draft.Id).Which.Subject;
@@ -278,12 +283,12 @@ public sealed class ReportIntegrationTests(LawmsApiFactory factory)
 
         var d = await ItemDetailAsync(item.Reference, author);
         await OkAsync<VersionResponse>(HttpMethod.Put, $"/api/work-items/{item.Id}/confidentiality", author,
-            new ChangeConfidentialityRequest(Confidentiality.Confidential, null, d.Version));
+            new ChangeConfidentialityRequest(Confidentiality.Restricted, null, d.Version));
         var raised = await DetailAsync(report.Reference, author);
-        raised.EffectiveLevel.Should().Be(Confidentiality.Confidential);
+        raised.EffectiveLevel.Should().Be(Confidentiality.Restricted);
         raised.Level.Should().Be(Confidentiality.Internal);
 
-        // the contributor can't be taken off the confidential item while the report is open
+        // the contributor can't be taken off the restricted item while the report is open
         d = await ItemDetailAsync(item.Reference, author);
         var removed = await SendAsync(HttpMethod.Put, $"/api/work-items/{item.Id}/people", author,
             new SetPeopleRequest([], [], "No longer needed on this item.", false, d.Version));

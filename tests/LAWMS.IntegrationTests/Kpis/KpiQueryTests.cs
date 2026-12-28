@@ -67,7 +67,7 @@ public sealed class KpiQueryTests(LawmsApiFactory factory)
     private async Task<CreateWorkItemResponse> ItemAsync(Person owner, string level = Confidentiality.Internal, Guid[]? members = null) =>
         await OkAsync<CreateWorkItemResponse>(HttpMethod.Post, "/api/work-items", owner,
             new CreateWorkItemRequest("Lease renewal file", "Details", await LookupAsync(LookupLists.WorkItemCategories), owner.Id, members, null,
-                Priorities.Medium, level, null, null));
+                Priorities.Medium, level, null, null, OnlyMe: true));
 
     private async Task<CreateTaskResponse> TaskAsync(Person creator, Guid? itemId, Guid assignee, bool review = false, DateOnly? due = null) =>
         await OkAsync<CreateTaskResponse>(HttpMethod.Post, "/api/tasks", creator,
@@ -112,7 +112,7 @@ public sealed class KpiQueryTests(LawmsApiFactory factory)
         var lead = await PersonAsync(TeamLead);
         var worker = await PersonAsync(Employee);
         var owner = await PersonAsync(Employee);
-        var secret = await ItemAsync(owner, Confidentiality.Confidential, members: [worker.Id]);
+        var secret = await ItemAsync(owner, Confidentiality.Restricted, members: [worker.Id]);
         var a = await TaskOfAsync(lead, null, worker.Id, TaskComplexities.Moderate);
         await TaskOfAsync(lead, null, worker.Id, TaskComplexities.Complex);
         await TaskOfAsync(owner, secret.Id, worker.Id, TaskComplexities.Complex);
@@ -123,7 +123,7 @@ public sealed class KpiQueryTests(LawmsApiFactory factory)
         (await FailAsync(HttpMethod.Get, "/api/workload", worker)).Status.Should().Be(HttpStatusCode.Forbidden);
         var team = await OkAsync<WorkloadTeam>(HttpMethod.Get, "/api/workload", lead);
         var row = team.Rows.Single(r => r.Person.User.Id == worker.Id);
-        row.OpenTasks.Total.Should().Be(3, "totals include confidential work");
+        row.OpenTasks.Total.Should().Be(4, "totals include restricted work (feature 11, 09 §1)");
         row.Overdue.Should().Be(1);
         row.LoadPoints.Should().Be(2 + 3 + 3 + 1, "the load level counts all of the person's work (Q10)");
         row.Capacity.Should().Be(20);
@@ -134,7 +134,7 @@ public sealed class KpiQueryTests(LawmsApiFactory factory)
         me.OpenTasks.Total.Should().Be(4, "own numbers count everything, restricted work too");
 
         var person = await OkAsync<PersonWorkload>(HttpMethod.Get, $"/api/workload/{worker.Id}", lead);
-        person.OpenTasks.Should().HaveCount(2, "the list names tasks, so not the confidential ones").And.Contain(t => t.Id == a.Id && t.Overdue);
+        person.OpenTasks.Should().HaveCount(2, "the list names tasks, so not the restricted ones").And.Contain(t => t.Id == a.Id && t.Overdue);
         person.CanRedistribute.Should().BeTrue();
         (await FailAsync(HttpMethod.Get, $"/api/workload/{lead.Id}", worker)).Status.Should().Be(HttpStatusCode.Forbidden);
         (await FailAsync(HttpMethod.Get, $"/api/workload/{Guid.NewGuid()}", lead)).Status.Should().Be(HttpStatusCode.NotFound);
@@ -146,7 +146,7 @@ public sealed class KpiQueryTests(LawmsApiFactory factory)
         var lead = await PersonAsync(TeamLead);
         var worker = await PersonAsync(Employee);
         var owner = await PersonAsync(Employee);
-        var secret = await ItemAsync(owner, Confidentiality.Confidential, members: [worker.Id]);
+        var secret = await ItemAsync(owner, Confidentiality.Restricted, members: [worker.Id]);
         var onTime = await TaskOfAsync(lead, null, worker.Id, TaskComplexities.Simple, DateOnly.FromDateTime(DateTime.UtcNow).AddDays(20));
         var late = await TaskOfAsync(lead, null, worker.Id, TaskComplexities.Simple);
         var hidden = await TaskOfAsync(owner, secret.Id, worker.Id, TaskComplexities.Simple);
@@ -164,7 +164,7 @@ public sealed class KpiQueryTests(LawmsApiFactory factory)
         mine.Kpis.CompletionDays.Base.Should().Be(3);
 
         var seen = await OkAsync<PersonPerformance>(HttpMethod.Get, $"/api/performance/{worker.Id}", lead);
-        seen.Kpis.Completed.Should().Be(3, "the lead's totals include confidential work");
+        seen.Kpis.Completed.Should().Be(3, "the lead's totals include restricted work");
         var done = await OkAsync<PagedResult<PerformanceRecord>>(HttpMethod.Get, $"/api/performance/{worker.Id}/records?kpi=completed", lead);
         done.Items.Should().HaveCount(3);
         done.Items.Should().ContainSingle(x => x.Reference == null && x.Title == null && x.Link == null, "the lead sees that it was done, not what it is");

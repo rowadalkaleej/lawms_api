@@ -17,6 +17,7 @@ internal sealed partial class CorrespondenceService
         if (!CorrespondencePolicy.CanSubmit(l.Facts, Viewer)) return Denied(l);
         var active = await db.Users.AsNoTracking().Where(u => u.IsActive).Select(u => u.Id).ToListAsync(ct);
         var approvers = await holders.AmongAsync(Permissions.Approvals.Perform, active, ct);
+        approvers.IntersectWith(await holders.AmongAsync(Permissions.Correspondence.Read, approvers, ct));   // deciding needs it
         approvers.ExceptWith([l.Letter.CreatedById, l.Letter.ResponsibleId, Me, .. await CorrespondenceTexts.WhoChanged(db, id).ToListAsync(ct)]);
         var ids = (await access.WhoCanBeAssignedAsync(l.Letter.WorkItemId, approvers, ct)).ToList();
         return Result.Success(ids.Count == 0 ? [] : await people.SearchAsync(null, null, ids, CorrespondenceLimits.MaxCandidates, ct));
@@ -34,26 +35,54 @@ internal sealed partial class CorrespondenceService
         if (!CorrespondencePolicy.CanSubmit(l.Facts, Viewer)) return Denied(l);
         if (r.Version != l.Letter.Version) return CorrespondenceErrors.Concurrency;
         var letter = l.Letter;
-        if (r.ApproverId == letter.CreatedById || r.ApproverId == letter.ResponsibleId || r.ApproverId == Me
-            || await CorrespondenceTexts.WhoChanged(db, id).ContainsAsync(r.ApproverId, ct))
+        if (r.ApproverId is not { } approverId)
+        {
+            if (!Viewer.FullAccess) return CorrespondenceErrors.ApproverInvalid;
+            if (!await HasFileAsync(id, ct)) return CorrespondenceErrors.FileRequired;
+            var done = await ApproveByDefaultAsync(l, ct);
+            if (done.IsSuccess) await tx.CommitAsync(ct);
+            return done;
+        }
+        if (approverId == letter.CreatedById || approverId == letter.ResponsibleId || approverId == Me
+            || await CorrespondenceTexts.WhoChanged(db, id).ContainsAsync(approverId, ct))
             return CorrespondenceErrors.SelfDecision;
-        if (!(await holders.ActiveAmongAsync(Permissions.Approvals.Perform, [r.ApproverId], ct)).Contains(r.ApproverId)
-            || !(await access.WhoCanBeAssignedAsync(letter.WorkItemId, [r.ApproverId], ct)).Contains(r.ApproverId))
+        if (!(await holders.ActiveAmongAsync(Permissions.Approvals.Perform, [approverId], ct)).Contains(approverId)
+            || !(await holders.AmongAsync(Permissions.Correspondence.Read, [approverId], ct)).Contains(approverId)
+            || !(await access.WhoCanBeAssignedAsync(letter.WorkItemId, [approverId], ct)).Contains(approverId))
             return CorrespondenceErrors.ApproverInvalid;
         if (!await HasFileAsync(id, ct)) return CorrespondenceErrors.FileRequired;
 
-        var submitted = letter.Submit(r.ApproverId, Me, Now);
+        var submitted = letter.Submit(approverId, Me, Now);
         if (submitted.IsFailure) return submitted.Error;
-        Activity(letter, CorrespondenceActivityKinds.Submitted, new { approver = r.ApproverId });
-        Notify(letter, l.Level, NotificationTypes.CorrespondenceApprovalRequested, [r.ApproverId]);
+        Activity(letter, CorrespondenceActivityKinds.Submitted, new { approver = approverId });
+        Notify(letter, l.Level, NotificationTypes.CorrespondenceApprovalRequested, [approverId]);
         await tracker.ResolveAllAsync(CorrespondencePendingKinds.Revise, id.ToString(), PendingActionOutcome.Acted, ct);
         var due = TaskClock.AddWorkingDays(await workingTime.CalendarAsync(ct), await calendar.TodayAsync(ct), CorrespondenceLimits.ApprovalDays);
-        await OpenPendingAsync(letter, CorrespondencePendingKinds.Approval, r.ApproverId, due, ct);
+        await OpenPendingAsync(letter, CorrespondencePendingKinds.Approval, approverId, due, ct);
         var saved = await SaveAsync(letter, () => audit.LogAsync(AuditAction.CorrespondenceSubmitted, AuditOutcome.Success, CorrespondenceTexts.EntityName,
-            id.ToString(), $"Submitted letter {letter.Reference} for approval.", newValues: new { letter.Reference, Approver = r.ApproverId }, ct: ct));
+            id.ToString(), $"Submitted letter {letter.Reference} for approval.", newValues: new { letter.Reference, Approver = approverId }, ct: ct));
         if (saved.IsSuccess) await tx.CommitAsync(ct);
         return saved;
     }
+
+    /// <summary>The department manager submits: approved in the same step, nobody is asked (feature 11, 09 §4). Not a review for KPIs.</summary>
+    private async Task<Result<LetterVersionResponse>> ApproveByDefaultAsync(Loaded l, CancellationToken ct)
+    {
+        var letter = l.Letter;
+        var id = letter.Id;
+        var done = letter.ApproveByDefault(Me, Now);
+        if (done.IsFailure) return done.Error;
+        await LetterApprovedFactAsync(letter, ct);
+        Activity(letter, CorrespondenceActivityKinds.Approved, new { approver = Me, byDefault = true });
+        Notify(letter, l.Level, NotificationTypes.CorrespondenceApproved, [letter.ResponsibleId, letter.CreatedById]);
+        await tracker.ResolveAllAsync(CorrespondencePendingKinds.Revise, id.ToString(), PendingActionOutcome.Acted, ct);
+        return await SaveAsync(letter, () => audit.LogAsync(AuditAction.CorrespondenceDecided, AuditOutcome.Success, CorrespondenceTexts.EntityName,
+            id.ToString(), $"Letter {letter.Reference} approved by default.", newValues: new { letter.Reference, ByDefault = true }, ct: ct));
+    }
+
+    private async Task LetterApprovedFactAsync(Letter letter, CancellationToken ct) =>
+        await kpis.LetterStepAsync(letter, KpiFactKinds.LetterApproved, letter.ResponsibleId, outcome: KpiOutcomes.Approved, returns:
+            (short)await db.LetterActivities.CountAsync(a => a.LetterId == letter.Id && a.Kind == CorrespondenceActivityKinds.Returned, ct), ct: ct);
 
     public async Task<Result<LetterVersionResponse>> DecideAsync(Guid id, LetterDecisionRequest r, CancellationToken ct = default)
     {
@@ -71,12 +100,11 @@ internal sealed partial class CorrespondenceService
         if (r.Version != l.Letter.Version) return CorrespondenceErrors.Concurrency;
         var letter = l.Letter;
         var waitingSince = letter.SubmittedAtUtc;
-        var done = approve ? letter.Approve(Now) : letter.BackToDraft(Now);
+        var done = approve ? letter.Approve(Me, Now) : letter.BackToDraft(Now);
         if (done.IsFailure) return done.Error;
         await kpis.LetterStepAsync(letter, KpiFactKinds.ReviewDecided, Me, waitingSince, approve ? KpiOutcomes.Approved : KpiOutcomes.ChangesRequested, ct: ct);
         if (approve)
-            await kpis.LetterStepAsync(letter, KpiFactKinds.LetterApproved, letter.ResponsibleId, outcome: KpiOutcomes.Approved, returns:
-                (short)await db.LetterActivities.CountAsync(a => a.LetterId == id && a.Kind == CorrespondenceActivityKinds.Returned, ct), ct: ct);
+            await LetterApprovedFactAsync(letter, ct);
         Activity(letter, approve ? CorrespondenceActivityKinds.Approved : CorrespondenceActivityKinds.Returned, new { approver = Me, note });
         Notify(letter, l.Level, approve ? NotificationTypes.CorrespondenceApproved : NotificationTypes.CorrespondenceReturned,
             [letter.ResponsibleId, letter.CreatedById]);
@@ -102,7 +130,7 @@ internal sealed partial class CorrespondenceService
         if (done.IsFailure) return done.Error;
         Activity(letter, CorrespondenceActivityKinds.Recalled, new { from, approver });
         await tracker.ResolveAllAsync(CorrespondencePendingKinds.Approval, id.ToString(), PendingActionOutcome.Cancelled, ct);
-        if (approver is { } told)   // D9: also after approval, their decision no longer stands
+        if (approver is { } told && told != Me)   // D9: also after approval, their decision no longer stands
             Notify(letter, l.Level, NotificationTypes.CorrespondenceRecalled, [told]);
         return await SaveAsync(letter, () => audit.LogAsync(AuditAction.CorrespondenceRecalled, AuditOutcome.Success, CorrespondenceTexts.EntityName,
             id.ToString(), $"Took letter {letter.Reference} back to draft.", oldValues: new { Status = from, Approver = approver },

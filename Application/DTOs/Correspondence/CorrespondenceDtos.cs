@@ -33,7 +33,8 @@ public sealed record LetterReplyInfo(bool Required, DateOnly? DueDate, bool Over
 
 /// <summary>Approval of a letter we send. <c>LastNote</c> is the approver's note while the letter is back in draft.</summary>
 public sealed record LetterApprovalInfo(
-    bool Required, UserReference? Approver, DateTime? WaitingSinceUtc, DateTime? ApprovedAtUtc, string? LastNote);
+    bool Required, UserReference? Approver, DateTime? WaitingSinceUtc, DateTime? ApprovedAtUtc, string? LastNote,
+    bool ByDefault = false);
 
 public sealed record LetterFollowUp(Guid Id, string Reference, string Title, string Status, UserReference? Assignee, DateOnly? DueDate);
 
@@ -66,7 +67,8 @@ public sealed record ReopenLetterRequest(string? Reason, DateOnly? ReplyDueDate,
 
 public sealed record ChangeResponsibleRequest(Guid UserId, string? Reason, uint Version);
 
-public sealed record SubmitLetterRequest(Guid ApproverId, uint Version);
+/// <summary>No approver: only for the department manager, whose letters are approved by default (feature 11, 09 §4).</summary>
+public sealed record SubmitLetterRequest(Guid? ApproverId, uint Version);
 
 public sealed record LetterDecisionRequest(string Decision, string? Note, uint Version);
 
@@ -76,7 +78,7 @@ public sealed record MarkSentRequest(DateOnly? SentOn, bool? FinalAnswer, uint V
 public sealed record LinkLetterRequest(Guid WorkItemId, Guid? TaskId, bool ConfirmAddToWorkItem, uint Version);
 
 /// <summary>
-/// Follow-up task (03-design §10). Default work item: the letter's. It must be confidential or restricted, because tasks elsewhere are
+/// Follow-up task (03-design §10). Default work item: the letter's. It must be restricted, because tasks elsewhere are
 /// open to everyone.
 /// </summary>
 public sealed record LetterFollowUpRequest(

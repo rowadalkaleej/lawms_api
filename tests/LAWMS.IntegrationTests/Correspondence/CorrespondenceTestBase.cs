@@ -177,7 +177,7 @@ public abstract class CorrespondenceTestBase(LawmsApiFactory factory)
     {
         var category = await LookupAsync(LookupLists.WorkItemCategories);
         return await OkAsync<CreateWorkItemResponse>(HttpMethod.Post, "/api/work-items", owner,
-            new CreateWorkItemRequest("Supplier agreement", "Details", category, owner.Id, members, null, Priorities.Medium, confidentiality, null, null));
+            new CreateWorkItemRequest("Supplier agreement", "Details", category, owner.Id, members, null, Priorities.Medium, confidentiality, null, null, OnlyMe: true));
     }
 
     protected Task<WorkItemDetail> ItemDetailAsync(string reference, Person who) =>

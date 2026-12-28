@@ -79,6 +79,61 @@ public sealed class AssignedOnlyMigrationTests(LawmsApiFactory factory)
         }
     }
 
+    /// <summary>The OneRestrictedLevel migration (feature 11, 09 §1, §3).</summary>
+    [Fact]
+    public async Task Migration_merges_the_levels_and_gives_full_access_to_managers_only()
+    {
+        var name = "lawms_mig_" + Guid.NewGuid().ToString("N")[..10];
+        var server = new NpgsqlConnectionStringBuilder(factory.ConnectionString) { Database = "postgres" }.ConnectionString;
+        var connection = new NpgsqlConnectionStringBuilder(factory.ConnectionString) { Database = name }.ConnectionString;
+        await ExecuteAsync(server, $"CREATE DATABASE {name}");
+        try
+        {
+            await using var db = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseNpgsql(connection, o => o.MigrationsHistoryTable("__ef_migrations_history", ApplicationDbContext.Schema)).Options);
+            var migrator = db.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>();
+            var previous = db.Database.GetMigrations().Single(m => m.EndsWith("_AssignedOnly", StringComparison.Ordinal));
+            await migrator.MigrateAsync(previous);
+
+            var (manager, leader, managers, leaders, item) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+            await ExecuteAsync(connection, $"""
+                SET session_replication_role = replica;
+                INSERT INTO lawms.users (id, user_name, normalized_user_name, email, normalized_email, email_confirmed, phone_number_confirmed,
+                    two_factor_enabled, lockout_enabled, access_failed_count, first_name_en, last_name_en, first_name_ar, last_name_ar,
+                    preferred_language, is_active, must_change_password, created_at_utc, security_stamp, concurrency_stamp)
+                SELECT u.id, u.n, upper(u.n), u.n, upper(u.n), true, false, false, true, 0, 'Test', 'User', 'مستخدم', 'اختبار', 'ar', true, false, now(), 'x', 'y'
+                  FROM (VALUES ('{manager}'::uuid, 'manager@lawms.test'), ('{leader}'::uuid, 'leader@lawms.test')) AS u(id, n);
+                INSERT INTO lawms.roles (id, name, normalized_name, name_en, name_ar, is_system, sort_order, created_at_utc)
+                VALUES ('{managers}', 'manager', 'MANAGER', 'Manager', 'مدير', true, 1, now()), ('{leaders}', 'leader', 'LEADER', 'Supervisor', 'مشرف', true, 2, now());
+                INSERT INTO lawms.user_roles (user_id, role_id) VALUES ('{manager}', '{managers}'), ('{leader}', '{leaders}');
+                INSERT INTO lawms.work_items (id, reference, reference_year, reference_number, title, category_id, priority, confidentiality, status, owner_id,
+                    created_by_id, start_date, due_date, created_at_utc)
+                VALUES ('{item}', 'WI-2026-0001', 2026, 1, 'Old item', gen_random_uuid(), 'medium', 'confidential', 'open', '{leader}', '{leader}',
+                    current_date, current_date, now());
+                INSERT INTO lawms.pending_actions (id, kind, subject_id, reference, title_en, title_ar, link, assignee_user_id, priority, opened_at_utc)
+                VALUES (gen_random_uuid(), 'work_item.start', '{item}', 'WI-2026-0001', 'Confidential work item WI-2026-0001', 'موضوع عمل سري WI-2026-0001',
+                    '/x', '{leader}', 'medium', now());
+                """);
+
+            await migrator.MigrateAsync();
+            (await CountAsync(connection, "work_items", "confidentiality = 'restricted'")).Should().Be(1);
+            (await CountAsync(connection, "role_claims", $"claim_value = 'records.full_access' AND role_id = '{managers}'")).Should().Be(1);
+            (await CountAsync(connection, "role_claims", "claim_value = 'records.full_access'")).Should().Be(1);
+            (await CountAsync(connection, "users", $"id = '{manager}' AND security_stamp <> 'x'")).Should().Be(1, "they sign in again to get it");
+            (await CountAsync(connection, "users", $"id = '{leader}' AND security_stamp = 'x'")).Should().Be(1);
+            (await CountAsync(connection, "pending_actions", "title_en = 'Restricted work item WI-2026-0001' AND title_ar = 'موضوع عمل مقيد WI-2026-0001'")).Should().Be(1);
+
+            await migrator.MigrateAsync(previous);   // Down works
+            (await CountAsync(connection, "role_claims", "claim_value = 'records.full_access'")).Should().Be(0);
+            await migrator.MigrateAsync();
+        }
+        finally
+        {
+            NpgsqlConnection.ClearAllPools();
+            await ExecuteAsync(server, $"DROP DATABASE IF EXISTS {name} WITH (FORCE)");
+        }
+    }
+
     private static async Task ExecuteAsync(string connection, string sql)
     {
         await using var c = new NpgsqlConnection(connection);

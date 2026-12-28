@@ -53,9 +53,13 @@ internal sealed class WorkItemService(
 
         if (!await CategoryIsActiveAsync(request.CategoryId, ct))
             return WorkItemErrors.CategoryInvalid;
-        var readers = await holders.ActiveAmongAsync(Permissions.WorkItems.Read, [request.OwnerId, .. members, .. viewers], ct);
-        if (!readers.Contains(request.OwnerId))
+        if (!(await holders.ActiveAmongAsync(Permissions.WorkItems.Read, [request.OwnerId], ct)).Contains(request.OwnerId))
             return WorkItemErrors.OwnerInvalid;
+        // RR1, RR2: a restricted item names its people now, and being named is enough to read it.
+        var restricted = request.Confidentiality == Confidentiality.Restricted;
+        if (restricted && !request.OnlyMe && !members.Concat(viewers).Append(request.OwnerId).Any(u => u != Me))
+            return WorkItemErrors.PeopleRequired;
+        var readers = await holders.AssignableAmongAsync(Permissions.WorkItems.Read, restricted, [.. members, .. viewers], ct);
         if (members.Concat(viewers).Any(id => !readers.Contains(id)))
             return WorkItemErrors.PersonInvalid;
 
@@ -262,7 +266,7 @@ internal sealed class WorkItemService(
         Activity(item, WorkItemActivityKinds.ClosureApproved, new { note = closure.DecisionNote });
         Notify(item, NotificationTypes.WorkItemClosureDecided, [item.OwnerId, closure.RequestedById], ("decision", ClosureRequestStatuses.Approved));
         NotifyStatus(item);
-        await tracker.ResolveAsync(WorkItemPendingKinds.ClosureApproval, item.Id.ToString(), Me, PendingActionOutcome.Acted, ct);
+        await tracker.ResolveAllAsync(WorkItemPendingKinds.ClosureApproval, item.Id.ToString(), PendingActionOutcome.Acted, ct);
         await tracker.ResolveAllAsync(WorkItemPendingKinds.Start, item.Id.ToString(), PendingActionOutcome.Acted, ct);
         await CloseUpdateRequestsAsync(item, WorkItemUpdateRequest.ClosedCancelled, PendingActionOutcome.Cancelled, ct);
         await FinishedAsync(item, closure.ExceptionReason ?? closure.Outcome, ct);
@@ -283,7 +287,7 @@ internal sealed class WorkItemService(
         closure!.Decide(ClosureRequestStatuses.Rejected, Me, note, Now);
         Activity(item, WorkItemActivityKinds.ClosureRejected, new { note = closure.DecisionNote });
         Notify(item, NotificationTypes.WorkItemClosureDecided, [item.OwnerId, closure.RequestedById], ("decision", ClosureRequestStatuses.Rejected));
-        await tracker.ResolveAsync(WorkItemPendingKinds.ClosureApproval, item.Id.ToString(), Me, PendingActionOutcome.Acted, ct);
+        await tracker.ResolveAllAsync(WorkItemPendingKinds.ClosureApproval, item.Id.ToString(), PendingActionOutcome.Acted, ct);
 
         return await CommitAsync(() => audit.LogAsync(AuditAction.WorkItemClosureDecided, AuditOutcome.Success, WorkItemTexts.EntityName,
             item.Id.ToString(), $"Rejected closing work item {item.Reference}.",
@@ -374,7 +378,7 @@ internal sealed class WorkItemService(
 
         var current = item.People.Where(p => p.Role is WorkItemRoles.Member or WorkItemRoles.Viewer).Select(p => p.UserId).ToHashSet();
         var newcomers = members.Concat(viewers).Where(u => !current.Contains(u)).ToList();
-        var readers = await holders.ActiveAmongAsync(Permissions.WorkItems.Read, newcomers, ct);
+        var readers = await holders.AssignableAmongAsync(Permissions.WorkItems.Read, item.Confidentiality != Confidentiality.Internal, newcomers, ct);
         if (newcomers.Any(u => !readers.Contains(u)))
             return WorkItemErrors.PersonInvalid;
 
@@ -439,6 +443,15 @@ internal sealed class WorkItemService(
         if (!lowering)
             foreach (var hook in hooks)
                 toAdd.AddRange(await hook.PeopleToAddOnRaiseAsync(item, request.Confidentiality, ct));
+        if (!lowering)   // RR1: someone is named, is already on the item, or "only me" is confirmed
+        {
+            var named = (request.MemberIds ?? []).Distinct().Where(u => !item.IsOnItem(u)).ToList();
+            if ((await holders.AssignableAmongAsync(Permissions.WorkItems.Read, true, named, ct)).Count != named.Count)
+                return WorkItemErrors.PersonInvalid;
+            toAdd.AddRange(named);
+            if (!request.OnlyMe && !item.People.Select(p => p.UserId).Concat(toAdd).Any(u => u != Me))
+                return WorkItemErrors.PeopleRequired;
+        }
         toAdd = [.. toAdd.Distinct()];
         if (item.People.Count + toAdd.Count > WorkItemLimits.MaxPeople)
             return WorkItemErrors.TooManyPeople;
@@ -776,7 +789,7 @@ internal sealed class WorkItemService(
         if (item is null) return (null, null, error);
         if (item.IsArchived) return (null, null, WorkItemErrors.Archived);
         if (closure is null) return (null, null, WorkItemErrors.NoPendingClosure);
-        if (closure.ApproverId != Me) return (null, null, WorkItemErrors.NotApprover);
+        if (closure.ApproverId != Me && !Viewer.FullAccess) return (null, null, WorkItemErrors.NotApprover);
         return (item, closure, null);
     }
 

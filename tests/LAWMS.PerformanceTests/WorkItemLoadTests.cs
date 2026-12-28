@@ -183,7 +183,7 @@ public sealed class WorkItemLoadTests(PerformanceApiFactory factory) : IClassFix
                2017 + n / 5000 AS y,
                n % 5000 + 1 AS num,
                (ARRAY['open','in_progress','in_review','on_hold','closed','cancelled'])[1 + n % 6] AS status,
-               CASE WHEN n % 10 = 0 THEN 'confidential' WHEN n % 25 = 0 THEN 'restricted' ELSE 'internal' END AS conf,
+               CASE WHEN n % 10 = 0 THEN 'restricted' WHEN n % 25 = 0 THEN 'restricted' ELSE 'internal' END AS conf,
                @users[1 + n % 30] AS owner,
                @users[1 + (n + 7) % 30] AS creator,
                @users[1 + (n + 3) % 30] AS member,

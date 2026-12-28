@@ -48,7 +48,7 @@ public sealed class CorrespondenceTests(LawmsApiFactory factory) : Correspondenc
         await ForwardAsync(worker, letter.Id, reader, RoutingPurposes.Information);
         var detail = await DetailAsync(letter.Reference, reader);
         detail.Status.Should().Be(CorrespondenceStatuses.Registered);
-        detail.Confidentiality.Should().Be(Confidentiality.Confidential, "every letter is at least confidential");
+        detail.Confidentiality.Should().Be(Confidentiality.Restricted, "every letter is at least confidential");
         detail.Responsible!.Id.Should().Be(worker.Id);
         detail.Reply.Required.Should().BeTrue();
         detail.Reply.DueDate.Should().BeAfter(today, "the default is five working days");

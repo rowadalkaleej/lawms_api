@@ -68,7 +68,7 @@ public sealed class KpiExtrasTests(LawmsApiFactory factory)
     private async Task<CreateWorkItemResponse> ItemAsync(Person owner, string level = Confidentiality.Internal, Guid[]? members = null) =>
         await OkAsync<CreateWorkItemResponse>(HttpMethod.Post, "/api/work-items", owner,
             new CreateWorkItemRequest("Lease renewal file", "Details", await LookupAsync(LookupLists.WorkItemCategories), owner.Id, members, null,
-                Priorities.Medium, level, null, null));
+                Priorities.Medium, level, null, null, OnlyMe: true));
 
     private async Task<CreateTaskResponse> TaskAsync(Person creator, Guid? itemId, Guid assignee, bool review = false, DateOnly? due = null) =>
         await OkAsync<CreateTaskResponse>(HttpMethod.Post, "/api/tasks", creator,
@@ -175,7 +175,7 @@ public sealed class KpiExtrasTests(LawmsApiFactory factory)
         row.UndatedPoints.Should().Be(1);
         (await FailAsync(HttpMethod.Get, "/api/workload/forecast", worker)).Status.Should().Be(HttpStatusCode.Forbidden);
 
-        var secret = await ItemAsync(lead, Confidentiality.Confidential, members: [worker.Id]);
+        var secret = await ItemAsync(lead, Confidentiality.Restricted, members: [worker.Id]);
         var candidates = await OkAsync<List<AssignCandidate>>(HttpMethod.Get, $"/api/workload/candidates?workItemId={secret.Id}", lead);
         candidates.Single(c => c.Person.User.Id == worker.Id).OnItem.Should().BeTrue();
         candidates.Single(c => c.Person.User.Id == outsider.Id).OnItem.Should().BeFalse();

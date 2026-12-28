@@ -10,7 +10,7 @@ namespace Infrastructure.Correspondence;
 internal sealed partial class CorrespondenceService
 {
     /// <summary>
-    /// CR17: the whole reply thread moves together, with its routings and KPI facts (C13), so the caller must see all of it. On a confidential / restricted item
+    /// CR17: the whole reply thread moves together, with its routings and KPI facts (C13), so the caller must see all of it. On a restricted item
     /// the people who handle the thread join it after a confirmation.
     /// </summary>
     public async Task<Result<LetterVersionResponse>> LinkAsync(Guid id, LinkLetterRequest r, CancellationToken ct = default)
@@ -92,7 +92,7 @@ internal sealed partial class CorrespondenceService
         if (!CorrespondencePolicy.CanCreateFollowUp(l.Facts, Viewer))
             return CorrespondencePolicy.ActsAsResponsible(l.Facts, Viewer) && !Viewer.Has(Permissions.Tasks.Create) ? CorrespondenceErrors.NotAllowed : Denied(l);
         var letter = l.Letter;
-        // CR15: tasks outside a confidential work item are open to everyone, so a follow-up always needs such an item.
+        // CR15: tasks outside a restricted work item are open to everyone, so a follow-up always needs such an item.
         if ((r.WorkItemId ?? letter.WorkItemId) is not { } target) return CorrespondenceErrors.FollowUpNeedsItem;
         var item = await itemAccess.Visible(db.WorkItems.AsNoTracking(), Viewer).AnyAsync(w => w.Id == target, ct) ? await ItemAsync(target, ct) : null;
         if (item is null) return CorrespondenceErrors.LinkInvalid;

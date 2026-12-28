@@ -184,7 +184,7 @@ internal sealed class CalendarQueryService(
     {
         var me = items.CurrentViewer.UserId;
         var candidates = await people.SearchAsync(null, Permissions.Reviews.Perform, null, 200, ct);
-        // workItemId: every holder may be picked; T4 adds one who is not on a confidential item (with the caller's confirmation).
+        // workItemId: every holder may be picked; T4 adds one who is not on a restricted item (with the caller's confirmation).
         _ = workItemId;
         return [.. candidates.Where(c => c.User.Id != me)];
     }
@@ -392,7 +392,7 @@ internal sealed class CalendarEventService(
         if (due < today) due = today;
         var (en, ar) = conf == Confidentiality.Internal
             ? ($"Verify legal date: {e.Title}", $"تحقق من الموعد النظامي: {e.Title}")
-            : ("Verify a confidential legal date", "تحقق من موعد نظامي سري");
+            : ("Verify a restricted legal date", "تحقق من موعد نظامي مقيد");
         await tracker.OpenAsync(new PendingActionRequest(TaskPendingKinds.VerifyLegalDate, e.Id.ToString(), e.EventDate.ToString("yyyy-MM-dd"),
             en, ar, CalendarTexts.Link(e), verifier, e.CreatedById, Priorities.High, due), ct);
         Notify(e, conf, NotificationTypes.LegalDateVerifyRequested, [verifier]);

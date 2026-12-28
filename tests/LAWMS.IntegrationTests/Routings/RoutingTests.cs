@@ -16,7 +16,7 @@ using P = Domain.Constants.Permissions;
 namespace LAWMS.IntegrationTests.Routings;
 
 /// <summary>
-/// Feature 07 phase 3–4 gate: send / preview / recipient actions, access rules on confidential items, transfer and delegation
+/// Feature 07 phase 3–4 gate: send / preview / recipient actions, access rules on restricted items, transfer and delegation
 /// through the modules, forward chains, record hooks (V5), person removal, history text hiding, overdue job, settings.
 /// </summary>
 [Collection(ApiCollection.Name)]
@@ -71,7 +71,7 @@ public sealed class RoutingTests(LawmsApiFactory factory)
         Guid[]? viewers = null) =>
         await OkAsync<CreateWorkItemResponse>(HttpMethod.Post, "/api/work-items", owner,
             new CreateWorkItemRequest("Lease renewal file", "Details", await LookupAsync(LookupLists.WorkItemCategories), owner.Id, members, viewers,
-                Priorities.Medium, confidentiality, null, null));
+                Priorities.Medium, confidentiality, null, null, OnlyMe: true));
 
     private async Task<CreateTaskResponse> TaskAsync(Person creator, Guid? workItemId = null, Guid? assigneeId = null, bool hidden = false,
         DateOnly? start = null) =>
@@ -208,7 +208,7 @@ public sealed class RoutingTests(LawmsApiFactory factory)
         var owner = await PersonAsync(Employee);
         var viewer = await PersonAsync(Employee);
         var to = await PersonAsync(Employee);
-        var item = await ItemAsync(owner, Confidentiality.Confidential, members: [to.Id], viewers: [viewer.Id]);
+        var item = await ItemAsync(owner, Confidentiality.Restricted, members: [to.Id], viewers: [viewer.Id]);
         (await FailAsync(HttpMethod.Post, "/api/routings", viewer,
             new SendRoutingRequest(RoutingSubjectKinds.WorkItem, item.Id, RoutingPurposes.Action, [to.Id], "Do it", null, null, null, false))).Status
             .Should().Be(HttpStatusCode.Forbidden);
@@ -217,7 +217,7 @@ public sealed class RoutingTests(LawmsApiFactory factory)
         options.Purposes.Should().Equal(RoutingPurposes.Information);
     }
 
-    // ── access on confidential items ──
+    // ── access on restricted items ──
 
     [Fact]
     public async Task Confidential_item_recipient_must_be_added_by_someone_who_manages_its_people()
@@ -255,7 +255,7 @@ public sealed class RoutingTests(LawmsApiFactory factory)
     {
         var owner = await PersonAsync(Employee);
         var member = await PersonAsync(Employee);
-        var item = await ItemAsync(owner, Confidentiality.Confidential, members: [member.Id]);
+        var item = await ItemAsync(owner, Confidentiality.Restricted, members: [member.Id]);
         var r = (await RouteAsync(owner, RoutingSubjectKinds.WorkItem, item.Id, RoutingPurposes.Action, [member.Id])).Routings[0];
         var wi = await OkAsync<WorkItemDetail>(HttpMethod.Get, $"/api/work-items/{item.Reference}", owner);
         await OkAsync<VersionResponse>(HttpMethod.Put, $"/api/work-items/{item.Id}/people", owner, new SetPeopleRequest([], [], "Left the file", false, wi.Version));

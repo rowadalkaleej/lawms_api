@@ -10,12 +10,14 @@ public static class WorkItemErrors
     public static readonly Error CategoryInvalid = Error.BadRequest("WorkItem.CategoryInvalid", "Choose an active category.");
     public static readonly Error OwnerInvalid = Error.BadRequest("WorkItem.OwnerInvalid", "The owner must be an active user who can open work items.");
     public static readonly Error PersonInvalid = Error.BadRequest("WorkItem.PersonInvalid", "Every person must be an active user who can open work items.");
+    /// <summary>Feature 11, 09 RR1: a restricted record names its people when it is made restricted.</summary>
+    public static readonly Error PeopleRequired = Error.BadRequest("WorkItem.PeopleRequired", "Choose who can open this restricted work item, or confirm that it is only you.");
     public static readonly Error TooManyPeople = Error.BadRequest("WorkItem.TooManyPeople", $"A work item can have at most {WorkItemLimits.MaxPeople} people.");
     public static readonly Error SameOwner = Error.BadRequest("WorkItem.SameOwner", "This person already owns the work item.");
     public static readonly Error ApproverRequired = Error.BadRequest("WorkItem.ApproverRequired", "Choose who approves closing this work item.");
     public static readonly Error ApproverInvalid = Error.BadRequest("WorkItem.ApproverInvalid",
         "The approver must be an active user who can approve, can open this work item, and is not you.");
-    /// <summary>Feature 06 Q6: people with open tasks can't leave a confidential / restricted item.</summary>
+    /// <summary>Feature 06 Q6: people with open tasks can't leave a restricted item.</summary>
     public static Error PersonHasOpenTasks(IReadOnlyList<string> tasks) =>
         Error.Conflict("WorkItem.PersonHasOpenTasks", "Some people still have open tasks on this work item. Reassign or finish them first.")
             with { Metadata = new Dictionary<string, object?> { ["tasks"] = tasks } };

@@ -30,7 +30,7 @@ public sealed class KpiLoadTests(PerformanceApiFactory factory) : IClassFixture<
     {
         var data = factory.Data;
         string[] staff = [P.WorkItems.Read, P.WorkItems.Create, P.Tasks.Read, P.Tasks.Create];
-        // A lead who sees confidential records and one who doesn't (rule V then hides ~14% of items).
+        // A lead who sees restricted records and one who doesn't (rule V then hides ~14% of items).
         var manager = await data.CreateUserWithPermissionsAsync([.. staff, P.Workload.View, P.Performance.ViewTeam, P.Dashboard.View, P.Tasks.ReadAll, P.WorkItems.Manage]);
         var lead = await data.CreateUserWithPermissionsAsync([.. staff, P.Workload.View, P.Performance.ViewTeam, P.Dashboard.View]);
         var users = new List<Guid> { manager.Id, lead.Id };
@@ -180,7 +180,7 @@ public sealed class KpiLoadTests(PerformanceApiFactory factory) : IClassFixture<
         SELECT gen_random_uuid(), f.kind, @people[1 + f.n % 60], f.d + time '10:00', f.d,
                CASE f.kind WHEN 'routing_finished' THEN 'routing' WHEN 'work_item_finished' THEN 'work_item' ELSE 'task' END,
                gen_random_uuid(), gen_random_uuid(), s.id,
-               COALESCE(s.conf, CASE WHEN f.n % 9 = 0 THEN 'confidential' ELSE 'internal' END),
+               COALESCE(s.conf, CASE WHEN f.n % 9 = 0 THEN 'restricted' ELSE 'internal' END),
                @cats[1 + f.n % 10], CASE WHEN f.kind IN ('task_assigned','task_finished','review_decided','task_evaluated') THEN @types[1 + f.n % 5] END,
                CASE f.kind WHEN 'task_finished' THEN CASE WHEN f.n % 10 = 0 THEN 'cancelled' ELSE 'done' END
                            WHEN 'review_decided' THEN CASE WHEN f.n % 3 = 0 THEN 'changes_requested' ELSE 'approved' END
