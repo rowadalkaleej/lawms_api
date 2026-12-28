@@ -184,6 +184,7 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                      lawms.email_deliveries, lawms.notification_type_settings, lawms.user_notification_preferences,
                      lawms.user_notification_settings, lawms.pending_actions, lawms.action_reminder_policies,
                      lawms.working_time_settings, lawms.non_working_days,
+                     lawms.document_activities, lawms.document_people, lawms.document_versions, lawms.documents, lawms.document_counters,
                      lawms.work_items, lawms.work_item_people, lawms.work_item_activities, lawms.work_item_updates,
                      lawms.work_item_update_requests, lawms.work_item_comments, lawms.work_item_closure_requests,
                      lawms.work_item_settings, lawms.work_item_attachments, lawms.work_item_counters,
