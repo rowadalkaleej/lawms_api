@@ -201,6 +201,28 @@ public static class AuditEventCatalog
         S(AuditAction.ReportConfidentialViewed, AuditModules.Reports, "Restricted report opened", "فتح تقرير مقيد"),
         S(AuditAction.RecordHandedOver, AuditModules.WorkItems, "Record handed over without opening it", "تسليم سجل دون الاطلاع عليه", critical: true),
         S(AuditAction.FullAccessGiven, AuditModules.Identity, "Access to every restricted record given", "منح الاطلاع على كل السجلات المقيدة", critical: true),
+
+        // Feature 11: documents. Openings are written for restricted documents only, every time (DR17)
+        N(AuditAction.DocumentAdded, AuditModules.Documents, "Document added", "إضافة مستند"),
+        N(AuditAction.DocumentDetailsChanged, AuditModules.Documents, "Document details changed", "تعديل بيانات مستند"),
+        N(AuditAction.DocumentVersionAdded, AuditModules.Documents, "Document version added", "إضافة نسخة من مستند"),
+        N(AuditAction.DocumentVersionWithdrawn, AuditModules.Documents, "Document version withdrawn", "سحب نسخة من مستند"),
+        N(AuditAction.DocumentVersionApproved, AuditModules.Documents, "Document version approved", "اعتماد نسخة من مستند"),
+        N(AuditAction.DocumentApprovalRemoved, AuditModules.Documents, "Document approval removed", "إزالة اعتماد نسخة من مستند"),
+        S(AuditAction.DocumentLinked, AuditModules.Documents, "Document linked to a record", "ربط مستند بسجل"),
+        S(AuditAction.DocumentHoldPlaced, AuditModules.Documents, "Legal hold placed", "وضع الحجز النظامي على مستند"),
+        S(AuditAction.DocumentHoldReleased, AuditModules.Documents, "Legal hold released", "رفع الحجز النظامي عن مستند"),
+        S(AuditAction.DocumentPeopleChanged, AuditModules.Documents, "Document people changed", "تغيير الأشخاص على مستند"),
+        N(AuditAction.DocumentLevelRaised, AuditModules.Documents, "Document made restricted", "تقييد مستند"),
+        S(AuditAction.DocumentLevelLowered, AuditModules.Documents, "Document made internal", "إلغاء تقييد مستند"),
+        N(AuditAction.DocumentSent, AuditModules.Documents, "Document sent", "إرسال مستند"),
+        N(AuditAction.DocumentArchived, AuditModules.Documents, "Document archived", "أرشفة مستند"),
+        N(AuditAction.DocumentUnarchived, AuditModules.Documents, "Document restored from archive", "استعادة مستند من الأرشيف"),
+        S(AuditAction.DocumentHandedOver, AuditModules.Documents, "Document handed over without opening it", "تسليم مستند دون الاطلاع عليه", critical: true),
+        S(AuditAction.DocumentDeleted, AuditModules.Documents, "Document permanently deleted", "حذف مستند نهائيًا", critical: true),
+        S(AuditAction.DocumentDeleteRejected, AuditModules.Documents, "Document delete refused", "رفض حذف مستند"),
+        S(AuditAction.DocumentViewed, AuditModules.Documents, "Restricted document opened", "فتح مستند مقيد"),
+        S(AuditAction.DocumentFileOpened, AuditModules.Documents, "File of a restricted document opened", "فتح ملف من مستند مقيد"),
     ];
 
     private static readonly Dictionary<AuditAction, AuditEventDefinition> ByAction = All.ToDictionary(e => e.Action);

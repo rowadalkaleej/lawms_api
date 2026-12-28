@@ -186,6 +186,28 @@ public enum AuditAction
     ReportConfidentialViewed,
     RecordHandedOver,
     FullAccessGiven,
+
+    // Feature 11: documents
+    DocumentAdded,
+    DocumentDetailsChanged,
+    DocumentVersionAdded,
+    DocumentVersionWithdrawn,
+    DocumentVersionApproved,
+    DocumentApprovalRemoved,
+    DocumentLinked,
+    DocumentHoldPlaced,
+    DocumentHoldReleased,
+    DocumentPeopleChanged,
+    DocumentLevelRaised,
+    DocumentLevelLowered,
+    DocumentSent,
+    DocumentArchived,
+    DocumentUnarchived,
+    DocumentHandedOver,
+    DocumentDeleted,
+    DocumentDeleteRejected,
+    DocumentViewed,
+    DocumentFileOpened,
 }
 
 public static class AuditActions
