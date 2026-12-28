@@ -240,6 +240,21 @@ internal sealed class KpiRecorder(ApplicationDbContext db, WorkingTimeStore work
             WorkingMinutes: cal.WorkingMinutesBetween(waitingSinceUtc, now))));
     }
 
+    // ── letters (feature 10, 09 §4) ──
+
+    public async Task LetterStepAsync(Letter letter, string kind, Guid userId, DateTime? sinceUtc = null, string? outcome = null,
+        short? returns = null, CancellationToken ct = default)
+    {
+        var cal = await CalendarAsync(ct);
+        var now = Now;
+        var on = cal.LocalDate(now);
+        var item = await ItemAsync(letter.WorkItemId, ct);
+        var due = kind == KpiFactKinds.LetterAnswered ? letter.ReplyDueDate : null;
+        db.KpiFacts.Add(KpiFact.Create(new KpiFactDraft(kind, userId, now, on, KpiSubjectKinds.Correspondence, letter.Id, letter.Id, letter.WorkItemId,
+            Confidentiality.OfLetters, item.CategoryId, Outcome: outcome, DueDate: due, OnTime: KpiMath.OnTime(due, on),
+            WorkingMinutes: sinceUtc is { } since ? cal.WorkingMinutesBetween(since, now) : null, ReworkCount: returns)));
+    }
+
     // ── delete (Q8) ──
 
     private IQueryable<KpiFact> OfItem(Guid workItemId) => db.KpiFacts.Where(f => f.WorkItemId == workItemId || f.RecordId == workItemId);

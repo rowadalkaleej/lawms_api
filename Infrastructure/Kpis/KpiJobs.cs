@@ -141,7 +141,7 @@ internal sealed class KpiJobRunner(
         return p.Count == 0 ? null : p;
     }
 
-    /// <summary>Reviews and closure approvals open for more than 2 working days, on records the recipient can see.</summary>
+    /// <summary>Reviews and closure approvals open for more than 2 working days (a total).</summary>
     private async Task<int> ReviewsWaitingAsync(KpiScope me, DateOnly today, WorkingTimeCalendar cal, CancellationToken ct)
     {
         var day = today;
@@ -157,8 +157,8 @@ internal sealed class KpiJobRunner(
             .Select(a => new { a.Kind, a.SubjectId }).Distinct().ToListAsync(ct);
         var taskIds = waiting.Where(a => a.Kind == TaskPendingKinds.Review).Select(a => Guid.TryParse(a.SubjectId, out var g) ? g : Guid.Empty).ToList();
         var itemIds = waiting.Where(a => a.Kind != TaskPendingKinds.Review).Select(a => Guid.TryParse(a.SubjectId, out var g) ? g : Guid.Empty).ToList();
-        var tasks = taskIds.Count == 0 ? 0 : await me.VisibleTasks(null).CountAsync(t => taskIds.Contains(t.Id), ct);
-        var items = itemIds.Count == 0 ? 0 : await me.VisibleItems(null).CountAsync(w => itemIds.Contains(w.Id), ct);
+        var tasks = taskIds.Count == 0 ? 0 : await me.CountableTasks(null).CountAsync(t => taskIds.Contains(t.Id), ct);
+        var items = itemIds.Count == 0 ? 0 : await me.CountableItems(null).CountAsync(w => itemIds.Contains(w.Id), ct);
         return tasks + items;
     }
 

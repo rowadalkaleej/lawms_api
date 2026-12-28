@@ -88,6 +88,10 @@ public static class NotificationTypes
     public const string CorrespondenceApproved = "correspondence.approved";
     public const string CorrespondenceReturned = "correspondence.returned";
     public const string CorrespondenceRecalled = "correspondence.recalled";
+
+    /// <summary>Also sent to people who can no longer open the record: with its reference, without a link.</summary>
+    public static IReadOnlySet<string> AccessEnded { get; } = new HashSet<string> { InboxCancelled, CorrespondenceUnassigned, CorrespondenceRecalled };
+
     public const string CorrespondenceAnswered = "correspondence.answered";
     public const string CorrespondenceDueSoon = "correspondence.due_soon";
     public const string CorrespondenceOverdue = "correspondence.overdue";

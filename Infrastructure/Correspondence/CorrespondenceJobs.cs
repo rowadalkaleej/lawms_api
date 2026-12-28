@@ -58,10 +58,9 @@ internal sealed class CorrespondenceJobRunner(
             """).ToListAsync(ct);
         if (claimed.Count == 0) return 0;
         var letters = await db.Letters.AsNoTracking().Where(l => claimed.Contains(l.Id)).ToListAsync(ct);
-        var levels = await LevelsAsync(letters, ct);
         foreach (var l in letters)
             publisher.Publish(new NotificationRequest(type, RecipientSpec.Users([l.ResponsibleId]), null, CorrespondenceTexts.Subject(l),
-                CorrespondenceTexts.Params(l, levels[l.Id])));
+                CorrespondenceTexts.Params(l, Confidentiality.OfLetters)));
         await db.SaveChangesAsync(ct);
         return letters.Count;
     }
@@ -80,10 +79,9 @@ internal sealed class CorrespondenceJobRunner(
         await LetterLocks.LockAsync(db, missing, ct);
         var letters = await Waiting().Where(l => missing.Contains(l.Id) && l.ReplyDueDate < today
             && !db.PendingActions.Any(p => p.Kind == CorrespondencePendingKinds.Overdue && p.SubjectId == l.Id.ToString() && p.ResolvedAtUtc == null)).ToListAsync(ct);
-        var levels = await LevelsAsync(letters, ct);
         foreach (var l in letters)
         {
-            var (en, ar) = CorrespondenceTexts.PendingTitle(l, levels[l.Id]);
+            var (en, ar) = CorrespondenceTexts.PendingTitle(l);
             await tracker.OpenAsync(new PendingActionRequest(CorrespondencePendingKinds.Overdue, l.Id.ToString(), l.Reference, en, ar,
                 CorrespondenceTexts.Link(l.Reference), l.ResponsibleId, l.CreatedById, Priorities.High, l.ReplyDueDate), ct);
         }
@@ -91,13 +89,6 @@ internal sealed class CorrespondenceJobRunner(
         await tx.CommitAsync(ct);
     }
 
-    private async Task<Dictionary<Guid, string>> LevelsAsync(IReadOnlyCollection<Letter> letters, CancellationToken ct)
-    {
-        var ids = letters.Where(l => l.WorkItemId is not null).Select(l => l.WorkItemId!.Value).Distinct().ToList();
-        var items = ids.Count == 0 ? [] : await db.WorkItems.AsNoTracking().Where(w => ids.Contains(w.Id))
-            .Select(w => new { w.Id, w.Confidentiality }).ToDictionaryAsync(w => w.Id, w => w.Confidentiality, ct);
-        return letters.ToDictionary(l => l.Id, l => l.WorkItemId is { } wi ? items[wi] : Confidentiality.Internal);
-    }
 }
 
 /// <summary>Runs both steps every <c>Correspondence:JobIntervalMinutes</c> (default 60). Off when <c>Correspondence:JobEnabled</c> is false.</summary>

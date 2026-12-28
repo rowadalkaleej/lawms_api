@@ -23,7 +23,7 @@ public sealed class WorkItemTests(LawmsApiFactory factory)
 
     private static readonly string[] Employee = [P.WorkItems.Read, P.WorkItems.Create];
     private static readonly string[] Leader =
-        [P.WorkItems.Read, P.WorkItems.Create, P.WorkItems.Transfer, P.WorkItems.Manage, P.Records.ViewConfidential];
+        [P.WorkItems.Read, P.WorkItems.Create, P.WorkItems.Transfer, P.WorkItems.Manage];
     private static readonly string[] Approver = [P.WorkItems.Read, P.Approvals.Perform];
 
     private sealed record Person(ApplicationUser User, string Token)
@@ -62,7 +62,7 @@ public sealed class WorkItemTests(LawmsApiFactory factory)
     {
         var category = await CategoryAsync();
         return await OkAsync<CreateWorkItemResponse>(HttpMethod.Post, "/api/work-items", creator,
-            new CreateWorkItemRequest(title, "Details", category, owner, members, viewers, priority, confidentiality, null, null));
+            new CreateWorkItemRequest(title, "Details", category, owner, members, viewers, priority, confidentiality, null, null, OnlyMe: true));
     }
 
     private async Task<List<Notification>> WaitForNotificationsAsync(Guid userId, string type, int count = 1, int timeoutMs = 5000)
@@ -134,13 +134,13 @@ public sealed class WorkItemTests(LawmsApiFactory factory)
         var viewer = await PersonAsync(Employee);
 
         var internalItem = await CreateAsync(owner, owner.Id, Confidentiality.Internal, title: "Internal subject");
-        var confidential = await CreateAsync(owner, owner.Id, Confidentiality.Confidential, title: "Confidential subject");
+        var confidential = await CreateAsync(owner, owner.Id, Confidentiality.Restricted, title: "Confidential subject");
         var restricted = await CreateAsync(owner, owner.Id, Confidentiality.Restricted, viewers: [viewer.Id], title: "Restricted subject");
 
         (await SendAsync(HttpMethod.Get, $"/api/work-items/{internalItem.Reference}", outsider)).StatusCode.Should().Be(HttpStatusCode.OK);
         (await SendAsync(HttpMethod.Get, $"/api/work-items/{confidential.Reference}", outsider)).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await SendAsync(HttpMethod.Get, $"/api/work-items/{restricted.Reference}", outsider)).StatusCode.Should().Be(HttpStatusCode.NotFound);
-        (await SendAsync(HttpMethod.Get, $"/api/work-items/{confidential.Reference}", leader)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await SendAsync(HttpMethod.Get, $"/api/work-items/{confidential.Reference}", leader)).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await SendAsync(HttpMethod.Get, $"/api/work-items/{restricted.Reference}", leader)).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await SendAsync(HttpMethod.Get, $"/api/work-items/{restricted.Reference}", viewer)).StatusCode.Should().Be(HttpStatusCode.OK);
         (await SendAsync(HttpMethod.Get, $"/api/work-items/{restricted.Id}/activity", outsider)).StatusCode.Should().Be(HttpStatusCode.NotFound);
@@ -151,7 +151,7 @@ public sealed class WorkItemTests(LawmsApiFactory factory)
             [.. (await OkAsync<PagedResult<WorkItemListItem>>(HttpMethod.Get, "/api/work-items?tab=all&pageSize=100&q=subject", p))
                 .Items.Select(i => i.Reference).Where(refs.Contains)];
         (await SeenBy(outsider)).Should().BeEquivalentTo([internalItem.Reference]);
-        (await SeenBy(leader)).Should().BeEquivalentTo([internalItem.Reference, confidential.Reference]);
+        (await SeenBy(leader)).Should().BeEquivalentTo([internalItem.Reference]);
         (await SeenBy(viewer)).Should().BeEquivalentTo([internalItem.Reference, restricted.Reference]);
         (await SeenBy(owner)).Should().BeEquivalentTo(refs);
 
@@ -161,11 +161,11 @@ public sealed class WorkItemTests(LawmsApiFactory factory)
         counts.Active.Should().Be(1);
         counts.Mine.Should().Be(1);
 
-        // Restricted views are audited once per window.
+        // Every opening of a restricted item is audited.
         await DetailAsync(restricted.Reference, viewer);
         var views = await _data.QueryAsync(db => db.AuditLogs.CountAsync(a => a.Action == AuditAction.WorkItemRestrictedViewed
                                                                               && a.EntityId == restricted.Id.ToString() && a.UserId == viewer.Id));
-        views.Should().Be(1);
+        views.Should().Be(2);
     }
 
     [Fact]
@@ -368,7 +368,7 @@ public sealed class WorkItemTests(LawmsApiFactory factory)
         (await noReason.ErrorCodeAsync()).Should().Be("WorkItem.ReasonRequired");
         await OkAsync<VersionResponse>(HttpMethod.Put, $"/api/work-items/{item.Id}/people", owner, new SetPeopleRequest([], [], "Need to know only", true, d.Version));
         (await SendAsync(HttpMethod.Get, $"/api/work-items/{item.Reference}", leader)).StatusCode.Should().Be(HttpStatusCode.NotFound,
-            "restricted: managers who are not on the item do not see it, even with records.view_confidential");
+            "restricted: managers who are not on the item do not see it, even with every other permission");
     }
 
     [Fact]
@@ -381,8 +381,8 @@ public sealed class WorkItemTests(LawmsApiFactory factory)
 
         var d = await DetailAsync(item.Reference, owner);
         await OkAsync<VersionResponse>(HttpMethod.Put, $"/api/work-items/{item.Id}/confidentiality", owner,
-            new ChangeConfidentialityRequest(Confidentiality.Confidential, null, d.Version));
-        (await PendingAsync(item.Id)).Single().TitleEn.Should().Be($"Confidential work item {item.Reference}");
+            new ChangeConfidentialityRequest(Confidentiality.Restricted, null, d.Version));
+        (await PendingAsync(item.Id)).Single().TitleEn.Should().Be($"Restricted work item {item.Reference}");
 
         d = await DetailAsync(item.Reference, owner);
         var lower = await SendAsync(HttpMethod.Put, $"/api/work-items/{item.Id}/confidentiality", owner,
@@ -503,16 +503,15 @@ public sealed class WorkItemTests(LawmsApiFactory factory)
         try
         {
             var bad = await SendAsync(HttpMethod.Put, "/api/admin/work-item-settings", admin, new UpdateWorkItemSettingsRequest(
-                "two_stage", 0, 10, true, 500, 10, 500, ["exe"], 30, 30));
+                "two_stage", 0, true, 500, 10, 500, ["exe"], 30, 30));
             bad.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
             // A missing row is created on save, and zero / false are kept (not swapped for the column defaults).
             await _data.ExecuteAsync(db => db.Database.ExecuteSqlAsync($"DELETE FROM lawms.work_item_settings"));
             var saved = await OkAsync<WorkItemSettingsDto>(HttpMethod.Put, "/api/admin/work-item-settings", admin, new UpdateWorkItemSettingsRequest(
-                ClosureApprovalModes.None, 14, 0, false, 25, 10, 500, [AttachmentKinds.Image], 30, 0));
+                ClosureApprovalModes.None, 14, false, 25, 10, 500, [AttachmentKinds.Image], 30, 0));
             saved.UpdatedBy!.Id.Should().Be(admin.Id);
             // Zero and false are real values, not "use the column default".
-            saved.RestrictedViewAuditMinutes.Should().Be(0);
             saved.AttachmentsEnabled.Should().BeFalse();
             saved.DeleteAfterArchiveDays.Should().Be(0);
             saved.AttachmentDisabledKinds.Should().BeEquivalentTo([AttachmentKinds.Image]);
@@ -529,7 +528,7 @@ public sealed class WorkItemTests(LawmsApiFactory factory)
         finally
         {
             await OkAsync<WorkItemSettingsDto>(HttpMethod.Put, "/api/admin/work-item-settings", admin, new UpdateWorkItemSettingsRequest(
-                current.ClosureApproval, current.DefaultDueDays, current.RestrictedViewAuditMinutes, current.AttachmentsEnabled,
+                current.ClosureApproval, current.DefaultDueDays, current.AttachmentsEnabled,
                 current.AttachmentMaxFileMb, current.AttachmentMaxFilesPerUpload, current.AttachmentItemQuotaMb, current.AttachmentDisabledKinds,
                 current.AttachmentKeepRemovedDays, current.DeleteAfterArchiveDays));
         }

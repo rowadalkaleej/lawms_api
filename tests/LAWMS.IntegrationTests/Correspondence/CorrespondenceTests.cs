@@ -43,13 +43,16 @@ public sealed class CorrespondenceTests(LawmsApiFactory factory) : Correspondenc
 
         var letter = await RegisterAsync(worker, Incoming(today, reply: true));
         letter.Reference.Should().MatchRegex(@"^COR-\d{4}-\d{4,}$");
+        // assigned only: the read permission alone shows nothing; a forward does, and it gives no right to act on the letter
+        (await SendAsync(HttpMethod.Get, $"{url}/{letter.Reference}", reader)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        await ForwardAsync(worker, letter.Id, reader, RoutingPurposes.Information);
         var detail = await DetailAsync(letter.Reference, reader);
         detail.Status.Should().Be(CorrespondenceStatuses.Registered);
-        detail.Confidentiality.Should().Be(Confidentiality.Internal);
+        detail.Confidentiality.Should().Be(Confidentiality.Restricted, "every letter is at least confidential");
         detail.Responsible!.Id.Should().Be(worker.Id);
         detail.Reply.Required.Should().BeTrue();
         detail.Reply.DueDate.Should().BeAfter(today, "the default is five working days");
-        detail.AllowedActions.Should().Equal(CorrespondenceActions.Forward);
+        detail.AllowedActions.Should().BeEmpty("read only reads");
         (await PendingAsync(letter.Id)).Should().BeEmpty("nothing is reminded before the reply date");
     }
 
@@ -69,9 +72,10 @@ public sealed class CorrespondenceTests(LawmsApiFactory factory) : Correspondenc
         var other = await PersonAsync(Worker);
         var manager = await PersonAsync(Manager);
         var today = await TodayAsync(worker);
-        var letter = await RegisterAsync(worker, Incoming(today, reply: true));
+        var letter = await RegisterAsync(manager, Incoming(today, responsible: worker.Id, reply: true));
 
-        await RefusedAsync("Correspondence.NotAllowed", letter, "start", other, v => new { Version = v }, HttpStatusCode.Forbidden);
+        await RefusedAsync("Correspondence.NotFound", letter, "start", other, v => new { Version = v }, HttpStatusCode.NotFound);
+        await RefusedAsync("Correspondence.NotFound", letter, "start", await PersonAsync(Manager), v => new { Version = v }, HttpStatusCode.NotFound);
         await FailAsync("Correspondence.Concurrency", HttpMethod.Post, Url(letter.Id, "start"), worker, new { Version = 1u }, HttpStatusCode.Conflict);
         (await DoAsync(letter, "start", worker, v => new { Version = v })).Status.Should().Be(CorrespondenceStatuses.InProgress);
         await RefusedAsync("Correspondence.InvalidState", letter, "start", worker, v => new { Version = v }, HttpStatusCode.Conflict);
@@ -89,8 +93,9 @@ public sealed class CorrespondenceTests(LawmsApiFactory factory) : Correspondenc
         closed.Status.Should().Be(CorrespondenceStatuses.Closed);
         await RefusedAsync("Correspondence.InvalidState", letter, "", worker, v => new UpdateLetterRequest("Too late now", "Supplier 2", null, today, null, v),
             method: HttpMethod.Put);
-        await RefusedAsync("Correspondence.InvalidState", letter, "reopen", worker, v => new ReasonRequest("More work came", v));
-        (await DoAsync(letter, "reopen", manager, v => new ReasonRequest("More work came", v))).Status.Should().Be(CorrespondenceStatuses.InProgress);
+        await RefusedAsync("Correspondence.InvalidState", letter, "reopen", worker, v => new ReopenLetterRequest("More work came", null, true, v));
+        await RefusedAsync("Correspondence.ReopenNeedsReplyChoice", letter, "reopen", manager, v => new ReopenLetterRequest("More work came", null, false, v));
+        (await DoAsync(letter, "reopen", manager, v => new ReopenLetterRequest("More work came", today.AddDays(9), false, v))).Status.Should().Be(CorrespondenceStatuses.InProgress);
 
         // responsible person: managers only
         await RefusedAsync("Correspondence.InvalidState", letter, "responsible", worker, v => new ChangeResponsibleRequest(other.Id, "On leave", v),
@@ -98,17 +103,18 @@ public sealed class CorrespondenceTests(LawmsApiFactory factory) : Correspondenc
         (await DoAsync(letter, "responsible", manager, v => new ChangeResponsibleRequest(other.Id, "On leave", v), HttpMethod.Put))
             .Responsible!.Id.Should().Be(other.Id);
         (await EventsAsync(NotificationTypes.CorrespondenceUnassigned, letter.Id)).Should().Be(1);
+        (await SendAsync(HttpMethod.Get, $"/api/correspondence/{letter.Reference}", worker)).StatusCode.Should().Be(HttpStatusCode.NotFound, "the access moved too");
 
         // cancel and archive
         await RefusedAsync("Correspondence.ArchiveNotAllowed", letter, "archive", manager, v => new ReasonRequest("Clean up", v));
         (await DoAsync(letter, "cancel", other, v => new ReasonRequest("Registered twice", v))).Status.Should().Be(CorrespondenceStatuses.Cancelled);
         var archived = await DoAsync(letter, "archive", manager, v => new ReasonRequest("Clean up", v));
         archived.AllowedActions.Should().Equal(CorrespondenceActions.Unarchive);
-        (await ListAsync(worker, $"q={letter.Reference}")).Items.Should().BeEmpty();
-        (await ListAsync(worker, $"q={letter.Reference}&archived=true")).Items.Should().ContainSingle();
+        (await ListAsync(manager, $"q={letter.Reference}")).Items.Should().BeEmpty();
+        (await ListAsync(manager, $"q={letter.Reference}&archived=true")).Items.Should().ContainSingle();
         (await DoAsync(letter, "unarchive", manager, v => new ReasonRequest("Needed again", v))).Archived.Should().BeNull();
 
-        var history = await OkAsync<PagedResult<ActivityItem>>(HttpMethod.Get, Url(letter.Id, "activity"), worker);
+        var history = await OkAsync<PagedResult<ActivityItem>>(HttpMethod.Get, Url(letter.Id, "activity"), manager);
         history.Items.Select(a => a.Kind).Should().Contain([CorrespondenceActivityKinds.Registered, CorrespondenceActivityKinds.DeadlineChanged,
             CorrespondenceActivityKinds.Closed, CorrespondenceActivityKinds.Reopened, CorrespondenceActivityKinds.Archived]);
     }
@@ -121,7 +127,8 @@ public sealed class CorrespondenceTests(LawmsApiFactory factory) : Correspondenc
         var tag = "Tag" + Guid.NewGuid().ToString("N")[..8];
         var waiting = await RegisterAsync(worker, Incoming(today, reply: true, subject: tag + " waiting"));
         var late = await RegisterAsync(worker, Incoming(today.AddDays(-9), reply: true, due: today.AddDays(-1), subject: tag + " late"));
-        var draft = await RegisterAsync(worker, Outgoing(today, subject: tag + " draft"));
+        var manager = await PersonAsync(Manager);
+        var draft = await RegisterAsync(manager, Outgoing(today, responsible: worker.Id, subject: tag + " draft"));
 
         (await ListAsync(worker, $"q={tag}&tab=all")).Items.Should().HaveCount(3);
         (await ListAsync(worker, $"q={tag}&tab=reply")).Items.Select(l => l.Id).Should().Equal(late.Id, waiting.Id);
@@ -135,13 +142,12 @@ public sealed class CorrespondenceTests(LawmsApiFactory factory) : Correspondenc
         (await SendAsync(HttpMethod.Get, "/api/correspondence?tab=unknown", worker)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
         // finished letters leave "mine", but asking for their status or for the archive still finds them there
-        var manager = await PersonAsync(Manager);
         await DoAsync(draft, "cancel", worker, v => new ReasonRequest("Not needed", v));
         (await ListAsync(worker, $"q={tag}&tab=mine")).Items.Should().HaveCount(2);
         (await ListAsync(worker, $"q={tag}&tab=mine&status=cancelled")).Items.Should().ContainSingle(l => l.Id == draft.Id);
         await DoAsync(draft, "archive", manager, v => new ReasonRequest("Finished", v));
         (await ListAsync(worker, $"q={tag}&tab=mine&archived=true")).Items.Should().ContainSingle(l => l.Id == draft.Id);
-        (await ListAsync(manager, $"q={tag}&tab=mine&archived=true")).Items.Should().BeEmpty("it is not the manager's letter");
+        (await ListAsync(await PersonAsync(Manager), $"q={tag}&archived=true")).Items.Should().BeEmpty("another manager is not on it");
     }
 
     // ── files ──
@@ -155,6 +161,8 @@ public sealed class CorrespondenceTests(LawmsApiFactory factory) : Correspondenc
         var file = await FileAsync(worker, letter.Id);
         var url = Url(letter.Id, $"attachments/{file.Id}");
 
+        (await SendAsync(HttpMethod.Get, url + "/content", reader)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        await ForwardAsync(worker, letter.Id, reader, RoutingPurposes.Information);
         (await UploadAsync(reader, letter.Id, "x.pdf", TestFiles.Pdf())).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await SendAsync(HttpMethod.Get, url + "/content", reader)).StatusCode.Should().Be(HttpStatusCode.OK);
         (await OkAsync<AttachmentItem>(HttpMethod.Patch, url, worker, new RenameAttachmentRequest("signed", null))).Name.Should().StartWith("signed");
@@ -216,7 +224,7 @@ public sealed class CorrespondenceTests(LawmsApiFactory factory) : Correspondenc
 
         // 3. returned with a note, corrected, approved
         await RefusedAsync("Correspondence.NoteRequired", reply, "decide", approver, v => new LetterDecisionRequest(CorrespondenceDecisions.Return, null, v));
-        await DoAsync(reply, "decide", approver, v => new LetterDecisionRequest(CorrespondenceDecisions.Return, "Add the date", v));
+        await DoAsync(reply, "decide", approver, v => new LetterDecisionRequest(CorrespondenceDecisions.Return, "Add the date", v), readBy: worker);
         var returned = await DetailAsync(reply.Reference, worker);
         returned.Status.Should().Be(CorrespondenceStatuses.Draft);
         returned.Approval.LastNote.Should().Be("Add the date");
@@ -271,6 +279,8 @@ public sealed class CorrespondenceTests(LawmsApiFactory factory) : Correspondenc
         var incoming = await RegisterAsync(worker, Incoming(today, reply: true));
         const string url = "/api/correspondence";
         await FailAsync("Correspondence.ReplyInvalid", HttpMethod.Post, url, worker, Incoming(today) with { ReplyToId = incoming.Id });
+        await FailAsync("Correspondence.ReplyInvalid", HttpMethod.Post, url, other, Outgoing(today, replyTo: incoming.Id));
+        await ForwardAsync(worker, incoming.Id, other, RoutingPurposes.Information);
         await FailAsync("Correspondence.NotAllowed", HttpMethod.Post, url, other, Outgoing(today, replyTo: incoming.Id), HttpStatusCode.Forbidden);
         var item = await ItemAsync(worker);
         await FailAsync("Correspondence.LinkInvalid", HttpMethod.Post, url, worker, Outgoing(today, workItem: item.Id, replyTo: incoming.Id));
@@ -284,44 +294,55 @@ public sealed class CorrespondenceTests(LawmsApiFactory factory) : Correspondenc
     }
 
     [Fact]
-    public async Task The_answer_to_a_letter_we_sent_is_offered_to_everyone_who_registers_letters()
+    public async Task The_answer_to_a_letter_we_sent_is_registered_by_the_responsible_person_or_a_manager_on_it()
     {
         var worker = await PersonAsync(Worker);
         var other = await PersonAsync(Worker);
-        var reader = await PersonAsync(Reader);
+        var manager = await PersonAsync(Manager);
+        var approver = await PersonAsync(Approver);
         var today = await TodayAsync(worker);
         var sent = await RegisterAsync(worker, new RegisterLetterRequest(CorrespondenceTypes.Internal, CorrespondenceDirections.Sent, "Question to finance",
             "Finance", null, today, null, null, null));
         await FileAsync(worker, sent.Id);
-        (await DetailAsync(sent.Reference, other)).AllowedActions.Should().NotContain(CorrespondenceActions.Reply, "it has not gone out");
+        (await DetailAsync(sent.Reference, worker)).AllowedActions.Should().NotContain(CorrespondenceActions.Reply, "it has not gone out");
+        await DoAsync(sent, "submit", worker, v => new SubmitLetterRequest(approver.Id, v));
+        await DoAsync(sent, "decide", approver, v => new LetterDecisionRequest(CorrespondenceDecisions.Approve, null, v));
         await DoAsync(sent, "sent", worker, v => new MarkSentRequest(null, null, v));
+        await ForwardAsync(worker, sent.Id, other, RoutingPurposes.Information);
+        await ForwardAsync(worker, sent.Id, manager, RoutingPurposes.Information);
 
-        (await DetailAsync(sent.Reference, other)).AllowedActions.Should().Contain(CorrespondenceActions.Reply);
-        (await DetailAsync(sent.Reference, reader)).AllowedActions.Should().NotContain(CorrespondenceActions.Reply);
-        var answer = await RegisterAsync(other, new RegisterLetterRequest(CorrespondenceTypes.Internal, CorrespondenceDirections.Received, "Answer from finance",
-            "Finance", null, today, null, null, null, ReplyToId: sent.Id));
+        (await DetailAsync(sent.Reference, worker)).AllowedActions.Should().Contain(CorrespondenceActions.Reply);
+        (await DetailAsync(sent.Reference, other)).AllowedActions.Should().NotContain(CorrespondenceActions.Reply, "seeing it is not enough");
+        (await DetailAsync(sent.Reference, approver)).AllowedActions.Should().NotContain(CorrespondenceActions.Reply);
+        var answer = await RegisterAsync(manager, new RegisterLetterRequest(CorrespondenceTypes.Internal, CorrespondenceDirections.Received, "Answer from finance",
+            "Finance", null, today, null, worker.Id, null, ReplyToId: sent.Id));
         var after = await DetailAsync(sent.Reference, worker);
         after.Status.Should().Be(CorrespondenceStatuses.Sent);
         after.Replies.Should().ContainSingle(r => r.Id == answer.Id);
     }
 
     [Fact]
-    public async Task A_reopened_letter_waits_for_a_reply_again_once_it_gets_a_new_date()
+    public async Task A_reopened_letter_waits_for_a_reply_again_when_it_gets_a_new_date()
     {
         var manager = await PersonAsync(Manager);
+        var approver = await PersonAsync(Approver);
         var today = await TodayAsync(manager);
         var letter = await RegisterAsync(manager, new RegisterLetterRequest(CorrespondenceTypes.Internal, CorrespondenceDirections.Received,
             "Second question", "Finance", null, today, null, null, null, ReplyRequired: true, ReplyDueDate: today.AddDays(3)));
         var reply = await RegisterAsync(manager, new RegisterLetterRequest(CorrespondenceTypes.Internal, CorrespondenceDirections.Sent, "First answer", "Finance",
             null, today, null, null, null, ReplyToId: letter.Id));
         await FileAsync(manager, reply.Id);
+        await DoAsync(reply, "submit", manager, v => new SubmitLetterRequest(approver.Id, v));
+        await DoAsync(reply, "decide", approver, v => new LetterDecisionRequest(CorrespondenceDecisions.Approve, null, v));
         await DoAsync(reply, "sent", manager, v => new MarkSentRequest(null, true, v));
         await DoAsync(letter, "close", manager, v => new ReasonRequest(null, v));
-        var reopened = await DoAsync(letter, "reopen", manager, v => new ReasonRequest("They asked again", v));
-        reopened.Reply.AnsweredAtUtc.Should().NotBeNull("the first answer did go out");
+        var reopened = await DoAsync(letter, "reopen", manager, v => new ReopenLetterRequest("They called about it", null, true, v));
+        reopened.Reply.Required.Should().BeFalse();
         (await ListAsync(manager, "tab=reply&q=" + letter.Reference)).Items.Should().BeEmpty();
 
-        var again = await DoAsync(letter, "reply-deadline", manager, v => new ReplyDeadlineRequest(true, today.AddDays(6), "Second answer needed", v), HttpMethod.Put);
+        await DoAsync(letter, "close", manager, v => new ReasonRequest(null, v));
+        var again = await DoAsync(letter, "reopen", manager, v => new ReopenLetterRequest("They asked again", today.AddDays(6), false, v));
+        again.Reply.Required.Should().BeTrue();
         again.Reply.AnsweredAtUtc.Should().BeNull();
         (await ListAsync(manager, "tab=reply&q=" + letter.Reference)).Items.Should().ContainSingle();
         await RefusedAsync("Correspondence.ReasonRequired", letter, "close", manager, v => new ReasonRequest(null, v));
@@ -335,7 +356,7 @@ public sealed class CorrespondenceTests(LawmsApiFactory factory) : Correspondenc
         var letter = await RegisterAsync(worker, Outgoing(await TodayAsync(worker)));
         await FileAsync(worker, letter.Id);
         await DoAsync(letter, "submit", worker, v => new SubmitLetterRequest(approver.Id, v));
-        await DoAsync(letter, "decide", approver, v => new LetterDecisionRequest(CorrespondenceDecisions.Return, "Add the date", v));
+        await DoAsync(letter, "decide", approver, v => new LetterDecisionRequest(CorrespondenceDecisions.Return, "Add the date", v), readBy: worker);
         (await DetailAsync(letter.Reference, worker)).Approval.LastNote.Should().Be("Add the date");
         await DoAsync(letter, "submit", worker, v => new SubmitLetterRequest(approver.Id, v));
         (await DoAsync(letter, "recall", worker, v => new { Version = v })).Approval.LastNote.Should().BeNull("the letter was taken back, not returned");
@@ -354,6 +375,7 @@ public sealed class CorrespondenceTests(LawmsApiFactory factory) : Correspondenc
         var today = await TodayAsync(creator);
         var letter = await RegisterAsync(creator, Outgoing(today, responsible: responsible.Id));
         await FileAsync(responsible, letter.Id);
+        await ForwardAsync(responsible, letter.Id, manager, RoutingPurposes.Information);
 
         foreach (var self in new[] { creator, responsible, manager })
             await RefusedAsync("Correspondence.SelfDecision", letter, "submit", manager, v => new SubmitLetterRequest(self.Id, v));
@@ -452,14 +474,17 @@ public sealed class CorrespondenceTests(LawmsApiFactory factory) : Correspondenc
     }
 
     [Fact]
-    public async Task Internal_letters_we_send_need_no_approval()
+    public async Task Internal_letters_we_send_need_approval_too()
     {
         var worker = await PersonAsync(Worker);
+        var approver = await PersonAsync(Approver);
         var today = await TodayAsync(worker);
         var memo = await RegisterAsync(worker, new RegisterLetterRequest(CorrespondenceTypes.Internal, CorrespondenceDirections.Sent, "Holiday schedule",
             "All employees", null, today, null));
-        await RefusedAsync("Correspondence.FileRequired", memo, "sent", worker, v => new MarkSentRequest(null, null, v));
         await FileAsync(worker, memo.Id);
+        await RefusedAsync("Correspondence.ApprovalRequired", memo, "sent", worker, v => new MarkSentRequest(null, null, v));
+        await DoAsync(memo, "submit", worker, v => new SubmitLetterRequest(approver.Id, v));
+        await DoAsync(memo, "decide", approver, v => new LetterDecisionRequest(CorrespondenceDecisions.Approve, null, v));
         (await DoAsync(memo, "sent", worker, v => new MarkSentRequest(null, null, v))).Status.Should().Be(CorrespondenceStatuses.Sent);
     }
 
@@ -471,7 +496,7 @@ public sealed class CorrespondenceTests(LawmsApiFactory factory) : Correspondenc
         var worker = await PersonAsync(Worker);
         var manager = await PersonAsync(Manager);
         var today = await TodayAsync(worker);
-        var letter = await RegisterAsync(worker, Incoming(today, reply: true, due: today));
+        var letter = await RegisterAsync(manager, Incoming(today, responsible: worker.Id, reply: true, due: today));
 
         await RunJobAsync(j => j.DueSoonAsync());
         await RunJobAsync(j => j.DueSoonAsync());

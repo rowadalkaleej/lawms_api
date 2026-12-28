@@ -166,7 +166,7 @@ internal sealed class KpiExtrasService(
             int Cx(string c) => load.Where(l => l.AssigneeId == id && l.Complexity == c).Sum(l => l.N);
             var points = KpiMath.LoadPoints(s, Cx(TaskComplexities.Simple), Cx(TaskComplexities.Moderate), Cx(TaskComplexities.Complex));
             var percent = KpiMath.LoadPercent(points, capacities.TryGetValue(id, out var c) ? c : s.CapacityPoints);
-            // T4: on a confidential / restricted item, people not on it are flagged (they would be added on confirm).
+            // T4: on a restricted item, people not on it are flagged (they would be added on confirm).
             var onItem = item is null || item.Confidentiality == Confidentiality.Internal || item.IsOnItem(id);
             list.Add(new AssignCandidate(persons[id], Math.Min(percent, 9999), KpiMath.LoadLevel(s, percent), onItem));
         }
@@ -190,7 +190,7 @@ internal sealed class KpiExtrasService(
             .Where(f => f.OccurredOn >= period.From && f.OccurredOn <= period.To
                         && ((f.Kind == KpiFactKinds.TaskFinished && f.Outcome == KpiOutcomes.Done) || f.Kind == KpiFactKinds.ReviewDecided))
             .Select(f => new CatFact(f.Kind, f.CategoryId, f.TaskTypeId, f.OnTime, f.DueDate, f.WorkingMinutes)).ToListAsync(ct);
-        var open = await scope.VisibleTasks(null).Where(t => t.ArchivedAtUtc == null && Load.Contains(t.Status))
+        var open = await scope.CountableTasks(null).Where(t => t.ArchivedAtUtc == null && Load.Contains(t.Status))
             .GroupJoin(db.WorkItems.AsNoTracking(), t => t.WorkItemId, w => w.Id, (t, w) => new { t.TypeId, Items = w })
             .SelectMany(x => x.Items.DefaultIfEmpty(), (x, w) => new OpenRow(x.TypeId, w != null ? (Guid?)w.CategoryId : null))
             .ToListAsync(ct);
@@ -255,6 +255,49 @@ internal sealed class KpiExtrasService(
                 mine.GroupBy(f => f.Purpose ?? "").ToDictionary(g => g.Key, g => g.Count()));
         });
         return new RoutingReport(period, [.. KpiScope.ByName(rows, r => r.Person)]);
+    }
+
+    // ── letters (feature 10, 09 §4) ──
+
+    private sealed record LetterFact(Guid UserId, string Kind, string? Outcome, bool? OnTime, DateOnly? DueDate, int? WorkingMinutes, short? ReworkCount);
+
+    public async Task<Result<LetterReport>> LetterReportAsync(string? preset, DateOnly? from, DateOnly? to, Guid? onlyUser, CancellationToken ct = default)
+    {
+        if (onlyUser is null && !scope.CanViewTeam) return KpiErrors.Forbidden;
+        var (period, error) = await scope.PeriodAsync(preset, from, to, ct);
+        if (error is not null) return error;
+        var s = await scope.SettingsAsync(ct);
+        var today = await scope.TodayAsync(ct);
+        var facts = await scope.Countable(db.KpiFacts.AsNoTracking(), onlyUser)
+            .Where(f => f.SubjectKind == KpiSubjectKinds.Correspondence && f.OccurredOn >= period.From && f.OccurredOn <= period.To
+                        && (onlyUser == null || f.UserId == onlyUser))
+            .Select(f => new LetterFact(f.UserId, f.Kind, f.Outcome, f.OnTime, f.DueDate, f.WorkingMinutes, f.ReworkCount)).ToListAsync(ct);
+        var overdue = await scope.CountableLetters(onlyUser)
+            .Where(l => l.ReplyRequired && l.AnsweredAtUtc == null && l.ReplyDueDate < today && l.ArchivedAtUtc == null
+                        && (l.Status == CorrespondenceStatuses.Registered || l.Status == CorrespondenceStatuses.InProgress)
+                        && (onlyUser == null || l.ResponsibleId == onlyUser))
+            .GroupBy(l => l.ResponsibleId).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
+        var people = (onlyUser is { } me ? [me] : await scope.WorkPeopleAsync(ct)).Union(facts.Select(f => f.UserId)).Union(overdue.Keys).ToList();
+        var persons = await scope.PeopleAsync(people, ct);
+
+        LetterReportRow Row(KpiPerson? person, IReadOnlyCollection<LetterFact> mine, int late)
+        {
+            List<LetterFact> Of(string kind) => [.. mine.Where(f => f.Kind == kind)];
+            KpiMedian Hours(IEnumerable<LetterFact> f) => KpiScope.Median([.. f.Where(x => x.WorkingMinutes is not null).Select(x => x.WorkingMinutes!.Value / 60d)]);
+            var answered = Of(KpiFactKinds.LetterAnswered);
+            var due = answered.Where(f => f.DueDate is not null).ToList();
+            var decided = Of(KpiFactKinds.ReviewDecided);
+            var approved = Of(KpiFactKinds.LetterApproved);
+            var sent = Of(KpiFactKinds.LetterSent);
+            return new LetterReportRow(person, Of(KpiFactKinds.LetterStarted).Count, Hours(Of(KpiFactKinds.LetterStarted)), answered.Count, Hours(answered),
+                KpiScope.Rate(KpiMath.Rate(due.Count(f => f.OnTime == true), due.Count, s.MinRecords)), decided.Count, Hours(decided),
+                approved.Count, approved.Sum(f => (int)(f.ReworkCount ?? 0)), sent.Count, Hours(sent),
+                Of(KpiFactKinds.LetterDeadlineChanged).Count, Of(KpiFactKinds.LetterReopened).Count, late);
+        }
+
+        var byPerson = facts.ToLookup(f => f.UserId);
+        var rows = people.Where(persons.ContainsKey).Select(id => Row(persons[id], [.. byPerson[id]], overdue.GetValueOrDefault(id)));
+        return new LetterReport(period, Row(null, facts, overdue.Values.Sum()), [.. KpiScope.ByName(rows, r => r.Person!)]);
     }
 
     // ── X7 overview ──

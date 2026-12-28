@@ -62,8 +62,8 @@ internal sealed class CorrespondenceEndpoints : IEndpoint
         t.MapPost("/close", async (Guid id, [FromBody] ReasonRequest body, ICommandHandler<CloseLetterCommand, LetterVersionResponse> h, CancellationToken ct) =>
             Ok(await h.HandleAsync(new CloseLetterCommand(id, body), ct))).WithSummary("Close a received letter (a reason when the reply it needed was never sent).")
             .Produces<LetterVersionResponse>().ProducesProblem(400).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);
-        t.MapPost("/reopen", async (Guid id, [FromBody] ReasonRequest body, ICommandHandler<ReopenLetterCommand, LetterVersionResponse> h, CancellationToken ct) =>
-            Ok(await h.HandleAsync(new ReopenLetterCommand(id, body), ct))).WithSummary("Reopen a closed letter (correspondence.manage).")
+        t.MapPost("/reopen", async (Guid id, [FromBody] ReopenLetterRequest body, ICommandHandler<ReopenLetterCommand, LetterVersionResponse> h, CancellationToken ct) =>
+            Ok(await h.HandleAsync(new ReopenLetterCommand(id, body), ct))).WithSummary("Reopen a closed letter (correspondence.manage), with a new reply date or noReplyNeeded.")
             .Produces<LetterVersionResponse>().ProducesProblem(400).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);
         t.MapPost("/cancel", async (Guid id, [FromBody] ReasonRequest body, ICommandHandler<CancelLetterCommand, LetterVersionResponse> h, CancellationToken ct) =>
             Ok(await h.HandleAsync(new CancelLetterCommand(id, body), ct))).WithSummary("Cancel an open letter; its number stays used.")

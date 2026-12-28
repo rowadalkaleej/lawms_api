@@ -24,9 +24,9 @@ public sealed class WorkItemArchiveDeleteTests(LawmsApiFactory factory)
     private static readonly CancellationToken Ct = CancellationToken.None;
 
     private static readonly string[] Employee = [P.WorkItems.Read, P.WorkItems.Create];
-    private static readonly string[] Leader = [P.WorkItems.Read, P.WorkItems.Create, P.WorkItems.Manage, P.WorkItems.Archive, P.Records.ViewConfidential];
+    private static readonly string[] Leader = [P.WorkItems.Read, P.WorkItems.Create, P.WorkItems.Manage, P.WorkItems.Archive];
     private static readonly string[] Manager =
-        [P.WorkItems.Read, P.WorkItems.Create, P.WorkItems.Manage, P.WorkItems.Archive, P.WorkItems.Delete, P.Records.ViewConfidential];
+        [P.WorkItems.Read, P.WorkItems.Create, P.WorkItems.Manage, P.WorkItems.Archive, P.WorkItems.Delete];
 
     private sealed record Person(ApplicationUser User, string Token)
     {
@@ -47,7 +47,7 @@ public sealed class WorkItemArchiveDeleteTests(LawmsApiFactory factory)
         await _data.ExecuteAsync(async db => { db.LookupItems.Add(category); await db.SaveChangesAsync(); });
         return await OkAsync<CreateWorkItemResponse>(HttpMethod.Post, "/api/work-items", creator,
             new CreateWorkItemRequest("Supplier claim settlement", "Details", category.Id, owner, members, null, Priorities.High, confidentiality,
-                null, null));
+                null, null, OnlyMe: true));
     }
 
     private Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, Person who, object? body = null) =>
@@ -189,7 +189,7 @@ public sealed class WorkItemArchiveDeleteTests(LawmsApiFactory factory)
         var owner = await PersonAsync(Employee);
         var member = await PersonAsync(Employee);
         var manager = await PersonAsync(Manager);
-        var item = await CreateAsync(manager, owner.Id, Confidentiality.Confidential, members: [member.Id]);
+        var item = await CreateAsync(manager, owner.Id, Confidentiality.Restricted, members: [member.Id]);
 
         await OkAsync<CommentItem>(HttpMethod.Post, $"/api/work-items/{item.Id}/comments", owner, new CommentRequest("Settled with the supplier", null));
         var form = new MultipartFormDataContent { { new ByteArrayContent(TestFiles.Pdf()), "files", "settlement.pdf" } };
@@ -224,7 +224,7 @@ public sealed class WorkItemArchiveDeleteTests(LawmsApiFactory factory)
 
         var tombstone = await _data.QueryAsync(db => db.DeletedRecords.AsNoTracking().SingleAsync(d => d.RecordId == item.Id));
         tombstone.Reference.Should().Be(item.Reference);
-        tombstone.Title.Should().BeNull("no content is kept for confidential items");
+        tombstone.Title.Should().BeNull("no content is kept for restricted items");
         tombstone.FilesPurgedAtUtc.Should().NotBeNull();
         tombstone.Summary.Should().NotContain("Supplier claim").And.NotContain("Settled");
 

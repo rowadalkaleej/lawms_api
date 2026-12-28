@@ -396,7 +396,6 @@ internal sealed class UpdateWorkItemSettingsCommandValidator : AbstractValidator
     {
         RuleFor(x => x.Request.ClosureApproval).Must(ClosureApprovalModes.IsValid).WithMessage("Unknown closure approval mode.");
         RuleFor(x => x.Request.DefaultDueDays).InclusiveBetween(1, 365);
-        RuleFor(x => x.Request.RestrictedViewAuditMinutes).InclusiveBetween(0, 1440);
         RuleFor(x => x.Request.AttachmentMaxFileMb).InclusiveBetween(1, WorkItemLimits.MaxFileMbCeiling);
         RuleFor(x => x.Request.AttachmentMaxFilesPerUpload).InclusiveBetween(1, WorkItemLimits.MaxFilesPerUploadCeiling);
         RuleFor(x => x.Request.AttachmentItemQuotaMb).InclusiveBetween(10, WorkItemLimits.ItemQuotaMbCeiling);

@@ -60,12 +60,14 @@ internal sealed class ReportQueryService(
     ApplicationDbContext db,
     ICurrentUser currentUser,
     IWorkItemAccess itemAccess,
+    PermissionHolders holders,
     IReportAccess access,
     ITaskAccess taskAccess,
     IPeopleQueryService people,
     WorkItemSettingsStore itemSettings,
     ReportSettingsStore settingsStore,
-    AppCalendar calendar) : IReportQueryService
+    AppCalendar calendar,
+    IAuditService audit) : IReportQueryService
 {
     private Guid Me => currentUser.UserId;
     private WorkItemViewer Viewer => itemAccess.CurrentViewer;
@@ -326,6 +328,14 @@ internal sealed class ReportQueryService(
             archive = new ReportArchiveInfo(at, P(report.ArchivedById), report.ArchiveReason, report.DeleteAvailableFrom(settings.DeleteAfterArchiveDays)!.Value);
         }
 
+        if (report.EffectiveLevel != Confidentiality.Internal)
+        {
+            // FA4: the manager opened a report they are not assigned to.
+            var fullAccess = Viewer.FullAccess && !await access.Visible(db.Reports.AsNoTracking(), Viewer.AsAssigned()).AnyAsync(x => x.Id == report.Id, ct);
+            await audit.LogAsync(AuditAction.ReportConfidentialViewed, AuditOutcome.Success, ReportTexts.EntityName, report.Id.ToString(),
+                $"Opened {report.EffectiveLevel} report {report.Reference}{(fullAccess ? " with full access" : "")}.",
+                newValues: new { report.Reference, FullAccess = fullAccess }, ct: ct);
+        }
         return new ReportDetail(report.Id, report.Reference, snapshot?.Title ?? report.Title, snapshot is not null ? snapshot.AddressedTo : report.AddressedTo,
             types[snapshot?.ReportTypeId ?? report.ReportTypeId] , report.TemplateId, template?.NameEn, template?.NameAr, report.TemplateVersion,
             item?.Ref, task, report.Level, report.EffectiveLevel, item?.Ref.Confidentiality, report.Status, report.VersionNumber, report.Round,
@@ -335,8 +345,8 @@ internal sealed class ReportQueryService(
             [.. report.Contributors().Select(u => refs.GetValueOrDefault(u)).OfType<UserReference>()],
             [.. report.Readers().Select(u => refs.GetValueOrDefault(u)).OfType<UserReference>()],
             steps, current, lastReturn, sections, recommendations, earlier, progress, template?.RequiredAttachments ?? [], attachments, comments,
-            showSnapshot ? [ReportActions.Print, .. ReportPolicy.AllowedActions(facts, Viewer).Where(a => a is ReportActions.Comment)]
-                : ReportPolicy.AllowedActions(facts, Viewer),
+            showSnapshot && Viewer.Has(Permissions.Reports.Read) ? [ReportActions.Print, .. ReportPolicy.AllowedActions(facts, Viewer).Where(a => a is ReportActions.Comment)]
+                : Viewer.Has(Permissions.Reports.Read) ? ReportPolicy.AllowedActions(facts, Viewer) : [],
             archive, report.CreatedAtUtc, report.UpdatedAtUtc, report.Version);
     }
 
@@ -431,7 +441,12 @@ internal sealed class ReportQueryService(
     public async Task<Result<IReadOnlyList<PersonOption>>> MentionableAsync(Guid id, string? q, CancellationToken ct = default)
     {
         if (!await access.Visible(db.Reports.AsNoTracking(), Viewer).AnyAsync(r => r.Id == id, ct)) return ReportErrors.NotFound;
-        var candidates = await people.SearchAsync(q, Permissions.Reports.Read, null, 100, ct);
+        var restricted = await db.Reports.Where(x => x.Id == id && x.EffectiveLevel != Confidentiality.Internal)
+            .Select(x => new { x.WorkItemId, ReportId = (Guid?)x.Id }).FirstOrDefaultAsync(ct);
+        // Restricted: its people, who may not hold the permission. Internal: whoever may read the module.
+        var candidates = restricted is { } r
+            ? await people.SearchAsync(q, null, await holders.RestrictedAudienceAsync(r.WorkItemId, r.ReportId, ct), 100, ct)
+            : await people.SearchAsync(q, Permissions.Reports.Read, null, 100, ct);
         var seers = await access.WhoCanSeeAsync(id, candidates.Select(c => c.User.Id), ct);
         return Result.Success<IReadOnlyList<PersonOption>>([.. candidates.Where(c => seers.Contains(c.User.Id) && c.User.Id != Me).Take(20)]);
     }

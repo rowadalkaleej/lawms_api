@@ -12,8 +12,7 @@ namespace Infrastructure.Routings;
 internal sealed class RoutingRecordHooks(
     ApplicationDbContext db,
     RoutingSubjects subjects,
-    RoutingEffects effects,
-    PermissionHolders holders) : IWorkItemLifecycleHook, ITaskLifecycleHook
+    RoutingEffects effects) : IWorkItemLifecycleHook, ITaskLifecycleHook
 {
     // ── work items ──
 
@@ -33,7 +32,7 @@ internal sealed class RoutingRecordHooks(
     public Task<IReadOnlyList<string>> BlockingPeopleRemovalAsync(WorkItem item, IReadOnlyCollection<Guid> leaving, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<string>>([]);
 
-    /// <summary>Q5: parties of open routings on the item and its tasks join the item when it becomes confidential / restricted.</summary>
+    /// <summary>Q5: parties of open routings on the item and its tasks join the item when it becomes restricted.</summary>
     public async Task<IReadOnlyList<Guid>> PeopleToAddOnRaiseAsync(WorkItem item, string level, CancellationToken ct = default)
     {
         if (level == Confidentiality.Internal) return [];
@@ -69,7 +68,8 @@ internal sealed class RoutingRecordHooks(
             var r = byId[p.SubjectId];
             if (!loaded.TryGetValue((r.SubjectKind, r.SubjectId), out var s)) continue;
             // The item row is changed but not saved yet: use its new level.
-            var (en, ar) = RoutingTexts.PendingTitle(r, s with { Confidentiality = item.Confidentiality });
+            var level = s.Kind == RoutingSubjectKinds.Correspondence ? Confidentiality.OfLetters : item.Confidentiality;
+            var (en, ar) = RoutingTexts.PendingTitle(r, s with { Confidentiality = level });
             p.Retitle(en, ar);
         }
     }
@@ -84,15 +84,11 @@ internal sealed class RoutingRecordHooks(
     public Task<IReadOnlyList<string>> StorageKeysAsync(Guid workItemId, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<string>>([]);
 
-    /// <summary>Q29: people who left a confidential / restricted item lose their open routings there (as recipients).</summary>
+    /// <summary>Q29: people who left a restricted item lose their open routings there (as recipients).</summary>
     public async Task OnPeopleRemovedAsync(WorkItem item, IReadOnlyCollection<Guid> removed, CancellationToken ct = default)
     {
         if (item.Confidentiality == Confidentiality.Internal || removed.Count == 0) return;
-        var losing = removed.ToHashSet();
-        if (item.Confidentiality == Confidentiality.Confidential)
-            losing.ExceptWith(await holders.AmongAsync(Permissions.Records.ViewConfidential, removed, ct));
-        if (losing.Count == 0) return;
-        var ids = losing.ToList();
+        var ids = removed.ToList();
         var open = await db.Routings.Where(r => r.WorkItemId == item.Id && ids.Contains(r.ToUserId)
                                                 && (r.Status == RoutingStatuses.Received || r.Status == RoutingStatuses.InAction)).ToListAsync(ct);
         await CancelAsync(open, RoutingCancelCauses.AccessRemoved, null, ct);

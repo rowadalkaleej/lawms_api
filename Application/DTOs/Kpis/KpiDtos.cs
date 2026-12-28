@@ -139,6 +139,12 @@ public sealed record RoutingReportRow(KpiPerson Person, int Answered, int Return
 
 public sealed record RoutingReport(KpiPeriod Period, IReadOnlyList<RoutingReportRow> Rows);
 
+/// <summary>Letter steps of one person, or of the team (<c>Person</c> null). Hours are working hours. Never names a letter.</summary>
+public sealed record LetterReportRow(KpiPerson? Person, int Started, KpiMedian StartHours, int Answered, KpiMedian AnswerHours, KpiRate OnTimeRate,
+    int Decisions, KpiMedian DecisionHours, int Approved, int Returns, int Sent, KpiMedian SendHours, int DeadlineChanges, int Reopened, int OverdueNow);
+
+public sealed record LetterReport(KpiPeriod Period, LetterReportRow Team, IReadOnlyList<LetterReportRow> Rows);
+
 public sealed record OverviewTeam(int Overloaded, int OverdueTotal, int ReviewsWaiting);
 
 public sealed record OverviewKpis(WorkloadRow Load, int DueSoon, KpiRate OnTimeRate, decimal? OnTimeTarget, int ReviewsWaiting, OverviewTeam? Team)

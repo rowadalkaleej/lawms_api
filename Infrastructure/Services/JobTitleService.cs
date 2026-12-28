@@ -167,6 +167,8 @@ internal sealed partial class JobTitleService(
                 $"User roles changed via job title {title.Code}.",
                 new { Roles = p.Plan.Before.Select(r => names[r]).Order(StringComparer.Ordinal) },
                 new { Roles = p.Plan.After.Select(r => names[r]).Order(StringComparer.Ordinal), Via = $"job_title:{title.Code}" }, ct: ct);
+        foreach (var p in plans)
+            await support.LogFullAccessAsync(p.User.Id, [.. p.Plan.Add], ct);
 
         return await DescribeAsync(plans, false, ct);
     }

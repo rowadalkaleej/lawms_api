@@ -12,6 +12,15 @@ public static class Permissions
 {
     public const string ClaimType = CustomClaimTypes.Permission;
 
+    /// <summary>Feature 11, 09 §3: held by the system role manager only. It can't be given or taken with the permission screens.</summary>
+    public static class Records
+    {
+        public const string FullAccess = "records.full_access";
+    }
+
+    /// <summary>Permissions that belong to a system role and never change hands (FA3).</summary>
+    public static bool IsProtected(string permission) => permission == Records.FullAccess;
+
     public static class Users
     {
         public const string Read = "users.read";
@@ -132,11 +141,6 @@ public static class Permissions
     {
         public const string Read = "documents.read";
         public const string LegalHold = "documents.legal_hold";
-    }
-
-    public static class Records
-    {
-        public const string ViewConfidential = "records.view_confidential";
     }
 
     public static class Dashboard

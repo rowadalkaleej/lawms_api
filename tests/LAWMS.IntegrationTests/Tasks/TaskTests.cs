@@ -29,7 +29,7 @@ public sealed class TaskTests(LawmsApiFactory factory)
     private static readonly string[] Supervisor = [P.WorkItems.Read, P.WorkItems.Create, P.Tasks.Read, P.Tasks.Create, P.Reviews.Perform];
     private static readonly string[] Lead =
         [P.WorkItems.Read, P.WorkItems.Create, P.WorkItems.Manage, P.Tasks.Read, P.Tasks.Create, P.Tasks.Assign, P.Tasks.ReadAll,
-         P.Tasks.Archive, P.Tasks.Delete, P.Reviews.Perform, P.Records.ViewConfidential];
+         P.Tasks.Archive, P.Tasks.Delete, P.Reviews.Perform];
 
     private sealed record Person(ApplicationUser User, string Token)
     {
@@ -73,7 +73,7 @@ public sealed class TaskTests(LawmsApiFactory factory)
         var category = await LookupAsync(LookupLists.WorkItemCategories);
         return await OkAsync<CreateWorkItemResponse>(HttpMethod.Post, "/api/work-items", owner,
             new CreateWorkItemRequest("Supplier agreement review", "Details", category, owner.Id, members, null, Priorities.Medium, confidentiality,
-                null, null));
+                null, null, OnlyMe: true));
     }
 
     private async Task<CreateTaskRequest> RequestAsync(string title = "Draft the reply letter", Guid? workItemId = null, Guid? assigneeId = null,
@@ -226,7 +226,7 @@ public sealed class TaskTests(LawmsApiFactory factory)
     {
         var owner = await PersonAsync(Employee);
         var outsider = await PersonAsync(Employee);
-        var item = await ItemAsync(owner, Confidentiality.Confidential);
+        var item = await ItemAsync(owner, Confidentiality.Restricted);
 
         var refused = await FailAsync(HttpMethod.Post, "/api/tasks", owner, await RequestAsync(workItemId: item.Id, assigneeId: outsider.Id));
         refused.Code.Should().Be("Task.PersonNotOnItem");

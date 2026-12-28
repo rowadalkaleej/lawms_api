@@ -45,7 +45,7 @@ public static class RoutingErrors
     /// <summary>Some recipients can't see the record and can't be added (or adding was not confirmed).</summary>
     public static Error RecipientNoAccess(IReadOnlyList<object> refused, IReadOnlyList<Guid> willBeAdded) =>
         Error.BadRequest("Routing.RecipientNoAccess", willBeAdded.Count > 0 && refused.Count == 0
-                ? "Some recipients are not on this confidential work item. Confirm to add them as members."
+                ? "Some recipients can't open this restricted record yet. Confirm to give them access."
                 : "Some recipients can't open this record, and you can't add them.")
             with { Metadata = new Dictionary<string, object?> { ["refused"] = refused, ["willBeAdded"] = willBeAdded } };
 }

@@ -223,13 +223,14 @@ internal sealed class TaskService(
         if (l is null) return error!;
         var openSubtasks = await HasOpenSubtasksAsync(id, ct);
         var today = await calendar.TodayAsync(ct);
-        return await StatusAsync(l, null, t => t.Complete(r.ActualHours, openSubtasks, Now), async t =>
+        var byDefault = TaskPolicy.CompletesWithoutReview(l.Facts, Viewer);
+        return await StatusAsync(l, null, t => t.Complete(r.ActualHours, openSubtasks, Now, byDefault), async t =>
         {
             // Feature 08 X12: the hours given on complete become a time entry; actual hours stay the logged sum.
             await Kpis.TaskTime.ApplyActualHoursAsync(db, t, r.ActualHours, Me, today, Now, ct);
             await tracker.ResolveAllAsync(TaskPendingKinds.Start, t.Id.ToString(), PendingActionOutcome.Acted, ct);
             await tracker.ResolveAllAsync(TaskPendingKinds.Overdue, t.Id.ToString(), PendingActionOutcome.Acted, ct);
-        }, ct);
+        }, ct, byDefault: byDefault);
     }
 
     public async Task<Result<TaskVersionResponse>> SubmitReviewAsync(Guid id, SubmitReviewRequest r, CancellationToken ct = default)
@@ -288,13 +289,13 @@ internal sealed class TaskService(
         var task = l.Task;
         if (task.IsArchived || l.Facts.IsArchived) return TaskErrors.Archived;
         if (task.Status != TaskStatuses.InReview) return TaskErrors.ReviewAlreadyDecided;
-        if (!task.IsInReviewGroup(Me)) return TaskErrors.NotReviewer;
+        if (!task.IsInReviewGroup(Me) && !Viewer.FullAccess) return TaskErrors.NotReviewer;
         if (r.Version != task.Version) return TaskErrors.Concurrency;
         db.Entry(task).Property(x => x.Version).OriginalValue = r.Version;
 
         var others = task.Reviewers.Select(x => x.UserId).Where(u => u != Me).ToList();
         var openSubtasks = r.Decision == ReviewDecisions.Approve && await HasOpenSubtasksAsync(id, ct);
-        var decided = task.Decide(r.Decision, r.Note, Me, openSubtasks, Now);
+        var decided = task.Decide(r.Decision, r.Note, Me, openSubtasks, Now, Viewer.FullAccess);
         if (decided.IsFailure) return decided.Error;
 
         var subject = task.Id.ToString();
@@ -388,13 +389,15 @@ internal sealed class TaskService(
     }
 
     private async Task<Result<TaskVersionResponse>> StatusAsync(Loaded l, string? reason, Func<WorkTask, Result> move, Func<WorkTask, Task> track,
-        CancellationToken ct, bool notify = true)
+        CancellationToken ct, bool notify = true, bool byDefault = false)
     {
         var task = l.Task;
         var from = task.Status;
         var moved = move(task);
         if (moved.IsFailure) return moved.Error;
-        Activity(task, TaskActivityKinds.StatusChanged, new { from, to = task.Status, reason = reason?.Trim() });
+        Activity(task, TaskActivityKinds.StatusChanged, byDefault
+            ? new { from, to = task.Status, reason = reason?.Trim(), approvedByDefault = true }
+            : new { from, to = task.Status, reason = reason?.Trim() });
         await track(task);
         if (TaskStatuses.IsFinished(task.Status))
             await FinishedHooksAsync(task, ct);

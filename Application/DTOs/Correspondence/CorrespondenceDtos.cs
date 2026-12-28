@@ -33,7 +33,8 @@ public sealed record LetterReplyInfo(bool Required, DateOnly? DueDate, bool Over
 
 /// <summary>Approval of a letter we send. <c>LastNote</c> is the approver's note while the letter is back in draft.</summary>
 public sealed record LetterApprovalInfo(
-    bool Required, UserReference? Approver, DateTime? WaitingSinceUtc, DateTime? ApprovedAtUtc, string? LastNote);
+    bool Required, UserReference? Approver, DateTime? WaitingSinceUtc, DateTime? ApprovedAtUtc, string? LastNote,
+    bool ByDefault = false);
 
 public sealed record LetterFollowUp(Guid Id, string Reference, string Title, string Status, UserReference? Assignee, DateOnly? DueDate);
 
@@ -61,9 +62,13 @@ public sealed record UpdateLetterRequest(
 
 public sealed record ReplyDeadlineRequest(bool ReplyRequired, DateOnly? ReplyDueDate, string? Reason, uint Version);
 
+/// <summary>Reopen: a new reply date, or <c>NoReplyNeeded</c>. Exactly one of the two.</summary>
+public sealed record ReopenLetterRequest(string? Reason, DateOnly? ReplyDueDate, bool NoReplyNeeded, uint Version);
+
 public sealed record ChangeResponsibleRequest(Guid UserId, string? Reason, uint Version);
 
-public sealed record SubmitLetterRequest(Guid ApproverId, uint Version);
+/// <summary>No approver: only for the department manager, whose letters are approved by default (feature 11, 09 §4).</summary>
+public sealed record SubmitLetterRequest(Guid? ApproverId, uint Version);
 
 public sealed record LetterDecisionRequest(string Decision, string? Note, uint Version);
 
@@ -73,11 +78,11 @@ public sealed record MarkSentRequest(DateOnly? SentOn, bool? FinalAnswer, uint V
 public sealed record LinkLetterRequest(Guid WorkItemId, Guid? TaskId, bool ConfirmAddToWorkItem, uint Version);
 
 /// <summary>
-/// Follow-up task (03-design §10). Default work item: the letter's. <c>WithoutWorkItem</c> asks for a standalone task, only
-/// when the letter is internal.
+/// Follow-up task (03-design §10). Default work item: the letter's. It must be restricted, because tasks elsewhere are
+/// open to everyone.
 /// </summary>
 public sealed record LetterFollowUpRequest(
-    string? Title = null, string? Description = null, Guid? WorkItemId = null, bool WithoutWorkItem = false, Guid? TypeId = null,
+    string? Title = null, string? Description = null, Guid? WorkItemId = null, Guid? TypeId = null,
     Guid? AssigneeId = null, DateOnly? DueDate = null, string? Priority = null, string? Complexity = null, bool RequiresReview = false,
     bool ConfirmAddToWorkItem = false);
 

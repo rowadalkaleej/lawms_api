@@ -55,7 +55,7 @@ internal sealed class ReportWorkItemHooks(
         }
     }
 
-    /// <summary>On a confidential / restricted item, writers and waiting approvers of open reports can't leave it (F06 Q6).</summary>
+    /// <summary>On a restricted item, writers and waiting approvers of open reports can't leave it (F06 Q6).</summary>
     public async Task<IReadOnlyList<string>> BlockingPeopleRemovalAsync(WorkItem item, IReadOnlyCollection<Guid> leaving, CancellationToken ct = default)
     {
         if (item.Confidentiality == Confidentiality.Internal || leaving.Count == 0) return [];

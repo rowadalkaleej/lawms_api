@@ -248,6 +248,7 @@ public static class DependencyInjection
     /// </summary>
     private static IServiceCollection AddCorrespondence(this IServiceCollection services)
     {
+        services.AddScoped<IHandoverService, Handovers.HandoverService>();
         services.AddScoped<ICorrespondenceAccess, Correspondence.CorrespondenceAccess>();
         services.AddScoped<Correspondence.CorrespondenceReferenceGenerator>();
         services.AddScoped<Correspondence.LetterRoutings>();
@@ -259,6 +260,7 @@ public static class DependencyInjection
         services.AddScoped<IWorkItemCloseGuard>(sp => sp.GetRequiredService<Correspondence.CorrespondenceWorkItemHooks>());
         services.AddScoped<IWorkItemArchiveGuard>(sp => sp.GetRequiredService<Correspondence.CorrespondenceWorkItemHooks>());
         services.AddScoped<IWorkItemLifecycleHook>(sp => sp.GetRequiredService<Correspondence.CorrespondenceWorkItemHooks>());
+        services.AddScoped<IDeleteGuard>(sp => sp.GetRequiredService<Correspondence.CorrespondenceWorkItemHooks>());
         services.AddScoped<ICalendarSource, Correspondence.CorrespondenceCalendarSource>();
         services.AddScoped<ICorrespondenceJobRunner, Correspondence.CorrespondenceJobRunner>();
         services.AddHostedService<Correspondence.CorrespondenceDeadlineJob>();
@@ -410,6 +412,7 @@ public static class DependencyInjection
     private static IServiceCollection AddPermissionAuthorization(this IServiceCollection services)
     {
         services.AddSingleton<IAuthorizationHandler, PermissionAuthorizationHandler>();
+        services.AddSingleton<IAuthorizationHandler, AssignedRecordHandler>();
         services.AddSingleton<IAuthorizationHandler, AnyPermissionAuthorizationHandler>();
         services.AddSingleton<IAuthorizationHandler, PasswordChangeRequiredHandler>();
 

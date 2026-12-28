@@ -26,13 +26,13 @@ public sealed class CorrespondenceLinkTests(LawmsApiFactory factory) : Correspon
         var member = await PersonAsync(Worker);
         var outsider = await PersonAsync([.. Manager, P.Tasks.ReadAll]);
         var today = await TodayAsync(owner);
-        var item = await ItemAsync(owner, Confidentiality.Confidential, member.Id);
+        var item = await ItemAsync(owner, Confidentiality.Restricted, member.Id);
         var tag = "Tag" + Guid.NewGuid().ToString("N")[..8];
         var before = await OkAsync<LetterCounts>(HttpMethod.Get, "/api/correspondence/counts", outsider);
         var letter = await RegisterAsync(owner, Incoming(today, workItem: item.Id, reply: true, due: today.AddDays(3), subject: tag));
         await FileAsync(owner, letter.Id);
 
-        (await DetailAsync(letter.Reference, member)).Confidentiality.Should().Be(Confidentiality.Confidential);
+        (await DetailAsync(letter.Reference, member)).Confidentiality.Should().Be(Confidentiality.Restricted);
         var calendar = $"/api/calendar?from={today:yyyy-MM-dd}&to={today.AddDays(7):yyyy-MM-dd}&scope=everyone&kinds=correspondence";
         (await OkAsync<CalendarRange>(HttpMethod.Get, calendar.Replace("&scope=everyone", ""), owner)).Entries
             .Should().ContainSingle(e => e.Id == letter.Id && e.Link == $"/correspondence/{letter.Reference}");
@@ -81,7 +81,7 @@ public sealed class CorrespondenceLinkTests(LawmsApiFactory factory) : Correspon
         var facts = await Data.QueryAsync(db => db.KpiFacts.AsNoTracking().Where(f => f.SubjectId == done.Id).ToListAsync());
         facts.Should().NotBeEmpty();
 
-        var item = await ItemAsync(worker, Confidentiality.Confidential, keeps.Id);
+        var item = await ItemAsync(worker, Confidentiality.Restricted, keeps.Id);
         await RefusedAsync("Correspondence.PeopleNeedItem", incoming, "link", worker, v => new LinkLetterRequest(item.Id, null, false, v));
         var linked = await OkAsync<LetterVersionResponse>(HttpMethod.Post, Url(incoming.Id, "link"), worker,
             new LinkLetterRequest(item.Id, null, true, await VersionAsync(incoming.Id)));
@@ -112,14 +112,16 @@ public sealed class CorrespondenceLinkTests(LawmsApiFactory factory) : Correspon
     {
         var worker = await PersonAsync(Worker);
         var colleague = await PersonAsync(Reader);
-        var noLetters = await PersonAsync(P.WorkItems.Read, P.Inbox.Read);
+        var noLetters = await PersonAsync(P.WorkItems.Read);   // no inbox: nothing can be sent to them
         var today = await TodayAsync(worker);
         var letter = await RegisterAsync(worker, Incoming(today));
         var options = await OkAsync<RoutingOptions>(HttpMethod.Get, $"/api/routings/options?subjectKind=correspondence&subjectId={letter.Id}", worker);
         options.Purposes.Should().BeEquivalentTo([RoutingPurposes.Action, RoutingPurposes.Response, RoutingPurposes.Information]);
         var preview = await OkAsync<RoutingPreview>(HttpMethod.Post, "/api/routings/preview", worker,
             new PreviewRoutingRequest(RoutingSubjectKinds.Correspondence, letter.Id, RoutingPurposes.Action, [colleague.Id, noLetters.Id]));
-        preview.Ok.Should().ContainSingle(u => u.Id == colleague.Id);
+        preview.WillBeAdded.Should().ContainSingle(u => u.Id == colleague.Id, "the forward gives them access, so the sender confirms it");
+        await FailAsync("Routing.RecipientNoAccess", HttpMethod.Post, "/api/routings", worker, new SendRoutingRequest(RoutingSubjectKinds.Correspondence,
+            letter.Id, RoutingPurposes.Action, [colleague.Id], null, null, null, null, false));
         preview.Refused.Should().ContainSingle(r => r.UserId == noLetters.Id);
 
         var action = (await ForwardAsync(worker, letter.Id, colleague)).Routings.Single();
@@ -172,7 +174,7 @@ public sealed class CorrespondenceLinkTests(LawmsApiFactory factory) : Correspon
         await OkAsync<VersionResponse>(HttpMethod.Post, $"/api/work-items/{item.Id}/archive", manager,
             new ReasonRequest("Finished work.", (await ItemDetailAsync(item.Reference, manager)).Version));
         (await DetailAsync(letter.Reference, manager)).AllowedActions.Should().BeEmpty();
-        await RefusedAsync("Correspondence.Archived", letter, "reopen", manager, v => new ReasonRequest("Not possible", v), HttpStatusCode.Conflict);
+        await RefusedAsync("Correspondence.Archived", letter, "reopen", manager, v => new ReopenLetterRequest("Not possible", null, true, v), HttpStatusCode.Conflict);
     }
 
     [Fact]
@@ -185,11 +187,11 @@ public sealed class CorrespondenceLinkTests(LawmsApiFactory factory) : Correspon
         var letter = await RegisterAsync(owner, Outgoing(await TodayAsync(owner), responsible.Id, item.Id));
         await FileAsync(responsible, letter.Id);
         await DoAsync(letter, "submit", responsible, v => new SubmitLetterRequest(approver.Id, v));
-        (await PendingAsync(letter.Id)).Single().TitleEn.Should().Contain("Our answer");
+        (await PendingAsync(letter.Id)).Single().TitleEn.Should().NotContain("Our answer", "reminders show the reference only");
 
         await OkAsync<VersionResponse>(HttpMethod.Put, $"/api/work-items/{item.Id}/confidentiality", owner,
-            new ChangeConfidentialityRequest(Confidentiality.Confidential, null, (await ItemDetailAsync(item.Reference, owner)).Version));
-        (await DetailAsync(letter.Reference, approver)).Confidentiality.Should().Be(Confidentiality.Confidential);
+            new ChangeConfidentialityRequest(Confidentiality.Restricted, null, (await ItemDetailAsync(item.Reference, owner)).Version));
+        (await DetailAsync(letter.Reference, approver)).Confidentiality.Should().Be(Confidentiality.Restricted);
         (await PendingAsync(letter.Id)).Single().TitleEn.Should().NotContain("Our answer");
 
         var removed = await SendAsync(HttpMethod.Put, $"/api/work-items/{item.Id}/people", owner,
@@ -205,11 +207,10 @@ public sealed class CorrespondenceLinkTests(LawmsApiFactory factory) : Correspon
         var reader = await PersonAsync(Reader);
         var today = await TodayAsync(worker);
         var type = await LookupAsync(LookupLists.TaskTypes);
-        var secret = await ItemAsync(worker, Confidentiality.Confidential);
+        var secret = await ItemAsync(worker, Confidentiality.Restricted);
         var plain = await ItemAsync(worker);
         var letter = await RegisterAsync(worker, Incoming(today, workItem: secret.Id));
 
-        await FailAsync("Correspondence.FollowUpNeedsItem", HttpMethod.Post, Url(letter.Id, "follow-up"), worker, new LetterFollowUpRequest(TypeId: type, WithoutWorkItem: true));
         await FailAsync("Correspondence.FollowUpNeedsItem", HttpMethod.Post, Url(letter.Id, "follow-up"), worker, new LetterFollowUpRequest(TypeId: type, WorkItemId: plain.Id));
         var made = await OkAsync<LetterFollowUpResponse>(HttpMethod.Post, Url(letter.Id, "follow-up"), worker, new LetterFollowUpRequest(TypeId: type));
         var task = await OkAsync<TaskDetail>(HttpMethod.Get, $"/api/tasks/{made.TaskReference}", worker);
@@ -218,8 +219,9 @@ public sealed class CorrespondenceLinkTests(LawmsApiFactory factory) : Correspon
         (await DetailAsync(letter.Reference, worker)).FollowUps.Should().ContainSingle(f => f.Id == made.TaskId);
 
         var open = await RegisterAsync(worker, Incoming(today));
-        await FailAsync("Correspondence.NotAllowed", HttpMethod.Post, Url(open.Id, "follow-up"), reader, new LetterFollowUpRequest(TypeId: type));
-        await OkAsync<LetterFollowUpResponse>(HttpMethod.Post, Url(open.Id, "follow-up"), worker, new LetterFollowUpRequest(TypeId: type));
+        await FailAsync("Correspondence.NotFound", HttpMethod.Post, Url(open.Id, "follow-up"), reader, new LetterFollowUpRequest(TypeId: type));
+        await FailAsync("Correspondence.FollowUpNeedsItem", HttpMethod.Post, Url(open.Id, "follow-up"), worker, new LetterFollowUpRequest(TypeId: type));
+        await OkAsync<LetterFollowUpResponse>(HttpMethod.Post, Url(open.Id, "follow-up"), worker, new LetterFollowUpRequest(TypeId: type, WorkItemId: secret.Id));
 
         // a letter registered on a task belongs to the task's work item
         var onTask = await RegisterAsync(worker, Incoming(today) with { TaskId = made.TaskId });
@@ -228,7 +230,7 @@ public sealed class CorrespondenceLinkTests(LawmsApiFactory factory) : Correspon
     }
 
     [Fact]
-    public async Task Deleting_the_work_item_removes_its_letters_with_files_and_reminders()
+    public async Task A_work_item_with_letters_cannot_be_deleted()
     {
         var manager = await PersonAsync(Manager);
         var item = await ItemAsync(manager);
@@ -244,9 +246,9 @@ public sealed class CorrespondenceLinkTests(LawmsApiFactory factory) : Correspon
 
         var response = await SendAsync(HttpMethod.Delete, $"/api/work-items/{item.Id}", manager,
             new DeleteWorkItemRequest("No longer needed at all.", item.Reference, TestDataBuilder.Password));
-        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
-        (await Data.QueryAsync(db => db.Letters.AnyAsync(l => l.Id == letter.Id))).Should().BeFalse();
-        File.Exists(Path.Combine(LawmsApiFactory.AttachmentsPath, key)).Should().BeFalse();
-        (await PendingAsync(letter.Id, open: false)).Should().BeEmpty();
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("has_letters");
+        (await Data.QueryAsync(db => db.Letters.AnyAsync(l => l.Id == letter.Id))).Should().BeTrue();
+        File.Exists(Path.Combine(LawmsApiFactory.AttachmentsPath, key)).Should().BeTrue();
     }
 }

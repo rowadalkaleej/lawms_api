@@ -95,7 +95,7 @@ internal sealed class KpiEndpoints : IEndpoint
         w.MapGet("/candidates", async (IKpiExtrasService s, CancellationToken ct, Guid? taskId = null, Guid? workItemId = null) =>
                 Ok(await s.CandidatesAsync(taskId, workItemId, ct)))
             .WithMetadata(new HasPermissionAttribute(Permissions.Workload.View))
-            .WithSummary("X9: people with their load level, lightest first, flagged when not on a confidential item.")
+            .WithSummary("X9: people with their load level, lightest first, flagged when not on a restricted item.")
             .Produces<IReadOnlyList<AssignCandidate>>();
         w.MapGet("/{userId:guid}/capacity", async (Guid userId, IKpiExtrasService s, CancellationToken ct) =>
                 await s.CapacityAsync(userId, ct) is { } c ? Results.Ok(c) : Results.NoContent())
@@ -116,6 +116,13 @@ internal sealed class KpiEndpoints : IEndpoint
         p.MapGet("/me/routings", async (IKpiExtrasService s, Application.Abstractions.Authentication.ICurrentUser me, CancellationToken ct, string? preset = null, DateOnly? from = null,
                 DateOnly? to = null) => Ok(await s.RoutingReportAsync(preset, from, to, me.UserId, ct))).WithMetadata(self)
             .WithSummary("X16: my own routing row.").Produces<RoutingReport>();
+        p.MapGet("/team/letters", async (IKpiExtrasService s, CancellationToken ct, string? preset = null, DateOnly? from = null, DateOnly? to = null) =>
+                Ok(await s.LetterReportAsync(preset, from, to, null, ct)))
+            .WithMetadata(new HasPermissionAttribute(Permissions.Performance.ViewTeam))
+            .WithSummary("Letters per person and for the team: time to each step, on time, returns, overdue now. Totals only.").Produces<LetterReport>();
+        p.MapGet("/me/letters", async (IKpiExtrasService s, Application.Abstractions.Authentication.ICurrentUser me, CancellationToken ct, string? preset = null, DateOnly? from = null,
+                DateOnly? to = null) => Ok(await s.LetterReportAsync(preset, from, to, me.UserId, ct))).WithMetadata(self)
+            .WithSummary("My own letter row.").Produces<LetterReport>();
         p.MapPost("/{userId:guid}/summary-generated", async (Guid userId, [FromBody] SummaryGeneratedRequest body, IKpiExtrasService s,
                 CancellationToken ct) => NoContent(await s.SummaryGeneratedAsync(userId, body, ct)))
             .WithMetadata(new HasPermissionAttribute(Permissions.Performance.ViewTeam)).RequireRateLimiting(RateLimitPolicies.KpiWrite)

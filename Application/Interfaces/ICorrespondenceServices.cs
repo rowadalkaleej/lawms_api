@@ -7,18 +7,20 @@ using Domain.Services;
 namespace Application.Interfaces;
 
 /// <summary>
-/// Letter visibility (feature 10, 03-design §4), the same rule as tasks: <c>correspondence.read</c>, and the letter has no work
-/// item or the viewer can see its work item. The only place the rule lives.
+/// Letter visibility (feature 10, 09 §1): <c>correspondence.read</c> and assigned to the letter. The only place the rule lives.
 /// </summary>
 public interface ICorrespondenceAccess
 {
     IQueryable<Letter> Visible(IQueryable<Letter> letters, WorkItemViewer viewer);
 
-    /// <summary>The people among <paramref name="userIds"/> who are active, hold correspondence.read and may see the letter.</summary>
+    /// <summary>The people among <paramref name="userIds"/> who are active and may see the letter.</summary>
     Task<IReadOnlySet<Guid>> WhoCanSeeAsync(Guid letterId, IEnumerable<Guid> userIds, CancellationToken ct = default);
 
-    /// <summary>The same question for a letter that is not saved yet, or is about to move: only its work item matters.</summary>
-    Task<IReadOnlySet<Guid>> WhoCanSeeOnItemAsync(Guid? workItemId, IEnumerable<Guid> userIds, CancellationToken ct = default);
+    /// <summary>
+    /// The people among <paramref name="userIds"/> who may be assigned to a letter on this work item: active, not denied
+    /// letters, and on the item when it is restricted.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> WhoCanBeAssignedAsync(Guid? workItemId, IEnumerable<Guid> userIds, CancellationToken ct = default);
 }
 
 /// <summary>Letter writes (03-design §5–§10, §13). One commit per call: change → activity → publish → track → audit last.</summary>
@@ -29,9 +31,12 @@ public interface ICorrespondenceService
     Task<Result<LetterVersionResponse>> SetReplyDeadlineAsync(Guid id, ReplyDeadlineRequest request, CancellationToken ct = default);
     Task<Result<LetterVersionResponse>> StartAsync(Guid id, uint version, CancellationToken ct = default);
     Task<Result<LetterVersionResponse>> CloseAsync(Guid id, ReasonRequest request, CancellationToken ct = default);
-    Task<Result<LetterVersionResponse>> ReopenAsync(Guid id, ReasonRequest request, CancellationToken ct = default);
+    Task<Result<LetterVersionResponse>> ReopenAsync(Guid id, ReopenLetterRequest request, CancellationToken ct = default);
     Task<Result<LetterVersionResponse>> CancelAsync(Guid id, ReasonRequest request, CancellationToken ct = default);
     Task<Result<LetterVersionResponse>> ChangeResponsibleAsync(Guid id, ChangeResponsibleRequest request, CancellationToken ct = default);
+
+    /// <summary>For <see cref="IHandoverService"/> only: works without seeing the letter, when its responsible person has left.</summary>
+    Task<Result> HandOverAsync(string reference, Guid newResponsibleId, string reason, CancellationToken ct = default);
     Task<Result<LetterVersionResponse>> LinkAsync(Guid id, LinkLetterRequest request, CancellationToken ct = default);
     Task<Result<IReadOnlyList<PersonOption>>> ApproversAsync(Guid id, CancellationToken ct = default);
     Task<Result<LetterVersionResponse>> SubmitAsync(Guid id, SubmitLetterRequest request, CancellationToken ct = default);

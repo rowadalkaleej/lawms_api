@@ -29,29 +29,30 @@ public static class WorkItemStatuses
     public static bool IsFinished(string status) => status is Closed or Cancelled;
 }
 
-/// <summary>Confidentiality levels (03-design §4). The level number is used by "inherit the stricter" later.</summary>
+/// <summary>Two levels (feature 11, 09 §1): internal, and restricted to the people assigned to the record and the department manager.</summary>
 public static class Confidentiality
 {
     public const string Internal = "internal";
-    public const string Confidential = "confidential";
     public const string Restricted = "restricted";
 
     public static IReadOnlyList<LabeledValue> All { get; } =
     [
         new(Internal, "Internal", "داخلي"),
-        new(Confidential, "Confidential", "سري"),
         new(Restricted, "Restricted", "مقيد"),
     ];
 
-    public static bool IsValid(string? value) => value is Internal or Confidential or Restricted;
+    public static bool IsValid(string? value) => value is Internal or Restricted;
 
-    public static int Level(string value) => value switch { Restricted => 2, Confidential => 1, _ => 0 };
+    public static int Level(string value) => value == Restricted ? 1 : 0;
 
-    /// <summary>The single visibility rule (W8, 03-design §4).</summary>
-    public static bool CanSee(string confidentiality, bool isOnItem, bool canViewConfidential) =>
-        confidentiality == Internal
-        || isOnItem
-        || (confidentiality == Confidential && canViewConfidential);
+    /// <summary>Every letter is restricted, on any work item or none (feature 11, 09 §1).</summary>
+    public const string OfLetters = Restricted;
+
+    /// <summary>
+    /// The single visibility rule: a restricted record is for the people assigned to it. <c>records.full_access</c> (the department
+    /// manager) counts as being assigned; no other permission opens it.
+    /// </summary>
+    public static bool CanSee(string confidentiality, bool isAssigned) => confidentiality == Internal || isAssigned;
 }
 
 /// <summary>A person's position on one work item (A4). One row per person; the stronger role wins.</summary>

@@ -26,7 +26,7 @@ public sealed class ReportTests(LawmsApiFactory factory)
     private static readonly string[] Reader = [P.WorkItems.Read, P.Tasks.Read, P.Reports.Read];
     private static readonly string[] Manager =
         [P.WorkItems.Read, P.WorkItems.Create, P.WorkItems.Manage, P.Tasks.Read, P.Tasks.Create, P.Reports.Read, P.Reports.Create, P.Reports.Manage,
-         P.Reports.Issue, P.Reports.Archive, P.WorkItems.CloseWithoutApproval, P.WorkItems.Archive, P.Reports.Delete, P.ReportTemplates.Manage, P.Records.ViewConfidential];
+         P.Reports.Issue, P.Reports.Archive, P.WorkItems.CloseWithoutApproval, P.WorkItems.Archive, P.Reports.Delete, P.ReportTemplates.Manage];
 
     private sealed record Person(ApplicationUser User, string Token)
     {
@@ -91,7 +91,7 @@ public sealed class ReportTests(LawmsApiFactory factory)
         bool confirm = false) =>
         OkAsync<CreateReportResponse>(HttpMethod.Post, "/api/reports", who,
             new CreateReportRequest(templateId, "Opinion on the supplier agreement", "Chief Executive Officer", workItemId, null, level, null, contributors,
-                confirm));
+                confirm, OnlyMe: true));
 
     private Task<ReportDetail> DetailAsync(string reference, Person who) => OkAsync<ReportDetail>(HttpMethod.Get, $"/api/reports/{reference}", who);
 
@@ -118,7 +118,7 @@ public sealed class ReportTests(LawmsApiFactory factory)
     {
         var category = await LookupAsync(LookupLists.WorkItemCategories);
         return await OkAsync<CreateWorkItemResponse>(HttpMethod.Post, "/api/work-items", owner,
-            new CreateWorkItemRequest("Supplier agreement", "Details", category, owner.Id, members, null, Priorities.Medium, confidentiality, null, null));
+            new CreateWorkItemRequest("Supplier agreement", "Details", category, owner.Id, members, null, Priorities.Medium, confidentiality, null, null, OnlyMe: true));
     }
 
     // ── tests ──
@@ -316,12 +316,13 @@ public sealed class ReportTests(LawmsApiFactory factory)
         var outsider = await PersonAsync(Writer);
         await FollowUpTypeAsync();
         var template = await TemplateAsync(admin);
-        var created = await CreateAsync(author, template.Id, level: Confidentiality.Confidential);
+        var created = await CreateAsync(author, template.Id, level: Confidentiality.Restricted);
 
         (await FailAsync(HttpMethod.Get, $"/api/reports/{created.Reference}", outsider)).Status.Should().Be(HttpStatusCode.NotFound);
         var list = await OkAsync<PagedResult<ReportListItem>>(HttpMethod.Get, "/api/reports?tab=all", outsider);
         list.Items.Should().NotContain(r => r.Id == created.Id);
-        (await DetailAsync(created.Reference, admin)).EffectiveLevel.Should().Be(Confidentiality.Confidential);
+        (await FailAsync(HttpMethod.Get, $"/api/reports/{created.Reference}", admin)).Status.Should().Be(HttpStatusCode.NotFound, "managing reports does not open them");
+        (await DetailAsync(created.Reference, author)).EffectiveLevel.Should().Be(Confidentiality.Restricted);
 
         var version = await FillAsync(created, author);
         await OkAsync<ReportVersionResponse>(HttpMethod.Post, $"/api/reports/{created.Id}/finalise", author, new { version });

@@ -45,7 +45,7 @@ internal sealed class TaskLifecycle(
     }
 
     /// <summary>
-    /// Release a scheduled task (09 SC5, SC9, SC10). People who lost access to a confidential / restricted item block it
+    /// Release a scheduled task (09 SC5, SC9, SC10). People who lost access to a restricted item block it
     /// (the creator is told when the job tried); an inactive assignee is dropped and the task released unassigned.
     /// </summary>
     public async Task<Result> ReleaseAsync(WorkTask task, string confidentiality, Guid? actorId, CancellationToken ct)

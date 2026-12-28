@@ -99,7 +99,7 @@ internal sealed class RoutingService(
     {
         var rule = RoutingPurposes.Get(purpose);
         if (!s.Routable) return RoutingErrors.SubjectNotOpen;
-        if (!RoutingPolicy.CanSend(purpose, await SenderFactsAsync(s, ct), Viewer)) return RoutingErrors.NotAllowed;
+        if (!RoutingPolicy.CanSend(purpose, await subjects.SenderFactsAsync(s, Viewer, parent is not null, ct), Viewer)) return RoutingErrors.NotAllowed;
         if (priority is not null && !Priorities.IsValid(priority)) return RoutingErrors.PriorityInvalid;
         var text = string.IsNullOrWhiteSpace(instructions) ? null : instructions.Trim();
         if (text is { Length: > RoutingLimits.InstructionsMax }) return RoutingErrors.InstructionsTooLong;
@@ -141,10 +141,10 @@ internal sealed class RoutingService(
         }
         else
         {
-            // 2. Members for recipients who can't see a confidential / restricted item (R5), and the delegate (§7).
+            // 2. A letter outside a restricted item is opened by the forward itself. Otherwise: members for recipients who can't see a restricted item (R5), and the delegate (§7).
             var members = new List<Guid>(c.WillBeAdded);
             if (purpose == RoutingPurposes.Delegation && s.Kind == RoutingSubjectKinds.WorkItem) members.Add(wanted[0]);
-            if (members.Count > 0 && s.WorkItemId is { } itemId)
+            if (members.Count > 0 && !s.OpenedByForward && s.WorkItemId is { } itemId)
             {
                 var item = await db.WorkItems.Include(w => w.People).FirstAsync(w => w.Id == itemId, ct);
                 var newOnes = members.Distinct().Where(u => !item.IsOnItem(u)).ToList();
@@ -320,15 +320,7 @@ internal sealed class RoutingService(
 
     private IReadOnlyList<string> AllowedFor(Routing r, RoutingSubject s, RoutingSettings settings) =>
         RoutingPolicy.AllowedActions(new RoutingFacts(r.Purpose, r.Status, r.CancelCause, r.RequiresAck, r.IsAcknowledged,
-            r.FromUserId == Me, r.ToUserId == Me, settings.AllowForward, s.State));
-
-    private async Task<RoutingSenderFacts> SenderFactsAsync(RoutingSubject s, CancellationToken ct)
-    {
-        string? role = null;
-        if (s.WorkItemId is { } itemId)
-            role = await db.WorkItemPeople.AsNoTracking().Where(p => p.WorkItemId == itemId && p.UserId == Me).Select(p => p.Role).FirstOrDefaultAsync(ct);
-        return new RoutingSenderFacts(s.Kind, role, s.ItemOwnerId == Me, s.TaskAssigneeId == Me);
-    }
+            r.FromUserId == Me, r.ToUserId == Me, settings.AllowForward, s.State, s.Kind == RoutingSubjectKinds.Correspondence));
 
     private Task<bool> HasActiveDelegationAsync(RoutingSubject s, CancellationToken ct) =>
         db.Routings.AnyAsync(r => r.SubjectKind == s.Kind && r.SubjectId == s.Id && r.Purpose == RoutingPurposes.Delegation
@@ -370,18 +362,22 @@ internal sealed class RoutingService(
             RoutingSubjectKinds.Correspondence => Permissions.Correspondence.Read,
             _ => Permissions.WorkItems.Read,
         };
-        var read = await holders.AmongAsync(readPermission, candidates, ct);
-        if (s.Kind is RoutingSubjectKinds.Task or RoutingSubjectKinds.Correspondence && s.WorkItemId is not null)
-            read.IntersectWith(await holders.AmongAsync(Permissions.WorkItems.Read, candidates, ct));
+        // Being sent a restricted record is enough to read it, unless reading was denied (feature 11, 09 RR2, RR4). Whoever takes the
+        // work over needs the permission itself.
+        var restricted = s.Confidentiality != Confidentiality.Internal;
+        var assignable = restricted && purpose is not (RoutingPurposes.Delegation or RoutingPurposes.Transfer);
+        var read = await holders.AssignableAmongAsync(readPermission, assignable, candidates, ct);
+        if (s.Kind is RoutingSubjectKinds.Task or RoutingSubjectKinds.Correspondence && s.WorkItemId is not null && !s.OpenedByForward)
+            read.IntersectWith(await holders.AssignableAmongAsync(Permissions.WorkItems.Read, assignable, candidates, ct));
         // Reports add their readers in the report module (Distribute), never item members here.
-        var managesPeople = s.Kind != RoutingSubjectKinds.Report && s.WorkItemId is not null && !s.Archived && !s.Finished && !s.Cancelled
+        var managesPeople = s.OpenedByForward || s.Kind != RoutingSubjectKinds.Report && s.WorkItemId is not null && !s.Archived && !s.Finished && !s.Cancelled
                             && !s.ItemFinished && (s.ItemOwnerId == Me || Viewer.Manages);
         foreach (var id in candidates)
         {
             var state = RoutingPolicy.RecipientAccess(s.Confidentiality, sees.Contains(id), read.Contains(id), managesPeople);
             if (state == RecipientAccessStates.Ok) result.Ok.Add(id);
             else if (state == RecipientAccessStates.WillBeAdded) result.WillBeAdded.Add(id);
-            else result.Refused.Add(new(id, read.Contains(id) ? RecipientRefusals.CannotAdd : RecipientRefusals.NoRecordAccess));
+            else result.Refused.Add(new(id, read.Contains(id) || assignable ? RecipientRefusals.CannotAdd : RecipientRefusals.NoRecordAccess));
         }
         return result;
     }
@@ -400,7 +396,7 @@ internal sealed class RoutingService(
         return TaskClock.AddWorkingDays(await workingTime.CalendarAsync(ct), await calendar.TodayAsync(ct), settings.DefaultResponseWorkingDays);
     }
 
-    /// <summary>V6: was the delegate added to a confidential / restricted item for this delegation?</summary>
+    /// <summary>V6: was the delegate added to a restricted item for this delegation?</summary>
     private async Task<bool> AddedForRoutingAsync(Routing r, RoutingSubject s, CancellationToken ct)
     {
         if (s.WorkItemId is not { } itemId || s.Confidentiality == Confidentiality.Internal) return false;

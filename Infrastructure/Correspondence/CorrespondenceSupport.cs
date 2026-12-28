@@ -8,28 +8,57 @@ using Infrastructure.WorkItems;
 namespace Infrastructure.Correspondence;
 
 /// <summary>
-/// Letter visibility (03-design §4), the task rule: the letter has no work item, or its item is not hidden from the viewer.
-/// Letters always point at an existing item (FK), so NOT IN the small hidden set equals "visible" (F05 / F06 perf lesson).
+/// Letter visibility (09 §1; feature 11, 09 §2–§3): only assigned people, and the department manager. On a restricted work item those
+/// are the item's people; otherwise the responsible person, the creator, the current approver and forward recipients.
 /// </summary>
 internal sealed class CorrespondenceAccess(ApplicationDbContext db, IWorkItemAccess items, PermissionHolders holders) : ICorrespondenceAccess
 {
     public IQueryable<Letter> Visible(IQueryable<Letter> letters, WorkItemViewer viewer)
     {
-        if (!viewer.Has(Permissions.Correspondence.Read)) return letters.Where(_ => false);
-        var hiddenItems = items.HiddenIds(viewer);
-        return letters.Where(l => l.WorkItemId == null || !hiddenItems.Contains(l.WorkItemId.Value));
+        if (viewer.FullAccess) return letters;
+        var me = viewer.UserId;
+        // One set for all letters, not a lookup per letter: the lookup made PostgreSQL overestimate and compile every query.
+        var strictItems = db.WorkItems.Where(w => w.Confidentiality != Confidentiality.Internal).Select(w => w.Id);
+        if (!viewer.Has(Permissions.Correspondence.Read))   // assigned without the permission: fine, unless it was denied (RR2, RR4)
+        {
+            var denied = holders.Denials(Permissions.Correspondence.Read);
+            letters = letters.Where(_ => !denied.Any(o => o.UserId == me));
+        }
+        var myStrictItems = db.WorkItems.Where(w => w.Confidentiality != Confidentiality.Internal
+            && db.WorkItemPeople.Any(p => p.WorkItemId == w.Id && p.UserId == me)).Select(w => (Guid?)w.Id);
+        var forwarded = Forwards().Where(r => r.ToUserId == me).Select(r => r.SubjectId);
+        return letters.Where(l => myStrictItems.Contains(l.WorkItemId)
+            || ((l.ResponsibleId == me || l.CreatedById == me || l.ApproverId == me || forwarded.Contains(l.Id))
+                && (l.WorkItemId == null || !strictItems.Contains(l.WorkItemId.Value))));
     }
+
+    /// <summary>Forwards that give access: not the ones taken back by the sender or handed back by the recipient.</summary>
+    private IQueryable<Routing> Forwards() => db.Routings.Where(r => r.SubjectKind == RoutingSubjectKinds.Correspondence
+        && r.Status != RoutingStatuses.Cancelled && r.Status != RoutingStatuses.Returned);
 
     public async Task<IReadOnlySet<Guid>> WhoCanSeeAsync(Guid letterId, IEnumerable<Guid> userIds, CancellationToken ct = default)
     {
-        var letter = await db.Letters.AsNoTracking().Where(l => l.Id == letterId).Select(l => new { l.WorkItemId }).FirstOrDefaultAsync(ct);
-        return letter is null ? new HashSet<Guid>() : await WhoCanSeeOnItemAsync(letter.WorkItemId, userIds, ct);
+        var letter = await db.Letters.AsNoTracking().Where(l => l.Id == letterId)
+            .Select(l => new { l.WorkItemId, l.ResponsibleId, l.CreatedById, l.ApproverId }).FirstOrDefaultAsync(ct);
+        if (letter is null) return new HashSet<Guid>();
+        var asked = userIds.Distinct().ToList();
+        var able = await WhoCanBeAssignedAsync(letter.WorkItemId, asked, ct);
+        if (able.Count == 0 || await IsStrictAsync(letter.WorkItemId, ct)) return able;
+        var manager = await holders.FullAccessAmongAsync(asked, ct);
+        var ids = able.ToList();
+        var assigned = await Forwards().AsNoTracking().Where(r => r.SubjectId == letterId && ids.Contains(r.ToUserId)).Select(r => r.ToUserId).ToListAsync(ct);
+        return ids.Where(u => u == letter.ResponsibleId || u == letter.CreatedById || u == letter.ApproverId || assigned.Contains(u)
+            || manager.Contains(u)).ToHashSet();
     }
 
-    public async Task<IReadOnlySet<Guid>> WhoCanSeeOnItemAsync(Guid? workItemId, IEnumerable<Guid> userIds, CancellationToken ct = default)
+    private Task<bool> IsStrictAsync(Guid? workItemId, CancellationToken ct) =>
+        db.WorkItems.AnyAsync(w => w.Id == workItemId && w.Confidentiality != Confidentiality.Internal, ct);
+
+    public async Task<IReadOnlySet<Guid>> WhoCanBeAssignedAsync(Guid? workItemId, IEnumerable<Guid> userIds, CancellationToken ct = default)
     {
-        var readers = await holders.ActiveAmongAsync(Permissions.Correspondence.Read, [.. userIds.Distinct()], ct);
-        return workItemId is { } itemId ? await items.WhoCanSeeAsync(itemId, readers, ct) : readers;
+        // Every letter is restricted, so nobody needs the module's permission to be named on one. An internal item adds no condition.
+        var able = await holders.AssignableAmongAsync(Permissions.Correspondence.Read, true, [.. userIds.Distinct()], ct);
+        return workItemId is { } itemId && await IsStrictAsync(itemId, ct) ? await items.WhoCanSeeAsync(itemId, able, ct) : able;
     }
 }
 
@@ -76,12 +105,10 @@ internal static class CorrespondenceTexts
 
     public static NotificationSubject Subject(Letter letter) => new(SubjectKind, letter.Id.ToString(), letter.Reference, Link(letter.Reference));
 
-    /// <summary>Template values: the subject only travels for internal letters (03-design §8, §12).</summary>
+    /// <summary>Template values: the reference, never the subject (09 §3).</summary>
     public static Dictionary<string, string> Params(Letter letter, string level, params (string Key, string Value)[] extra)
     {
         var p = new Dictionary<string, string> { ["ref"] = letter.Reference, ["conf"] = level };
-        if (level == Confidentiality.Internal)
-            p["title"] = letter.Subject;
         if (letter.AwaitsReply && letter.ReplyDueDate is { } due)
             p["due"] = Date(due);
         foreach (var (k, v) in extra)
@@ -89,33 +116,31 @@ internal static class CorrespondenceTexts
         return p;
     }
 
-    /// <summary>Pending action titles appear in reminder emails: reference only for confidential / restricted letters.</summary>
-    public static (string En, string Ar) PendingTitle(Letter letter, string level) =>
-        level == Confidentiality.Internal
-            ? (letter.Subject, letter.Subject)
-            : ($"Confidential letter {letter.Reference}", $"مراسلة سرية {letter.Reference}");
+    /// <summary>Pending action titles appear in reminder emails: reference only.</summary>
+    public static (string En, string Ar) PendingTitle(Letter letter) =>
+        ($"Restricted letter {letter.Reference}", $"مراسلة مقيدة {letter.Reference}");
 
     public static string Date(DateOnly date) => date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
     public static string Data(object value) => JsonSerializer.Serialize(value, Json);
 
+    /// <summary>What counts as changing a letter or its files: such a person never approves it (Q11).</summary>
+    private static readonly string[] ChangeKinds = [CorrespondenceActivityKinds.DetailsChanged, CorrespondenceActivityKinds.AttachmentAdded, CorrespondenceActivityKinds.AttachmentRenamed,
+        CorrespondenceActivityKinds.AttachmentRemoved, CorrespondenceActivityKinds.AttachmentRestored];
+
+    public static IQueryable<Guid> WhoChanged(ApplicationDbContext db, Guid letterId) => db.LetterActivities.AsNoTracking()
+        .Where(a => a.LetterId == letterId && a.ActorId != null && ChangeKinds.Contains(a.Kind)).Select(a => a.ActorId!.Value).Distinct();
+
+    /// <summary>Only an approver with a letter in front of them needs to know whether they changed it.</summary>
+    public static async Task<CorrespondenceFacts> FactsAsync(ApplicationDbContext db, Letter l, Guid me, bool itemArchived, CancellationToken ct)
+    {
+        var facts = Facts(l, me, itemArchived);
+        return facts is { ViewerIsApprover: true, Status: CorrespondenceStatuses.InApproval } && await WhoChanged(db, l.Id).ContainsAsync(me, ct)
+            ? facts with { ViewerChangedIt = true } : facts;
+    }
+
     public static CorrespondenceFacts Facts(Letter l, Guid me, bool itemArchived) => new(l.Type, l.Direction, l.Status, l.IsArchived,
         l.WorkItemId is not null, l.ResponsibleId == me, l.CreatedById == me, l.ApproverId == me, l.SubmittedById == me, itemArchived);
-
-    /// <summary>Re-titles the open reminders of these letters for the given level. Never saves.</summary>
-    public static async Task RetitlePendingAsync(ApplicationDbContext db, IReadOnlyCollection<Letter> letters, string level, CancellationToken ct)
-    {
-        if (letters.Count == 0) return;
-        var byId = letters.ToDictionary(l => l.Id.ToString());
-        var subjects = byId.Keys.ToList();
-        var pending = await db.PendingActions
-            .Where(p => subjects.Contains(p.SubjectId) && p.ResolvedAtUtc == null && p.Kind.StartsWith("correspondence.")).ToListAsync(ct);
-        foreach (var p in pending)
-        {
-            var (en, ar) = PendingTitle(byId[p.SubjectId], level);
-            p.Retitle(en, ar);
-        }
-    }
 }
 
 /// <summary>
@@ -141,7 +166,7 @@ internal sealed class LetterRoutings(ApplicationDbContext db, RoutingSubjects su
 
     /// <summary>
     /// The letters moved to a work item (C13): their routings, sends and KPI facts follow, routings of people who can't see the
-    /// item end, and the reminders of the others get the item's level. The item's new members must be saved before.
+    /// item end. The item's new members must be saved before.
     /// </summary>
     public async Task OnLinkedAsync(IReadOnlyCollection<Guid> letterIds, WorkItem item, CancellationToken ct)
     {
@@ -150,27 +175,17 @@ internal sealed class LetterRoutings(ApplicationDbContext db, RoutingSubjects su
             .ExecuteUpdateAsync(u => u.SetProperty(r => r.WorkItemId, itemId), ct);
         await db.RoutingSends.Where(s => s.SubjectKind == RoutingSubjectKinds.Correspondence && letterIds.Contains(s.SubjectId))
             .ExecuteUpdateAsync(u => u.SetProperty(s => s.WorkItemId, itemId), ct);
+        const string level = Confidentiality.OfLetters;
+        await db.KpiFacts.Where(f => f.SubjectKind == KpiSubjectKinds.Correspondence && letterIds.Contains(f.SubjectId))
+            .ExecuteUpdateAsync(u => u.SetProperty(f => f.WorkItemId, itemId).SetProperty(f => f.Level, level), ct);
         var routingIds = db.Routings.Where(r => r.SubjectKind == RoutingSubjectKinds.Correspondence && letterIds.Contains(r.SubjectId)).Select(r => r.Id);
         await db.KpiFacts.Where(f => f.SubjectKind == KpiSubjectKinds.Routing && routingIds.Contains(f.SubjectId))
-            .ExecuteUpdateAsync(u => u.SetProperty(f => f.WorkItemId, itemId), ct);
+            .ExecuteUpdateAsync(u => u.SetProperty(f => f.WorkItemId, itemId).SetProperty(f => f.Level, level), ct);
 
         var open = await Open(letterIds).ToListAsync(ct);
         if (open.Count == 0) return;
-        var seers = await access.WhoCanSeeOnItemAsync(item.Id, open.Select(r => r.ToUserId), ct);
+        var seers = await access.WhoCanBeAssignedAsync(item.Id, open.Select(r => r.ToUserId), ct);
         await CancelAsync([.. open.Where(r => !seers.Contains(r.ToUserId))], RoutingCancelCauses.AccessRemoved, null, ct);
-
-        var staying = open.Where(r => seers.Contains(r.ToUserId)).ToDictionary(r => r.Id.ToString());
-        var keys = staying.Keys.ToList();
-        var loaded = await subjects.LoadManyAsync(staying.Values.Select(r => (r.SubjectKind, r.SubjectId)), ct);
-        var pending = await db.PendingActions.Where(p => p.Kind == RoutingPendingKinds.Act && keys.Contains(p.SubjectId) && p.ResolvedAtUtc == null)
-            .ToListAsync(ct);
-        foreach (var p in pending)
-        {
-            var r = staying[p.SubjectId];
-            if (!loaded.TryGetValue((r.SubjectKind, r.SubjectId), out var s)) continue;
-            var (en, ar) = RoutingTexts.PendingTitle(r, s with { Confidentiality = item.Confidentiality });
-            p.Retitle(en, ar);
-        }
     }
 
     private async Task CancelAsync(List<Routing> open, string cause, string? reason, CancellationToken ct)

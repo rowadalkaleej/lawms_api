@@ -81,32 +81,72 @@ internal sealed class PermissionHolders(ApplicationDbContext db, TimeProvider ti
         var active = await db.Users.AsNoTracking().Where(u => ids.Contains(u.Id) && u.IsActive).Select(u => u.Id).ToListAsync(ct);
         return await AmongAsync(permission, active, ct);
     }
+
+    /// <summary>Live denials of a permission set by an administrator. A denial wins over being assigned (feature 11, 09 RR4).</summary>
+    public IQueryable<UserPermissionOverride> Denials(string permission)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        return db.UserPermissionOverrides.Where(o => o.Permission == permission && o.IsActive && !o.IsGranted && (o.ExpiresAtUtc == null || o.ExpiresAtUtc > now));
+    }
+
+    /// <summary>
+    /// Active users among <paramref name="userIds"/> who can be assigned to a record for reading: on a restricted one being assigned is
+    /// enough, unless the permission is denied (RR2, RR4, RR5); on an internal one they need the permission.
+    /// </summary>
+    public async Task<HashSet<Guid>> AssignableAmongAsync(string permission, bool restricted, IReadOnlyCollection<Guid> userIds, CancellationToken ct)
+    {
+        if (!restricted) return await ActiveAmongAsync(permission, userIds, ct);
+        var ids = userIds.Distinct().ToList();
+        if (ids.Count == 0) return [];
+        var denied = Denials(permission);
+        return await db.Users.AsNoTracking().Where(u => ids.Contains(u.Id) && u.IsActive && !denied.Any(o => o.UserId == u.Id))
+            .Select(u => u.Id).ToHashSetAsync(ct);
+    }
+
+    /// <summary>Who a restricted record can be open to: the people of its item and report, and the department managers.</summary>
+    public async Task<IReadOnlyList<Guid>> RestrictedAudienceAsync(Guid? workItemId, Guid? reportId, CancellationToken ct) =>
+        await db.WorkItemPeople.Where(p => p.WorkItemId == workItemId).Select(p => p.UserId)
+            .Union(db.ReportPeople.Where(p => p.ReportId == reportId).Select(p => p.UserId))
+            .Union(db.UserRoles.Where(ur => db.RoleClaims.Any(c => c.RoleId == ur.RoleId && c.ClaimType == Permissions.ClaimType
+                && c.ClaimValue == Permissions.Records.FullAccess)).Select(ur => ur.UserId)).ToListAsync(ct);
+
+    /// <summary>Active users who open every restricted record: the department manager (FA1).</summary>
+    public Task<HashSet<Guid>> FullAccessAmongAsync(IReadOnlyCollection<Guid> userIds, CancellationToken ct) =>
+        ActiveAmongAsync(Permissions.Records.FullAccess, userIds, ct);
 }
 
-/// <summary>The visibility rule (A1, A2, W8): internal ∨ on the item ∨ (confidential ∧ records.view_confidential).</summary>
+/// <summary>The visibility rule (feature 11, 09 §2–§3): internal ∨ on the item (and not denied) ∨ the department manager.</summary>
 internal sealed class WorkItemAccess(ApplicationDbContext db, ICurrentUser currentUser, PermissionHolders holders) : IWorkItemAccess
 {
     public WorkItemViewer CurrentViewer => new(currentUser.UserId, currentUser.Permissions);
 
     public IQueryable<WorkItem> Visible(IQueryable<WorkItem> items, WorkItemViewer viewer)
     {
+        if (viewer.FullAccess) return items;
+        var mine = Mine(viewer);
+        return items.Where(w => w.Confidentiality == Confidentiality.Internal || mine.Contains(w.Id));
+    }
+
+    /// <summary>IN (the viewer's items): built once per query from ix_work_item_people_user (P1), cheap to plan.</summary>
+    private IQueryable<Guid> Mine(WorkItemViewer viewer)
+    {
         var me = viewer.UserId;
-        // IN (the viewer's items): built once per query from ix_work_item_people_user (P1), cheap to plan.
-        var mine = db.WorkItemPeople.Where(p => p.UserId == me).Select(p => p.WorkItemId);
-        return viewer.CanViewConfidential
-            ? items.Where(w => w.Confidentiality != Confidentiality.Restricted || mine.Contains(w.Id))
-            : items.Where(w => w.Confidentiality == Confidentiality.Internal || mine.Contains(w.Id));
+        var mine = db.WorkItemPeople.Where(p => p.UserId == me);
+        if (!viewer.Has(Permissions.WorkItems.Read))   // assigned without the permission: fine, unless it was denied
+        {
+            var denied = holders.Denials(Permissions.WorkItems.Read);
+            mine = mine.Where(p => !denied.Any(o => o.UserId == p.UserId));
+        }
+        return mine.Select(p => p.WorkItemId);
     }
 
     public IQueryable<Guid> VisibleIds(WorkItemViewer viewer) => Visible(db.WorkItems, viewer).Select(w => w.Id);
 
     public IQueryable<Guid> HiddenIds(WorkItemViewer viewer)
     {
-        var me = viewer.UserId;
-        var mine = db.WorkItemPeople.Where(p => p.UserId == me).Select(p => p.WorkItemId);
-        return viewer.CanViewConfidential
-            ? db.WorkItems.Where(w => w.Confidentiality == Confidentiality.Restricted && !mine.Contains(w.Id)).Select(w => w.Id)
-            : db.WorkItems.Where(w => w.Confidentiality != Confidentiality.Internal && !mine.Contains(w.Id)).Select(w => w.Id);
+        if (viewer.FullAccess) return db.WorkItems.Where(_ => false).Select(w => w.Id);
+        var mine = Mine(viewer);
+        return db.WorkItems.Where(w => w.Confidentiality != Confidentiality.Internal && !mine.Contains(w.Id)).Select(w => w.Id);
     }
 
     public async Task<IReadOnlySet<Guid>> WhoCanSeeAsync(Guid workItemId, IEnumerable<Guid> userIds, CancellationToken ct = default)
@@ -114,17 +154,17 @@ internal sealed class WorkItemAccess(ApplicationDbContext db, ICurrentUser curre
         var item = await db.WorkItems.AsNoTracking().Where(w => w.Id == workItemId).Select(w => new { w.Confidentiality }).FirstOrDefaultAsync(ct);
         if (item is null)
             return new HashSet<Guid>();
-        var readers = await holders.ActiveAmongAsync(Permissions.WorkItems.Read, [.. userIds.Distinct()], ct);
-        if (item.Confidentiality == Confidentiality.Internal || readers.Count == 0)
+        var restricted = item.Confidentiality != Confidentiality.Internal;
+        var asked = userIds.Distinct().ToList();
+        var readers = await holders.AssignableAmongAsync(Permissions.WorkItems.Read, restricted, asked, ct);
+        if (!restricted || asked.Count == 0)
             return readers;
 
         var candidates = readers.ToList();
-        var onItem = await db.WorkItemPeople.AsNoTracking()
-            .Where(p => p.WorkItemId == workItemId && candidates.Contains(p.UserId)).Select(p => p.UserId).ToListAsync(ct);
-        var result = new HashSet<Guid>(onItem);
-        if (item.Confidentiality == Confidentiality.Confidential)
-            result.UnionWith(await holders.AmongAsync(Permissions.Records.ViewConfidential, candidates, ct));
-        return result;
+        var seers = await db.WorkItemPeople.AsNoTracking()
+            .Where(p => p.WorkItemId == workItemId && candidates.Contains(p.UserId)).Select(p => p.UserId).ToHashSetAsync(ct);
+        seers.UnionWith(await holders.FullAccessAmongAsync(asked, ct));
+        return seers;
     }
 }
 
@@ -166,11 +206,11 @@ internal static class WorkItemTexts
         return p;
     }
 
-    /// <summary>Pending action titles are shown in reminder emails: reference-only text for confidential / restricted items (C3).</summary>
+    /// <summary>Pending action titles are shown in reminder emails: reference-only text for restricted items (C3).</summary>
     public static (string En, string Ar) PendingTitle(WorkItem item) =>
         item.Confidentiality == Confidentiality.Internal
             ? (item.Title, item.Title)
-            : ($"Confidential work item {item.Reference}", $"موضوع عمل سري {item.Reference}");
+            : ($"Restricted work item {item.Reference}", $"موضوع عمل مقيد {item.Reference}");
 
     public static string Data(object value) => JsonSerializer.Serialize(value, Json);
 }

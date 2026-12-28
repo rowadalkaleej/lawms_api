@@ -10,51 +10,65 @@ using Microsoft.Extensions.Caching.Memory;
 namespace Infrastructure.Reports;
 
 /// <summary>
-/// Report visibility (03-design §4). A report on a work item never opens an item the viewer can't see; then internal reports are
-/// open to every reader, and stricter ones to their people, the people on their item (Q7) and, when confidential,
-/// <c>records.view_confidential</c> holders. Sets are IN / NOT IN sub-queries (F05 / F06 perf lessons).
+/// Report visibility (03-design §4; feature 11, 09 §2–§3). A report on a work item never opens an item the viewer can't see; then
+/// internal reports are open to every reader, and restricted ones to their people, the people on their item (Q7) and the department
+/// manager. Sets are IN / NOT IN sub-queries (F05 / F06 perf lessons).
 /// </summary>
 internal sealed class ReportAccess(ApplicationDbContext db, IWorkItemAccess items, PermissionHolders holders) : IReportAccess
 {
     public IQueryable<Report> Visible(IQueryable<Report> reports, WorkItemViewer viewer)
     {
-        var me = viewer.UserId;
+        if (viewer.FullAccess) return reports;
         var hiddenItems = items.HiddenIds(viewer);
-        var onItems = db.WorkItemPeople.Where(p => p.UserId == me).Select(p => p.WorkItemId);
-        var mine = db.ReportPeople.Where(p => p.UserId == me).Select(p => p.ReportId);
+        var (onItems, mine) = Assigned(viewer);
         var q = reports.Where(r => r.WorkItemId == null || !hiddenItems.Contains(r.WorkItemId.Value));
-        return viewer.CanViewConfidential
-            ? q.Where(r => r.EffectiveLevel != Confidentiality.Restricted || mine.Contains(r.Id)
-                           || (r.WorkItemId != null && onItems.Contains(r.WorkItemId.Value)))
-            : q.Where(r => r.EffectiveLevel == Confidentiality.Internal || mine.Contains(r.Id)
-                           || (r.WorkItemId != null && onItems.Contains(r.WorkItemId.Value)));
+        return q.Where(r => r.EffectiveLevel == Confidentiality.Internal || mine.Contains(r.Id)
+                            || (r.WorkItemId != null && onItems.Contains(r.WorkItemId.Value)));
+    }
+
+    /// <summary>The items and reports the viewer is assigned to; none when reading reports is denied to them (RR4).</summary>
+    private (IQueryable<Guid> OnItems, IQueryable<Guid> Mine) Assigned(WorkItemViewer viewer)
+    {
+        var me = viewer.UserId;
+        var onItems = db.WorkItemPeople.Where(p => p.UserId == me);
+        var mine = db.ReportPeople.Where(p => p.UserId == me);
+        if (!viewer.Has(Permissions.Reports.Read))
+        {
+            var denied = holders.Denials(Permissions.Reports.Read);
+            onItems = onItems.Where(p => !denied.Any(o => o.UserId == p.UserId));
+            mine = mine.Where(p => !denied.Any(o => o.UserId == p.UserId));
+        }
+        return (onItems.Select(p => p.WorkItemId), mine.Select(p => p.ReportId));
     }
 
     public IQueryable<Guid> HiddenIds(WorkItemViewer viewer)
     {
-        var me = viewer.UserId;
+        if (viewer.FullAccess) return db.Reports.Where(_ => false).Select(r => r.Id);
         var hiddenItems = items.HiddenIds(viewer);
-        var onItems = db.WorkItemPeople.Where(p => p.UserId == me).Select(p => p.WorkItemId);
-        var mine = db.ReportPeople.Where(p => p.UserId == me).Select(p => p.ReportId);
+        var (onItems, mine) = Assigned(viewer);
         var stricter = db.Reports.Where(r => r.EffectiveLevel != Confidentiality.Internal);
-        return (viewer.CanViewConfidential
-                ? stricter.Where(r => (r.WorkItemId != null && hiddenItems.Contains(r.WorkItemId.Value))
-                                      || (r.EffectiveLevel == Confidentiality.Restricted && !mine.Contains(r.Id)
-                                          && !(r.WorkItemId != null && onItems.Contains(r.WorkItemId.Value))))
-                : stricter.Where(r => (r.WorkItemId != null && hiddenItems.Contains(r.WorkItemId.Value))
-                                      || (!mine.Contains(r.Id) && !(r.WorkItemId != null && onItems.Contains(r.WorkItemId.Value)))))
+        return stricter.Where(r => (r.WorkItemId != null && hiddenItems.Contains(r.WorkItemId.Value))
+                                   || (!mine.Contains(r.Id) && !(r.WorkItemId != null && onItems.Contains(r.WorkItemId.Value))))
             .Select(r => r.Id);
     }
 
     public async Task<IReadOnlySet<Guid>> WhoCanSeeAsync(Guid reportId, IEnumerable<Guid> userIds, CancellationToken ct = default)
     {
         var report = await db.Reports.AsNoTracking().Where(r => r.Id == reportId)
-            .Select(r => new { r.WorkItemId, r.EffectiveLevel }).FirstOrDefaultAsync(ct);
+            .Select(r => new
+            {
+                r.WorkItemId, r.EffectiveLevel,
+                OnRestrictedItem = db.WorkItems.Any(w => w.Id == r.WorkItemId && w.Confidentiality != Confidentiality.Internal),
+            }).FirstOrDefaultAsync(ct);
         if (report is null)
             return new HashSet<Guid>();
-        var readers = await holders.ActiveAmongAsync(Permissions.Reports.Read, [.. userIds.Distinct()], ct);
-        IReadOnlySet<Guid> seers = report.WorkItemId is { } itemId ? await items.WhoCanSeeAsync(itemId, readers, ct) : readers;
-        if (report.EffectiveLevel == Confidentiality.Internal || seers.Count == 0)
+        var restricted = report.EffectiveLevel != Confidentiality.Internal;
+        var asked = userIds.Distinct().ToList();
+        var readers = await holders.AssignableAmongAsync(Permissions.Reports.Read, restricted, asked, ct);
+        // An internal item hides nothing, so the people of a restricted report on it need no permission for it.
+        IReadOnlySet<Guid> seers = report.WorkItemId is { } itemId && (report.OnRestrictedItem || !restricted)
+            ? await items.WhoCanSeeAsync(itemId, readers, ct) : readers;
+        if (!restricted || asked.Count == 0)
             return seers;
 
         var candidates = seers.ToList();
@@ -63,8 +77,7 @@ internal sealed class ReportAccess(ApplicationDbContext db, IWorkItemAccess item
         if (report.WorkItemId is { } id)
             result.UnionWith(await db.WorkItemPeople.AsNoTracking()
                 .Where(p => p.WorkItemId == id && candidates.Contains(p.UserId)).Select(p => p.UserId).ToListAsync(ct));
-        if (report.EffectiveLevel == Confidentiality.Confidential)
-            result.UnionWith(await holders.AmongAsync(Permissions.Records.ViewConfidential, candidates, ct));
+        result.UnionWith(await holders.FullAccessAmongAsync(asked, ct));
         return result;
     }
 }
@@ -132,11 +145,11 @@ internal static class ReportTexts
         return p;
     }
 
-    /// <summary>Pending action titles appear in reminder emails: reference only for confidential / restricted reports.</summary>
+    /// <summary>Pending action titles appear in reminder emails: reference only for restricted reports.</summary>
     public static (string En, string Ar) PendingTitle(Report report) =>
         report.EffectiveLevel == Confidentiality.Internal
             ? (report.Title, report.Title)
-            : ($"Confidential report {report.Reference}", $"تقرير سري {report.Reference}");
+            : ($"Restricted report {report.Reference}", $"تقرير مقيد {report.Reference}");
 
     public static string Data(object value) => JsonSerializer.Serialize(value, Json);
 }

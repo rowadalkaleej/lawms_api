@@ -68,13 +68,13 @@ public static class TaskErrors
             with { Metadata = new Dictionary<string, object?> { ["reasons"] = reasons } };
 
     /// <summary>
-    /// T4: on a confidential / restricted item every task person must be on the item. <paramref name="canAdd"/> tells the
+    /// T4: on a restricted item every task person must be on the item. <paramref name="canAdd"/> tells the
     /// web whether to offer "add them as members" (send again with <c>confirmAddToWorkItem</c>).
     /// </summary>
     public static Error PersonNotOnItem(IReadOnlyList<Guid> people, bool canAdd) =>
         Error.BadRequest("Task.PersonNotOnItem", canAdd
-                ? "Some people are not on this confidential work item. Confirm to add them as members."
-                : "Some people are not on this confidential work item, and you can't add them. Ask the item's owner.")
+                ? "Some people are not on this restricted work item. Confirm to add them as members."
+                : "Some people are not on this restricted work item, and you can't add them. Ask the item's owner.")
             with { Metadata = new Dictionary<string, object?> { ["people"] = people, ["canAdd"] = canAdd } };
 }
 

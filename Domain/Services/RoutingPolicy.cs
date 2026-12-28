@@ -9,13 +9,14 @@ public sealed record RoutingRecordState(bool Archived, bool Cancelled, bool Fini
 /// <summary>What the routing policy needs to know about one routing and the caller.</summary>
 public sealed record RoutingFacts(
     string Purpose, string Status, string? CancelCause, bool RequiresAck, bool Acknowledged, bool ViewerIsSender, bool ViewerIsRecipient,
-    bool AllowForward, RoutingRecordState Record);
+    bool AllowForward, RoutingRecordState Record, bool IsLetter = false);
 
 /// <summary>Who is sending, as the "who may send" table needs it (03-design §4).</summary>
 /// <param name="ViewerRole">The caller's role on the work item (owner / member / viewer / creator) or null.</param>
 /// <param name="IsItemOwner">Owner of the work item (for a task: of the task's item).</param>
 /// <param name="IsTaskAssignee">Tasks only: the caller is the assignee.</param>
-public sealed record RoutingSenderFacts(string SubjectKind, string? ViewerRole, bool IsItemOwner, bool IsTaskAssignee);
+/// <param name="MayForwardLetter">Letters only: the caller acts as responsible, or passes on a forward they have to act on (10/09 §2).</param>
+public sealed record RoutingSenderFacts(string SubjectKind, string? ViewerRole, bool IsItemOwner, bool IsTaskAssignee, bool MayForwardLetter = false);
 
 /// <summary>
 /// Routing rules (feature 07, 03-design §4, §5, §9): allowed actions per viewer, who may send each purpose, and where a
@@ -31,7 +32,7 @@ public static class RoutingPolicy
         if (s.SubjectKind == RoutingSubjectKinds.Report)
             return purpose == RoutingPurposes.Information;   // feature 09: reports are distributed for information only
         if (s.SubjectKind == RoutingSubjectKinds.Correspondence)
-            return purpose is RoutingPurposes.Action or RoutingPurposes.Response or RoutingPurposes.Information;   // feature 10 (Q13)
+            return s.MayForwardLetter && purpose is (RoutingPurposes.Action or RoutingPurposes.Response or RoutingPurposes.Information);   // feature 10 (Q13)
         if (s.SubjectKind == RoutingSubjectKinds.WorkItem)
             return purpose switch
             {
@@ -57,7 +58,7 @@ public static class RoutingPolicy
     // ── recipients (03-design §4) ──
 
     /// <summary>
-    /// Where a recipient stands: sees the record ⇒ ok; a confidential / restricted item they don't see, with the module read
+    /// Where a recipient stands: sees the record ⇒ ok; a restricted item they don't see, with the module read
     /// permission, and a sender who may manage the item's people ⇒ will be added as member; otherwise refused.
     /// </summary>
     public static string RecipientAccess(string confidentiality, bool recipientSees, bool recipientHasRead, bool senderManagesPeople)
@@ -90,7 +91,8 @@ public static class RoutingPolicy
             if (!info && !transfer) a.Add(RoutingActions.Complete);
             if (info && f.Status == RoutingStatuses.Received) a.Add(RoutingActions.MarkRead);
             if (!transfer) a.Add(RoutingActions.Return);
-            if (f.AllowForward && !transfer && f.Record.Open) a.Add(RoutingActions.Forward);
+            // Someone who only got a letter to read never gives it to others (10/09 §2).
+            if (f.AllowForward && !transfer && !(f.IsLetter && info) && f.Record.Open) a.Add(RoutingActions.Forward);
         }
         if (f.ViewerIsSender)
         {

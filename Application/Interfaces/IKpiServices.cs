@@ -50,6 +50,9 @@ public interface IKpiExtrasService
     Task<Result<IReadOnlyList<AssignCandidate>>> CandidatesAsync(Guid? taskId, Guid? workItemId, CancellationToken ct = default);
     Task<Result<CategoryKpis>> CategoriesAsync(string? preset, DateOnly? from, DateOnly? to, CancellationToken ct = default);
     Task<Result<RoutingReport>> RoutingReportAsync(string? preset, DateOnly? from, DateOnly? to, Guid? onlyUser, CancellationToken ct = default);
+
+    /// <summary>Feature 10 (09 §4): letter steps per person and for the team, as totals and times only.</summary>
+    Task<Result<LetterReport>> LetterReportAsync(string? preset, DateOnly? from, DateOnly? to, Guid? onlyUser, CancellationToken ct = default);
     Task<OverviewKpis> OverviewAsync(CancellationToken ct = default);
     Task<Result> SummaryGeneratedAsync(Guid userId, SummaryGeneratedRequest request, CancellationToken ct = default);
 }

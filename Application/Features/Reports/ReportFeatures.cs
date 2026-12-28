@@ -158,8 +158,9 @@ internal sealed class CreateReportCommandValidator : AbstractValidator<CreateRep
     {
         RuleFor(x => x.Request.Title).Must(t => ReportRules.Text(t, ReportLimits.TitleMin, ReportLimits.TitleMax)).WithMessage("The title must be 3 to 200 characters.");
         RuleFor(x => x.Request.AddressedTo).MaximumLength(ReportLimits.AddressedToMax);
-        RuleFor(x => x.Request.Level).Must(l => l is null || Confidentiality.IsValid(l)).WithMessage("Choose internal, confidential or restricted.");
+        RuleFor(x => x.Request.Level).Must(l => l is null || Confidentiality.IsValid(l)).WithMessage("Choose internal or restricted.");
         RuleFor(x => x.Request.ContributorIds).Must(ReportRules.Unique).Must(i => i is null || i.Count <= ReportLimits.MaxContributors).WithMessage("At most 10 different contributors.");
+        RuleFor(x => x.Request.ReaderIds).Must(ReportRules.Unique).WithMessage("People must be unique.");
     }
 }
 
@@ -254,7 +255,7 @@ internal sealed class RaiseReportLevelCommandValidator : AbstractValidator<Raise
 {
     public RaiseReportLevelCommandValidator()
     {
-        RuleFor(x => x.Request.Level).Must(Confidentiality.IsValid).WithMessage("Choose internal, confidential or restricted.");
+        RuleFor(x => x.Request.Level).Must(Confidentiality.IsValid).WithMessage("Choose internal or restricted.");
         RuleFor(x => x.Request.Reason).Must(r => ReportRules.Text(r, ReportLimits.ReasonMin, ReportLimits.ReasonMax)).WithMessage(ReportRules.ReasonMessage);
     }
 }

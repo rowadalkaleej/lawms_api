@@ -22,7 +22,8 @@ internal sealed class CorrespondenceQueryService(
     ICorrespondenceAccess access,
     ITaskAccess taskAccess,
     AppCalendar calendar,
-    WorkingTimeStore workingTime) : ICorrespondenceQueryService
+    WorkingTimeStore workingTime,
+    IAuditService audit) : ICorrespondenceQueryService
 {
     private Guid Me => currentUser.UserId;
     private WorkItemViewer Viewer => itemAccess.CurrentViewer;
@@ -140,7 +141,7 @@ internal sealed class CorrespondenceQueryService(
         {
             var item = r.WorkItemId is { } wi ? items.GetValueOrDefault(wi) : null;
             return new LetterListItem(r.Id, r.Reference, r.Type, r.Direction, r.Status, r.Subject, r.Party, r.LetterDate,
-                refs.GetValueOrDefault(r.ResponsibleId), item?.Confidentiality ?? Confidentiality.Internal, r.ReplyRequired, r.ReplyDueDate,
+                refs.GetValueOrDefault(r.ResponsibleId), Confidentiality.OfLetters, r.ReplyRequired, r.ReplyDueDate,
                 r.ReplyRequired && r.AnsweredAtUtc is null && CorrespondenceStatuses.IsAwaitingReply(r.Status) && r.ReplyDueDate < today,
                 r.ReplyToId is not null, item?.Reference, r.ArchivedAtUtc is not null);
         })];
@@ -164,7 +165,7 @@ internal sealed class CorrespondenceQueryService(
         if (l.TaskId is { } tid && seesTasks)
             task = await taskAccess.Visible(db.Tasks.AsNoTracking(), Viewer).Where(t => t.Id == tid)
                 .Select(t => new TaskRef(t.Id, t.Reference, t.Title, t.Status)).FirstOrDefaultAsync(ct);
-        // A reply is on the same work item as its original, so whoever sees one sees the other; Base() keeps it true by rule.
+        // Each letter has its own assigned people, so a related letter only shows to those who see it too.
         var related = await Base().Where(x => x.ReplyToId == l.Id || x.Id == l.ReplyToId).OrderBy(x => x.Id)
             .Select(x => new { IsReply = x.ReplyToId == l.Id, Ref = new LetterRef(x.Id, x.Reference, x.Subject, x.Type, x.Direction, x.Status) }).ToListAsync(ct);
         var follow = !seesTasks ? [] : await taskAccess.Visible(db.Tasks.AsNoTracking(), Viewer).Where(t => t.SourceCorrespondenceId == l.Id)
@@ -187,16 +188,22 @@ internal sealed class CorrespondenceQueryService(
         var refs = await People.RefsAsync(db, [l.ResponsibleId, l.CreatedById, .. ids], ct);
         UserReference? P(Guid? id) => id is { } x ? refs.GetValueOrDefault(x) : null;
 
-        var facts = CorrespondenceTexts.Facts(l, Me, item?.Archived == true);
+        var facts = await CorrespondenceTexts.FactsAsync(db, l, Me, item?.Archived == true, ct);
+        // FA4: the manager opened a letter they are not assigned to.
+        var fullAccess = Viewer.FullAccess && !await access.Visible(db.Letters.AsNoTracking(), Viewer.AsAssigned()).AnyAsync(x => x.Id == l.Id, ct);
+        await audit.LogAsync(AuditAction.CorrespondenceViewed, AuditOutcome.Success, CorrespondenceTexts.EntityName, l.Id.ToString(),
+            fullAccess ? $"Opened letter {l.Reference} with full access." : $"Opened letter {l.Reference}.",
+            newValues: new { l.Reference, FullAccess = fullAccess }, ct: ct);
         return new LetterDetail(l.Id, l.Reference, l.Type, l.Direction, l.Status, l.Subject, l.Party, l.PartyReference, l.LetterDate, l.Summary,
-            item?.Ref.Confidentiality ?? Confidentiality.Internal, P(l.ResponsibleId), P(l.CreatedById), l.CreatedAtUtc, l.UpdatedAtUtc, item?.Ref, task,
+            Confidentiality.OfLetters, P(l.ResponsibleId), P(l.CreatedById), l.CreatedAtUtc, l.UpdatedAtUtc, item?.Ref, task,
             related.Where(x => !x.IsReply).Select(x => x.Ref).FirstOrDefault(), [.. related.Where(x => x.IsReply).Select(x => x.Ref)],
             new LetterReplyInfo(l.ReplyRequired, l.ReplyDueDate, l.AwaitsReply && l.ReplyDueDate < today, l.AnsweredAtUtc),
-            new LetterApprovalInfo(l.Type == CorrespondenceTypes.Outgoing, P(l.ApproverId),
-                l.Status == CorrespondenceStatuses.InApproval ? l.SubmittedAtUtc : null, l.ApprovedAtUtc, lastNote),
+            new LetterApprovalInfo(!l.IsReceived, P(l.ApproverId),
+                l.Status == CorrespondenceStatuses.InApproval ? l.SubmittedAtUtc : null, l.ApprovedAtUtc, lastNote,
+                l.ApprovedAtUtc is not null && l.ApproverId == l.SubmittedById),
             l.SentOn, l.StatusReason, [.. follow.Select(f => new LetterFollowUp(f.Id, f.Reference, f.Title, f.Status, P(f.AssigneeId), f.DueDate))],
             files, l.ArchivedAtUtc is { } at ? new LetterArchiveInfo(at, P(l.ArchivedById), l.ArchiveReason) : null,
-            CorrespondencePolicy.AllowedActions(facts, Viewer), l.Version);
+            Viewer.Has(Permissions.Correspondence.Read) ? CorrespondencePolicy.AllowedActions(facts, Viewer) : [], l.Version);
     }
 
     public async Task<Result<PagedResult<ActivityItem>>> ActivityAsync(Guid id, int page, int pageSize, CancellationToken ct = default)

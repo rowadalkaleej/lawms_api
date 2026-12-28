@@ -48,6 +48,13 @@ public interface IKpiRecorder
     Task ReportStepDecidedAsync(Guid reportId, Guid? workItemId, string level, Guid approverId, bool approved, DateTime waitingSinceUtc,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// Feature 10 (09 §4): one step of a letter, credited to <paramref name="userId"/>. <paramref name="sinceUtc"/> = when that person's
+    /// clock started. An answer is also measured against the letter's reply date.
+    /// </summary>
+    Task LetterStepAsync(Letter letter, string kind, Guid userId, DateTime? sinceUtc = null, string? outcome = null, short? returns = null,
+        CancellationToken ct = default);
+
     /// <summary>Q8 "remove" for reports (F08 Q8 applied to report deletes). Returns how many went.</summary>
     Task<int> RemoveForReportsAsync(IReadOnlyCollection<Guid> reportIds, CancellationToken ct = default);
 

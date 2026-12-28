@@ -18,7 +18,8 @@ internal sealed class PermissionAdminService(
     AdminSupport support) : IPermissionAdminService
 {
     private static readonly IReadOnlyList<PermissionGroup> Catalog = [.. PermissionCatalog.Groups.Select(g => new PermissionGroup(
-        g.Key, g.NameEn, g.NameAr, [.. g.Permissions.Select(p => new PermissionItem(p.Key, p.NameEn, p.NameAr, null, null))]))];
+        g.Key, g.NameEn, g.NameAr, [.. g.Permissions.Select(p => new PermissionItem(p.Key, p.NameEn, p.NameAr, null, null,
+            Permissions.IsProtected(p.Key)))]))];
 
     public IReadOnlyList<PermissionGroup> GetCatalog() => Catalog;
 
@@ -37,6 +38,8 @@ internal sealed class PermissionAdminService(
 
     public async Task<Result> SetMatrixCellAsync(MatrixCellRequest request, CancellationToken ct = default)
     {
+        if (Permissions.IsProtected(request.Permission))
+            return PermissionErrors.Protected;
         var role = await db.Roles.FirstOrDefaultAsync(r => r.Id == request.RoleId, ct);
         if (role is null)
             return RoleErrors.NotFound;
@@ -97,6 +100,8 @@ internal sealed class PermissionAdminService(
     {
         if (currentUser.UserId == userId)
             return UserErrors.CannotModifySelf;
+        if (Permissions.IsProtected(request.Permission))
+            return PermissionErrors.Protected;
         if (!await db.Users.AnyAsync(u => u.Id == userId, ct))
             return UserErrors.NotFound;
 

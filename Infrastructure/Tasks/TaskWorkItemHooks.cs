@@ -49,7 +49,7 @@ internal sealed class TaskWorkItemHooks(
         await StopSeriesAsync(item, item.Status == WorkItemStatuses.Cancelled ? TaskSeriesStopReasons.ItemCancelled : TaskSeriesStopReasons.ItemClosed, ct);
     }
 
-    /// <summary>Q6: on a confidential / restricted item, people with open tasks there can't leave it.</summary>
+    /// <summary>Q6: on a restricted item, people with open tasks there can't leave it.</summary>
     public async Task<IReadOnlyList<string>> BlockingPeopleRemovalAsync(WorkItem item, IReadOnlyCollection<Guid> leaving, CancellationToken ct = default)
     {
         if (item.Confidentiality == Confidentiality.Internal || leaving.Count == 0)
@@ -62,7 +62,7 @@ internal sealed class TaskWorkItemHooks(
             .OrderBy(t => t.ReferenceNumber).Select(t => t.Reference).Take(50).ToListAsync(ct);
     }
 
-    /// <summary>Q5: raising to confidential / restricted adds the people of open tasks and events as members.</summary>
+    /// <summary>Q5: raising to restricted adds the people of open tasks and events as members.</summary>
     public async Task<IReadOnlyList<Guid>> PeopleToAddOnRaiseAsync(WorkItem item, string level, CancellationToken ct = default)
     {
         if (level == Confidentiality.Internal)

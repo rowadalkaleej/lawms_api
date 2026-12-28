@@ -28,8 +28,7 @@ public sealed class TaskKpiTests(LawmsApiFactory factory)
     private static readonly string[] Evaluator = [.. Employee, P.Tasks.Evaluate];
     private static readonly string[] Manager =
         [P.Inbox.Read, P.WorkItems.Read, P.WorkItems.Create, P.WorkItems.Manage, P.WorkItems.Archive, P.WorkItems.Delete,
-         P.WorkItems.CloseWithoutApproval, P.Tasks.Read, P.Tasks.Create, P.Tasks.Assign, P.Tasks.ReadAll, P.Tasks.Archive, P.Tasks.Delete,
-         P.Records.ViewConfidential];
+         P.WorkItems.CloseWithoutApproval, P.Tasks.Read, P.Tasks.Create, P.Tasks.Assign, P.Tasks.ReadAll, P.Tasks.Archive, P.Tasks.Delete];
 
     private sealed record Person(ApplicationUser User, string Token)
     {
@@ -66,7 +65,7 @@ public sealed class TaskKpiTests(LawmsApiFactory factory)
     private async Task<CreateWorkItemResponse> ItemAsync(Person owner, string level = Confidentiality.Internal, Guid[]? members = null) =>
         await OkAsync<CreateWorkItemResponse>(HttpMethod.Post, "/api/work-items", owner,
             new CreateWorkItemRequest("Lease renewal file", "Details", await LookupAsync(LookupLists.WorkItemCategories), owner.Id, members, null,
-                Priorities.Medium, level, null, null));
+                Priorities.Medium, level, null, null, OnlyMe: true));
 
     private async Task<CreateTaskResponse> TaskAsync(Person creator, Guid? itemId, Guid assignee, bool review = false, DateOnly? due = null) =>
         await OkAsync<CreateTaskResponse>(HttpMethod.Post, "/api/tasks", creator,
@@ -158,7 +157,7 @@ public sealed class TaskKpiTests(LawmsApiFactory factory)
         var item = await ItemAsync(owner, members: [supervisor.Id, worker.Id]);
         var task = await TaskAsync(owner, item.Id, worker.Id);
         await _data.ExecuteAsync(db => db.Database.ExecuteSqlAsync(
-            $"UPDATE lawms.tasks SET start_date = current_date - 10, due_date = current_date - 3, original_due_date = current_date - 3 WHERE id = {task.Id}"));
+            $"UPDATE lawms.tasks SET start_date = (now() AT TIME ZONE 'Asia/Riyadh')::date - 10, due_date = (now() AT TIME ZONE 'Asia/Riyadh')::date - 3, original_due_date = (now() AT TIME ZONE 'Asia/Riyadh')::date - 3 WHERE id = {task.Id}"));
         await FinishAsync(task, worker);
         var fact = (await FactsAsync(task.Id)).Single(f => f.Kind == KpiFactKinds.TaskFinished);
         fact.OnTime.Should().BeFalse();
@@ -275,7 +274,7 @@ public sealed class TaskKpiTests(LawmsApiFactory factory)
         var worker = await PersonAsync([.. Employee, P.Tasks.ExtendDeadline]);
         var task = await TaskAsync(lead, null, worker.Id);
         await _data.ExecuteAsync(db => db.Database.ExecuteSqlAsync(
-            $"UPDATE lawms.tasks SET start_date = current_date - 10, due_date = current_date - 3, original_due_date = current_date - 3 WHERE id = {task.Id}"));
+            $"UPDATE lawms.tasks SET start_date = (now() AT TIME ZONE 'Asia/Riyadh')::date - 10, due_date = (now() AT TIME ZONE 'Asia/Riyadh')::date - 3, original_due_date = (now() AT TIME ZONE 'Asia/Riyadh')::date - 3 WHERE id = {task.Id}"));
         await FinishAsync(task, worker);
         var asked = await OkAsync<DelayExcuseState>(HttpMethod.Post, $"/api/tasks/{task.Id}/delay-excuse", worker,
             new DelayExcuseRequest(DelayExcuseReasons.Other, "Waiting for the signed copy."));

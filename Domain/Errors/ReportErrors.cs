@@ -20,9 +20,11 @@ public static class ReportErrors
     public static readonly Error TaskNotFound = Error.BadRequest("Report.TaskNotFound", "The task doesn't exist or you don't have access to it.");
     public static readonly Error TitleInvalid = Error.BadRequest("Report.TitleInvalid", "The title must be 3 to 200 characters.");
     public static readonly Error DueInPast = Error.BadRequest("Report.DueInPast", "The due date can't be before today.");
-    public static readonly Error LevelInvalid = Error.BadRequest("Report.LevelInvalid", "Choose internal, confidential or restricted.");
+    public static readonly Error LevelInvalid = Error.BadRequest("Report.LevelInvalid", "Choose internal or restricted.");
+    /// <summary>Feature 11, 09 RR1: a restricted record names its people when it is made restricted.</summary>
+    public static readonly Error PeopleRequired = Error.BadRequest("Report.PeopleRequired", "Choose who can open this restricted report, or confirm that it is only you.");
     public static readonly Error LevelLower = Error.BadRequest("Report.LevelLower",
-        "A report can't be less confidential than its work item, and its level can only be raised.");
+        "A report can't be less strict than its work item, and its level can only be raised.");
     public static readonly Error SectionNotFound = Error.NotFound("Report.SectionNotFound", "This section was not found.");
     public static readonly Error SectionTooLong = Error.BadRequest("Report.SectionTooLong", $"A section can have at most {ReportLimits.SectionBodyMax:N0} characters.");
     public static readonly Error ReportTooLong = Error.BadRequest("Report.ReportTooLong", $"A report can have at most {ReportLimits.ReportBodyMax:N0} characters in all.");
@@ -52,7 +54,7 @@ public static class ReportErrors
     public static readonly Error VersionNotFound = Error.NotFound("Report.VersionNotFound", "This version doesn't exist.");
     public static readonly Error FollowUpExists = Error.Conflict("Report.FollowUpExists", "This recommendation already has a follow-up task.");
     public static readonly Error FollowUpNeedsItem = Error.BadRequest("Report.FollowUpNeedsItem",
-        "A follow-up of a confidential report must go on its work item, or another work item at least as confidential.");
+        "A follow-up of a restricted report must go on its work item, or another work item at least as strict.");
     public static readonly Error MentionInvalid = Error.BadRequest("Report.MentionInvalid", "You can only mention people who can see this report.");
     public static readonly Error CommentNotFound = Error.NotFound("Report.CommentNotFound", "The comment was not found.");
     public static readonly Error CommentNotEditable = Error.Forbidden("Report.CommentNotEditable", "Only the author can change this comment.");
@@ -80,11 +82,11 @@ public static class ReportErrors
         Error.Conflict("Report.DeleteBlocked", "Something linked to this report prevents deleting it.")
             with { Metadata = new Dictionary<string, object?> { ["reasons"] = reasons } };
 
-    /// <summary>RP14 (F06 T4): people on a report of a confidential / restricted item must be on the item.</summary>
+    /// <summary>RP14 (F06 T4): people on a report of a restricted item must be on the item.</summary>
     public static Error PersonNotOnItem(IReadOnlyList<Guid> people, bool canAdd) =>
         Error.BadRequest("Report.PersonNotOnItem", canAdd
-                ? "Some people are not on this confidential work item. Confirm to add them as members."
-                : "Some people are not on this confidential work item, and you can't add them. Ask the item's owner.")
+                ? "Some people are not on this restricted work item. Confirm to add them as members."
+                : "Some people are not on this restricted work item, and you can't add them. Ask the item's owner.")
             with { Metadata = new Dictionary<string, object?> { ["people"] = people, ["canAdd"] = canAdd } };
 }
 

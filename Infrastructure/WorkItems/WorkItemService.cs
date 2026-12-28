@@ -53,9 +53,13 @@ internal sealed class WorkItemService(
 
         if (!await CategoryIsActiveAsync(request.CategoryId, ct))
             return WorkItemErrors.CategoryInvalid;
-        var readers = await holders.ActiveAmongAsync(Permissions.WorkItems.Read, [request.OwnerId, .. members, .. viewers], ct);
-        if (!readers.Contains(request.OwnerId))
+        if (!(await holders.ActiveAmongAsync(Permissions.WorkItems.Read, [request.OwnerId], ct)).Contains(request.OwnerId))
             return WorkItemErrors.OwnerInvalid;
+        // RR1, RR2: a restricted item names its people now, and being named is enough to read it.
+        var restricted = request.Confidentiality == Confidentiality.Restricted;
+        if (restricted && !request.OnlyMe && !members.Concat(viewers).Append(request.OwnerId).Any(u => u != Me))
+            return WorkItemErrors.PeopleRequired;
+        var readers = await holders.AssignableAmongAsync(Permissions.WorkItems.Read, restricted, [.. members, .. viewers], ct);
         if (members.Concat(viewers).Any(id => !readers.Contains(id)))
             return WorkItemErrors.PersonInvalid;
 
@@ -262,7 +266,7 @@ internal sealed class WorkItemService(
         Activity(item, WorkItemActivityKinds.ClosureApproved, new { note = closure.DecisionNote });
         Notify(item, NotificationTypes.WorkItemClosureDecided, [item.OwnerId, closure.RequestedById], ("decision", ClosureRequestStatuses.Approved));
         NotifyStatus(item);
-        await tracker.ResolveAsync(WorkItemPendingKinds.ClosureApproval, item.Id.ToString(), Me, PendingActionOutcome.Acted, ct);
+        await tracker.ResolveAllAsync(WorkItemPendingKinds.ClosureApproval, item.Id.ToString(), PendingActionOutcome.Acted, ct);
         await tracker.ResolveAllAsync(WorkItemPendingKinds.Start, item.Id.ToString(), PendingActionOutcome.Acted, ct);
         await CloseUpdateRequestsAsync(item, WorkItemUpdateRequest.ClosedCancelled, PendingActionOutcome.Cancelled, ct);
         await FinishedAsync(item, closure.ExceptionReason ?? closure.Outcome, ct);
@@ -283,7 +287,7 @@ internal sealed class WorkItemService(
         closure!.Decide(ClosureRequestStatuses.Rejected, Me, note, Now);
         Activity(item, WorkItemActivityKinds.ClosureRejected, new { note = closure.DecisionNote });
         Notify(item, NotificationTypes.WorkItemClosureDecided, [item.OwnerId, closure.RequestedById], ("decision", ClosureRequestStatuses.Rejected));
-        await tracker.ResolveAsync(WorkItemPendingKinds.ClosureApproval, item.Id.ToString(), Me, PendingActionOutcome.Acted, ct);
+        await tracker.ResolveAllAsync(WorkItemPendingKinds.ClosureApproval, item.Id.ToString(), PendingActionOutcome.Acted, ct);
 
         return await CommitAsync(() => audit.LogAsync(AuditAction.WorkItemClosureDecided, AuditOutcome.Success, WorkItemTexts.EntityName,
             item.Id.ToString(), $"Rejected closing work item {item.Reference}.",
@@ -318,22 +322,35 @@ internal sealed class WorkItemService(
         if (!Viewer.Has(Permissions.WorkItems.Transfer)) return WorkItemErrors.NotOwner;
         if (!(await holders.ActiveAmongAsync(Permissions.WorkItems.Read, [request.NewOwnerId], ct)).Contains(request.NewOwnerId))
             return WorkItemErrors.OwnerInvalid;
+        var saved = await MoveOwnerAsync(item, request.NewOwnerId, request.Reason.Trim(), AuditAction.WorkItemOwnershipTransferred, ct);
+        return saved.IsFailure ? saved.Error : new VersionResponse(item.Version, await WarningsAsync(item, ct));
+    }
 
+    public async Task<Result> HandOverAsync(string reference, Guid newOwnerId, string reason, CancellationToken ct = default)
+    {
+        if (!Viewer.Has(Permissions.WorkItems.Transfer) || newOwnerId == Me) return HandoverErrors.NotFound;
+        var item = await Handovers.LeftBehind.WorkItems(db).Include(w => w.People).FirstOrDefaultAsync(w => w.Reference == reference, ct);
+        if (item is null) return HandoverErrors.NotFound;
+        if (!(await holders.ActiveAmongAsync(Permissions.WorkItems.Read, [newOwnerId], ct)).Contains(newOwnerId)) return HandoverErrors.NewOwnerInvalid;
+        return await MoveOwnerAsync(item, newOwnerId, reason, AuditAction.RecordHandedOver, ct);
+    }
+
+    private async Task<Result> MoveOwnerAsync(WorkItem item, Guid newOwnerId, string reason, AuditAction action, CancellationToken ct)
+    {
         var previous = item.OwnerId;
-        var moved = item.TransferTo(request.NewOwnerId, Me, Now);
+        var moved = item.TransferTo(newOwnerId, Me, Now);
         if (moved.IsFailure) return moved.Error;
 
-        Activity(item, WorkItemActivityKinds.OwnershipTransferred, new { fromUserId = previous, toUserId = item.OwnerId, reason = request.Reason.Trim() });
+        Activity(item, WorkItemActivityKinds.OwnershipTransferred, new { fromUserId = previous, toUserId = item.OwnerId, reason });
         if (item.OwnerId != Me) Notify(item, NotificationTypes.WorkItemOwnerAssigned, [item.OwnerId]);
         Notify(item, NotificationTypes.WorkItemOwnershipRemoved, [previous]);
         await tracker.ResolveAllAsync(WorkItemPendingKinds.Start, item.Id.ToString(), PendingActionOutcome.Reassigned, ct);
         await CloseUpdateRequestsAsync(item, WorkItemUpdateRequest.ClosedReassigned, PendingActionOutcome.Reassigned, ct);
         await OpenStartActionAsync(item, ct);
 
-        var saved = await CommitAsync(() => audit.LogAsync(AuditAction.WorkItemOwnershipTransferred, AuditOutcome.Success, WorkItemTexts.EntityName,
+        return await CommitAsync(() => audit.LogAsync(action, AuditOutcome.Success, WorkItemTexts.EntityName,
             item.Id.ToString(), $"Transferred work item {item.Reference}.",
-            oldValues: new { OwnerId = previous }, newValues: new { item.OwnerId, Reason = request.Reason.Trim() }, ct: ct));
-        return saved.IsFailure ? saved.Error : new VersionResponse(item.Version, await WarningsAsync(item, ct));
+            oldValues: new { OwnerId = previous }, newValues: new { item.OwnerId, Reason = reason }, ct: ct));
     }
 
     public async Task<Result<VersionResponse>> SetPeopleAsync(Guid id, SetPeopleRequest request, CancellationToken ct = default)
@@ -361,7 +378,7 @@ internal sealed class WorkItemService(
 
         var current = item.People.Where(p => p.Role is WorkItemRoles.Member or WorkItemRoles.Viewer).Select(p => p.UserId).ToHashSet();
         var newcomers = members.Concat(viewers).Where(u => !current.Contains(u)).ToList();
-        var readers = await holders.ActiveAmongAsync(Permissions.WorkItems.Read, newcomers, ct);
+        var readers = await holders.AssignableAmongAsync(Permissions.WorkItems.Read, item.Confidentiality != Confidentiality.Internal, newcomers, ct);
         if (newcomers.Any(u => !readers.Contains(u)))
             return WorkItemErrors.PersonInvalid;
 
@@ -426,6 +443,15 @@ internal sealed class WorkItemService(
         if (!lowering)
             foreach (var hook in hooks)
                 toAdd.AddRange(await hook.PeopleToAddOnRaiseAsync(item, request.Confidentiality, ct));
+        if (!lowering)   // RR1: someone is named, is already on the item, or "only me" is confirmed
+        {
+            var named = (request.MemberIds ?? []).Distinct().Where(u => !item.IsOnItem(u)).ToList();
+            if ((await holders.AssignableAmongAsync(Permissions.WorkItems.Read, true, named, ct)).Count != named.Count)
+                return WorkItemErrors.PersonInvalid;
+            toAdd.AddRange(named);
+            if (!request.OnlyMe && !item.People.Select(p => p.UserId).Concat(toAdd).Any(u => u != Me))
+                return WorkItemErrors.PeopleRequired;
+        }
         toAdd = [.. toAdd.Distinct()];
         if (item.People.Count + toAdd.Count > WorkItemLimits.MaxPeople)
             return WorkItemErrors.TooManyPeople;
@@ -763,7 +789,7 @@ internal sealed class WorkItemService(
         if (item is null) return (null, null, error);
         if (item.IsArchived) return (null, null, WorkItemErrors.Archived);
         if (closure is null) return (null, null, WorkItemErrors.NoPendingClosure);
-        if (closure.ApproverId != Me) return (null, null, WorkItemErrors.NotApprover);
+        if (closure.ApproverId != Me && !Viewer.FullAccess) return (null, null, WorkItemErrors.NotApprover);
         return (item, closure, null);
     }
 

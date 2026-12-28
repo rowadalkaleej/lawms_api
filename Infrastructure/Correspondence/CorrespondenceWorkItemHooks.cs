@@ -7,8 +7,14 @@ namespace Infrastructure.Correspondence;
 /// How letters react to their work item (03-design §10). Runs in the work item service's unit of work and never saves. Letters
 /// stay open when the item is closed or cancelled (CR16, V2), so finishing the item changes nothing here.
 /// </summary>
-internal sealed class CorrespondenceWorkItemHooks(ApplicationDbContext db) : IWorkItemCloseGuard, IWorkItemArchiveGuard, IWorkItemLifecycleHook
+internal sealed class CorrespondenceWorkItemHooks(ApplicationDbContext db) : IWorkItemCloseGuard, IWorkItemArchiveGuard, IWorkItemLifecycleHook, IDeleteGuard
 {
+    public string RecordKind => WorkItems.WorkItemTexts.SubjectKind;
+
+    /// <summary>Q20: letters are never deleted, so neither is a work item that has some.</summary>
+    public async Task<IReadOnlyList<string>> BlockersAsync(Guid recordId, CancellationToken ct = default) =>
+        await db.Letters.AnyAsync(l => l.WorkItemId == recordId, ct) ? ["has_letters"] : [];
+
     private IQueryable<Letter> Open(Guid workItemId) => db.Letters.AsNoTracking()
         .Where(l => l.WorkItemId == workItemId && l.ArchivedAtUtc == null && CorrespondenceStatuses.Open.Contains(l.Status));
 
@@ -20,7 +26,7 @@ internal sealed class CorrespondenceWorkItemHooks(ApplicationDbContext db) : IWo
 
     public Task OnFinishedAsync(WorkItem item, string reason, CancellationToken ct = default) => Task.CompletedTask;
 
-    /// <summary>On a confidential / restricted item, the responsible person and the waiting approver of an open letter can't leave.</summary>
+    /// <summary>On a restricted item, the responsible person and the waiting approver of an open letter can't leave.</summary>
     public async Task<IReadOnlyList<string>> BlockingPeopleRemovalAsync(WorkItem item, IReadOnlyCollection<Guid> leaving, CancellationToken ct = default)
     {
         if (item.Confidentiality == Confidentiality.Internal || leaving.Count == 0) return [];
@@ -41,36 +47,17 @@ internal sealed class CorrespondenceWorkItemHooks(ApplicationDbContext db) : IWo
             .Where(u => !item.IsOnItem(u))];
     }
 
-    /// <summary>The letters follow the item's level: reminder titles lose or regain the subject.</summary>
-    public async Task OnChangedAsync(WorkItem item, CancellationToken ct = default) =>
-        await CorrespondenceTexts.RetitlePendingAsync(db, await Open(item.Id).ToListAsync(ct), item.Confidentiality, ct);
+    /// <summary>Reminders of letters never hold the subject, so a new level changes nothing in them.</summary>
+    public Task OnChangedAsync(WorkItem item, CancellationToken ct = default) => Task.CompletedTask;
 
-    public async Task<IReadOnlyDictionary<string, object>> DeleteSummaryAsync(Guid workItemId, CancellationToken ct = default)
-    {
-        var letters = db.Letters.Where(l => l.WorkItemId == workItemId).Select(l => l.Id);
-        return new Dictionary<string, object>
-        {
-            ["letters"] = await letters.CountAsync(ct),
-            ["letterAttachments"] = await db.LetterAttachments.CountAsync(a => letters.Contains(a.LetterId) && a.PurgedAtUtc == null, ct),
-        };
-    }
+    // A work item with letters can't be deleted (BlockersAsync), so a delete never touches any.
+    public Task<IReadOnlyDictionary<string, object>> DeleteSummaryAsync(Guid workItemId, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyDictionary<string, object>>(new Dictionary<string, object>());
 
-    /// <summary>
-    /// Inside the delete transaction: the letters go with the item (FK cascade); remove their pending actions and notifications.
-    /// Their routings carry the item's id, so the routing hook already removes those.
-    /// </summary>
-    public async Task OnDeletingAsync(Guid workItemId, CancellationToken ct = default)
-    {
-        var subjects = (await db.Letters.Where(l => l.WorkItemId == workItemId).Select(l => l.Id).ToListAsync(ct)).Select(i => i.ToString()).ToList();
-        if (subjects.Count == 0) return;
-        await db.PendingActions.Where(p => subjects.Contains(p.SubjectId) && p.Kind.StartsWith("correspondence.")).ExecuteDeleteAsync(ct);
-        await db.Notifications.Where(n => n.SubjectKind == CorrespondenceTexts.SubjectKind && subjects.Contains(n.SubjectId!)).ExecuteDeleteAsync(ct);
-    }
+    public Task OnDeletingAsync(Guid workItemId, CancellationToken ct = default) => Task.CompletedTask;
 
-    public async Task<IReadOnlyList<string>> StorageKeysAsync(Guid workItemId, CancellationToken ct = default) =>
-        await db.LetterAttachments.AsNoTracking()
-            .Where(a => a.PurgedAtUtc == null && db.Letters.Any(l => l.Id == a.LetterId && l.WorkItemId == workItemId))
-            .Select(a => a.StorageKey).ToListAsync(ct);
+    public Task<IReadOnlyList<string>> StorageKeysAsync(Guid workItemId, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<string>>([]);
 
     /// <summary>People who handle open letters block removal instead, so nothing to do after it.</summary>
     public Task OnPeopleRemovedAsync(WorkItem item, IReadOnlyCollection<Guid> removed, CancellationToken ct = default) => Task.CompletedTask;

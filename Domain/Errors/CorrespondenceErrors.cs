@@ -33,14 +33,14 @@ public static class CorrespondenceErrors
     public static readonly Error ReplyTakesLinks = Error.BadRequest("Correspondence.LinkInvalid",
         "A reply is always on the same work item as its original. Leave the work item and task empty.");
     public static readonly Error ResponsibleInvalid = Error.BadRequest("Correspondence.ResponsibleInvalid",
-        "The responsible person must be an active user who can register correspondence and can already see this letter. On a confidential work item, add them to it first.");
+        "The responsible person must be an active user who can register correspondence. On a restricted work item, add them to it first.");
     public static readonly Error SameResponsible = Error.BadRequest("Correspondence.ResponsibleInvalid", "This person is already responsible.");
     public static readonly Error ResponsibleIsApprover = Error.BadRequest("Correspondence.ResponsibleInvalid",
         "This person is approving the letter now. Take the letter back first.");
     public static readonly Error ApproverInvalid = Error.BadRequest("Correspondence.ApproverInvalid",
-        "The approver must be an active user who can approve and can already see this letter. On a confidential work item, add them to it first.");
+        "The approver must be an active user who can approve. On a restricted work item, add them to it first.");
     public static readonly Error SelfDecision = Error.BadRequest("Correspondence.SelfDecision",
-        "Whoever registered the letter, is responsible for it or submits it can't approve it.");
+        "Whoever registered the letter, is responsible for it, submits it or changed it or its files can't approve it.");
     public static readonly Error DecisionInvalid = Error.BadRequest("Correspondence.DecisionInvalid", "Choose approve or return.");
 
     public static readonly Error ReasonRequired = Error.BadRequest("Correspondence.ReasonRequired",
@@ -48,17 +48,21 @@ public static class CorrespondenceErrors
     public static readonly Error NoteRequired = Error.BadRequest("Correspondence.NoteRequired",
         $"Say what needs to change ({CorrespondenceLimits.NoteMin} to {CorrespondenceLimits.NoteMax:N0} characters).");
     public static readonly Error FileRequired = Error.BadRequest("Correspondence.FileRequired", "Add the letter's file first.");
-    public static readonly Error ApprovalRequired = Error.Conflict("Correspondence.ApprovalRequired", "An outgoing letter must be approved before it is marked as sent.");
+    public static readonly Error ApprovalRequired = Error.Conflict("Correspondence.ApprovalRequired", "A letter must be approved before it is marked as sent.");
 
     public static readonly Error WorkItemNotOpen = Error.Conflict("Correspondence.WorkItemNotOpen", "Choose an open work item.");
+    public static readonly Error ThreadNotVisible = Error.Forbidden("Correspondence.ThreadNotVisible",
+        "This letter has replies you are not assigned to. Someone assigned to all of them must link it.");
+    public static readonly Error ReopenNeedsReplyChoice = Error.BadRequest("Correspondence.ReopenNeedsReplyChoice",
+        "Give a new reply date, or say that no reply is needed.");
     public static readonly Error AlreadyLinked = Error.Conflict("Correspondence.AlreadyLinked", "This letter is already on a work item, and that can't be changed.");
     public static readonly Error FollowUpNeedsItem = Error.BadRequest("Correspondence.FollowUpNeedsItem",
-        "Choose an open work item at least as confidential as the letter's.");
+        "Choose an open restricted work item, at least as strict as the letter.");
 
-    /// <summary>Linking to a confidential / restricted item: the people who handle the letters must join it (03-design §10).</summary>
+    /// <summary>Linking to a restricted item: the people who handle the letters must join it (03-design §10).</summary>
     public static Error PeopleNeedItem(IReadOnlyList<Guid> people, bool canAdd) =>
         Error.BadRequest("Correspondence.PeopleNeedItem", canAdd
-                ? "Some people who handle these letters are not on this confidential work item. Confirm to add them as members."
-                : "Some people who handle these letters are not on this confidential work item, and you can't add them. Ask the item's owner.")
+                ? "Some people who handle these letters are not on this restricted work item. Confirm to add them as members."
+                : "Some people who handle these letters are not on this restricted work item, and you can't add them. Ask the item's owner.")
             with { Metadata = new Dictionary<string, object?> { ["people"] = people, ["canAdd"] = canAdd } };
 }

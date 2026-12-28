@@ -85,12 +85,16 @@ public abstract class CorrespondenceTestBase(LawmsApiFactory factory)
     protected Task<LetterDetail> DetailAsync(string reference, Person who) =>
         OkAsync<LetterDetail>(HttpMethod.Get, $"/api/correspondence/{reference}", who);
 
-    /// <summary>Runs an action with the letter's current version and returns the letter after it.</summary>
-    protected async Task<LetterDetail> DoAsync(RegisterLetterResponse letter, string action, Person who, Func<uint, object> body, HttpMethod? method = null)
+    /// <summary>
+    /// Runs an action with the letter's current version and returns the letter after it, read by <paramref name="readBy"/> when the
+    /// action ends the actor's own access.
+    /// </summary>
+    protected async Task<LetterDetail> DoAsync(RegisterLetterResponse letter, string action, Person who, Func<uint, object> body, HttpMethod? method = null,
+        Person? readBy = null)
     {
         var version = await VersionAsync(letter.Id);
         await OkAsync<LetterVersionResponse>(method ?? HttpMethod.Post, Url(letter.Id, action), who, body(version));
-        return await DetailAsync(letter.Reference, who);
+        return await DetailAsync(letter.Reference, readBy ?? who);
     }
 
     protected async Task RefusedAsync(string code, RegisterLetterResponse letter, string action, Person who, Func<uint, object> body,
@@ -153,7 +157,7 @@ public abstract class CorrespondenceTestBase(LawmsApiFactory factory)
     protected Task<PagedResult<LetterListItem>> ListAsync(Person who, string query) =>
         OkAsync<PagedResult<LetterListItem>>(HttpMethod.Get, "/api/correspondence?" + query, who);
 
-    protected Task<SendRoutingResponse> ForwardAsync(Person from, Guid letterId, Person to, string purpose = RoutingPurposes.Action, bool add = false) =>
+    protected Task<SendRoutingResponse> ForwardAsync(Person from, Guid letterId, Person to, string purpose = RoutingPurposes.Action, bool add = true) =>
         OkAsync<SendRoutingResponse>(HttpMethod.Post, "/api/routings", from, new SendRoutingRequest(RoutingSubjectKinds.Correspondence, letterId, purpose,
             [to.Id], "Please look at this letter.", null, null, null, add));
 
@@ -173,7 +177,7 @@ public abstract class CorrespondenceTestBase(LawmsApiFactory factory)
     {
         var category = await LookupAsync(LookupLists.WorkItemCategories);
         return await OkAsync<CreateWorkItemResponse>(HttpMethod.Post, "/api/work-items", owner,
-            new CreateWorkItemRequest("Supplier agreement", "Details", category, owner.Id, members, null, Priorities.Medium, confidentiality, null, null));
+            new CreateWorkItemRequest("Supplier agreement", "Details", category, owner.Id, members, null, Priorities.Medium, confidentiality, null, null, OnlyMe: true));
     }
 
     protected Task<WorkItemDetail> ItemDetailAsync(string reference, Person who) =>

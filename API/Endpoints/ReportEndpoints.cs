@@ -131,7 +131,7 @@ internal sealed class ReportEndpoints : IEndpoint
             .WithSummary("People who can see the report.").Produces<IReadOnlyList<PersonOption>>();
         t.MapPost("/print-log", async (Guid id, [FromBody] PrintBody? body, ICommandHandler<LogReportPrintCommand> h, CancellationToken ct) =>
             NoContent(await h.HandleAsync(new LogReportPrintCommand(id, body?.Version), ct)))
-            .WithSummary("The print page reports that a confidential report was printed (audit).").Produces(204);
+            .WithSummary("The print page reports that a restricted report was printed (audit).").Produces(204);
 
         // archive and delete
         t.MapPost("/archive", async (Guid id, [FromBody] ReasonRequest body, ICommandHandler<ArchiveReportCommand, ReportVersionResponse> h, CancellationToken ct) =>

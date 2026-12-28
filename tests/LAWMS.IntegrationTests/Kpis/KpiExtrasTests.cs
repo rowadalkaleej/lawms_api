@@ -31,8 +31,7 @@ public sealed class KpiExtrasTests(LawmsApiFactory factory)
         [.. Employee, P.Workload.View, P.Performance.ViewTeam, P.Dashboard.View, P.Tasks.Assign, P.WorkItems.Manage];
     private static readonly string[] Manager =
         [P.Inbox.Read, P.WorkItems.Read, P.WorkItems.Create, P.WorkItems.Manage, P.WorkItems.Archive, P.WorkItems.Delete,
-         P.WorkItems.CloseWithoutApproval, P.Tasks.Read, P.Tasks.Create, P.Tasks.Assign, P.Tasks.ReadAll, P.Tasks.Archive, P.Tasks.Delete,
-         P.Records.ViewConfidential];
+         P.WorkItems.CloseWithoutApproval, P.Tasks.Read, P.Tasks.Create, P.Tasks.Assign, P.Tasks.ReadAll, P.Tasks.Archive, P.Tasks.Delete];
 
     private sealed record Person(ApplicationUser User, string Token)
     {
@@ -69,7 +68,7 @@ public sealed class KpiExtrasTests(LawmsApiFactory factory)
     private async Task<CreateWorkItemResponse> ItemAsync(Person owner, string level = Confidentiality.Internal, Guid[]? members = null) =>
         await OkAsync<CreateWorkItemResponse>(HttpMethod.Post, "/api/work-items", owner,
             new CreateWorkItemRequest("Lease renewal file", "Details", await LookupAsync(LookupLists.WorkItemCategories), owner.Id, members, null,
-                Priorities.Medium, level, null, null));
+                Priorities.Medium, level, null, null, OnlyMe: true));
 
     private async Task<CreateTaskResponse> TaskAsync(Person creator, Guid? itemId, Guid assignee, bool review = false, DateOnly? due = null) =>
         await OkAsync<CreateTaskResponse>(HttpMethod.Post, "/api/tasks", creator,
@@ -106,7 +105,7 @@ public sealed class KpiExtrasTests(LawmsApiFactory factory)
                 Priorities.Medium, complexity, null, due, 4m, null, null, false, false));
 
     private Task SetDueAsync(Guid taskId, int daysFromToday) => _data.ExecuteAsync(db => db.Database.ExecuteSqlAsync(
-        $"UPDATE lawms.tasks SET start_date = current_date - 30, due_date = current_date + {daysFromToday}, original_due_date = current_date + {daysFromToday} WHERE id = {taskId}"));
+        $"UPDATE lawms.tasks SET start_date = (now() AT TIME ZONE 'Asia/Riyadh')::date - 30, due_date = (now() AT TIME ZONE 'Asia/Riyadh')::date + {daysFromToday}, original_due_date = (now() AT TIME ZONE 'Asia/Riyadh')::date + {daysFromToday} WHERE id = {taskId}"));
 
     [Fact]
     public async Task Own_capacity_changes_the_load_level_until_removed()
@@ -162,7 +161,7 @@ public sealed class KpiExtrasTests(LawmsApiFactory factory)
     [Fact]
     public async Task Forecast_and_candidates_use_all_work_and_flag_people_outside_a_confidential_item()
     {
-        var lead = await PersonAsync([.. TeamLead, P.Records.ViewConfidential]);
+        var lead = await PersonAsync(TeamLead);
         var worker = await PersonAsync(Employee);
         var outsider = await PersonAsync(Employee);
         var t = await TaskOfAsync(lead, null, worker.Id, TaskComplexities.Complex);
@@ -176,7 +175,7 @@ public sealed class KpiExtrasTests(LawmsApiFactory factory)
         row.UndatedPoints.Should().Be(1);
         (await FailAsync(HttpMethod.Get, "/api/workload/forecast", worker)).Status.Should().Be(HttpStatusCode.Forbidden);
 
-        var secret = await ItemAsync(lead, Confidentiality.Confidential, members: [worker.Id]);
+        var secret = await ItemAsync(lead, Confidentiality.Restricted, members: [worker.Id]);
         var candidates = await OkAsync<List<AssignCandidate>>(HttpMethod.Get, $"/api/workload/candidates?workItemId={secret.Id}", lead);
         candidates.Single(c => c.Person.User.Id == worker.Id).OnItem.Should().BeTrue();
         candidates.Single(c => c.Person.User.Id == outsider.Id).OnItem.Should().BeFalse();
