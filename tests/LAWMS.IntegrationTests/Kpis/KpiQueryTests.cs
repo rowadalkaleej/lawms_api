@@ -208,6 +208,85 @@ public sealed class KpiQueryTests(LawmsApiFactory factory)
         row.DaysLate.Should().Be(4);
     }
 
+    /// <summary>The list request the web client makes from a tile link: <c>queryFromParams</c> and <c>listParams</c> in lawms_web.</summary>
+    private static string ListUrl(string link)
+    {
+        link.Should().StartWith("/work-items?");
+        return "/api" + link.Replace("&category=", "&categoryId=").Replace("&owner=", "&ownerId=") + "&pageSize=100";
+    }
+
+    [Fact]
+    public async Task Work_item_tiles_link_to_the_items_they_count()
+    {
+        var lead = await PersonAsync(TeamLead);
+        var worker = await PersonAsync(Employee);
+        var from = new DateOnly(2026, 3, 1);
+        var to = new DateOnly(2026, 3, 31);
+        Task StatusAsync(Guid id, string status, string? closedAt = null) => _data.ExecuteAsync(db => db.Database.ExecuteSqlAsync(
+            $"UPDATE lawms.work_items SET status = {status}, closed_at_utc = {closedAt}::timestamptz WHERE id = {id}"));
+        async Task<CreateWorkItemResponse> MineAsync(string status, string? closedAt = null, string level = Confidentiality.Internal)
+        {
+            var item = await ItemAsync(worker, level, level == Confidentiality.Internal ? [lead.Id] : null);
+            await StatusAsync(item.Id, status, closedAt);
+            return item;
+        }
+
+        // The period is whole days in Riyadh, both ends included.
+        var open = await MineAsync(WorkItemStatuses.Open);
+        var onHold = await MineAsync(WorkItemStatuses.OnHold);
+        await MineAsync(WorkItemStatuses.Cancelled);
+        await MineAsync(WorkItemStatuses.Closed, "2026-02-28 23:59:59+03");
+        var first = await MineAsync(WorkItemStatuses.Closed, "2026-03-01 00:00:00+03");
+        var last = await MineAsync(WorkItemStatuses.Closed, "2026-03-31 23:59:59+03");
+        await MineAsync(WorkItemStatuses.Closed, "2026-04-01 00:00:00+03");
+        await ItemAsync(lead);   // someone else's item: the person filter leaves it out of the tile and of the list
+
+        var url = $"/api/dashboard?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}&userId={worker.Id}";
+        async Task<(DashboardTile Active, DashboardTile Closed)> TilesAsync(string dashboard)
+        {
+            var tiles = (await OkAsync<Dashboard>(HttpMethod.Get, dashboard, lead)).Tiles;
+            return (tiles.Single(x => x.Code == "active_items"), tiles.Single(x => x.Code == "items_closed"));
+        }
+        async Task<PagedResult<WorkItemListItem>> ListAsync(DashboardTile tile) =>
+            await OkAsync<PagedResult<WorkItemListItem>>(HttpMethod.Get, ListUrl(tile.Link!), lead);
+
+        var (active, closed) = await TilesAsync(url);
+        active.Link.Should().Be($"/work-items?tab=active&owner={worker.Id}");
+        closed.Link.Should().Be($"/work-items?tab=closed&status=closed&closedFrom=2026-03-01&closedTo=2026-03-31&owner={worker.Id}");
+        var activeList = await ListAsync(active);
+        activeList.Items.Select(i => i.Id).Should().BeEquivalentTo([open.Id, onHold.Id]);
+        active.Value.Should().Be(activeList.TotalCount);
+        var closedList = await ListAsync(closed);
+        closedList.Items.Select(i => i.Id).Should().BeEquivalentTo([first.Id, last.Id]);
+        closed.Value.Should().Be(closedList.TotalCount);
+        (await OkAsync<WorkItemCounts>(HttpMethod.Get, ListUrl(closed.Link!).Replace("/work-items?", "/work-items/counts?"), lead)).Closed
+            .Should().Be(2, "the tab counts use the same filters");
+
+        // With a category too: every test item has its own category, so one item is left.
+        var category = await _data.QueryAsync(db => db.WorkItems.Where(w => w.Id == first.Id).Select(w => w.CategoryId).SingleAsync());
+        var (_, inCategory) = await TilesAsync($"{url}&categoryId={category}");
+        inCategory.Link.Should().Contain($"&category={category}");
+        (await ListAsync(inCategory)).Items.Should().ContainSingle(i => i.Id == first.Id);
+        inCategory.Value.Should().Be(1);
+
+        // Totals count restricted work, the list never names it: here the two differ on purpose (feature 11, 09 §1).
+        await MineAsync(WorkItemStatuses.Closed, "2026-03-15 12:00:00+03", Confidentiality.Restricted);
+        var (_, withSecret) = await TilesAsync(url);
+        withSecret.Value.Should().Be(3);
+        (await ListAsync(withSecret)).TotalCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task The_closed_period_accepts_any_date()
+    {
+        var worker = await PersonAsync(Employee);
+        await ItemAsync(worker);
+        var all = await OkAsync<PagedResult<WorkItemListItem>>(HttpMethod.Get,
+            $"/api/work-items?tab=all&ownerId={worker.Id}&closedFrom=0001-01-01&closedTo=9999-12-31", worker);
+        all.TotalCount.Should().Be(0, "an item that was never closed is in no closed period");
+        (await FailAsync(HttpMethod.Get, "/api/work-items?closedFrom=yesterday", worker)).Status.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     [Fact]
     public async Task Settings_are_validated_saved_with_a_stamp_and_audited()
     {
