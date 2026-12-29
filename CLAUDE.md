@@ -47,7 +47,8 @@ Request flow for one endpoint:
    wrapped by decorators: Logging (outer) → Validation → handler. There is no MediatR.
 3. Handlers call service interfaces in `Application/Interfaces`; the implementations with the EF Core and
    business logic live in `Infrastructure` (`Services/` for identity and admin, one folder per later feature:
-   `WorkItems/`, `Tasks/`, `Routings/`, `Kpis/`, `Reports/`, `Correspondence/`, `Notifications/`).
+   `WorkItems/`, `Tasks/`, `Routings/`, `Kpis/`, `Reports/`, `Correspondence/`,
+   `Documents/`, `Handovers/`, `Notifications/`).
 4. Pure rules with no I/O sit in `Domain/Services` (`*Policy`, `PermissionResolver`, `KpiMath`, …), error
    values in `Domain/Errors`, fixed values and catalogs in `Domain/Constants`.
 
