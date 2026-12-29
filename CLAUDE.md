@@ -47,12 +47,34 @@ Request flow for one endpoint:
    wrapped by decorators: Logging (outer) → Validation → handler. There is no MediatR.
 3. Handlers call service interfaces in `Application/Interfaces`; the implementations with the EF Core and
    business logic live in `Infrastructure` (`Services/` for identity and admin, one folder per later feature:
-   `WorkItems/`, `Tasks/`, `Routings/`, `Kpis/`, `Reports/`, `Correspondence/`, `Notifications/`).
+   `WorkItems/`, `Tasks/`, `Routings/`, `Kpis/`, `Reports/`, `Correspondence/`, `Documents/`, `Notifications/`).
 4. Pure rules with no I/O sit in `Domain/Services` (`*Policy`, `PermissionResolver`, `KpiMath`, …), error
    values in `Domain/Errors`, fixed values and catalogs in `Domain/Constants`.
 
 Failures are values, not exceptions: `Result` / `Error` (SharedKernel) become RFC 9457 ProblemDetails with a
-`code` extension in `API/Infrastructure/CustomResults.cs`. The web client switches on that `code`.
+`code` extension in `API/Infrastructure/CustomResults.cs`. The web client translates that `code`
+(`errors.<code>` in its `ar.json` / `en.json`), so a new error code needs both texts there.
+
+### One write = one unit of work
+
+The order in a service is: change the entities → `INotificationPublisher.Publish` → KPI recorder / hooks →
+`IAuditService.LogAsync` **last**.
+
+- `Publish` only adds an outbox row; `NotificationDispatcher` sends it after the commit.
+- `IKpiRecorder` and the lifecycle hooks add to the caller's unit of work and do not save (the exception is
+  `OnAccessChangedAsync`, which runs after the save, in the same transaction).
+- `LogAsync` calls `SaveChanges`, so it also saves everything still pending.
+- Editable records carry a row version; clients send it back as `version`.
+
+### Modules react to each other through interfaces
+
+A work item or task never calls later modules directly. They register `IWorkItemLifecycleHook`,
+`ITaskLifecycleHook`, `IWorkItemCloseGuard`, `IWorkItemArchiveGuard`, `IDeleteGuard` (legal hold) and
+`ICalendarSource` in `Infrastructure/DependencyInjection.cs`. The registration order matters there: tasks, then
+routings, then KPIs, so that KPI facts see the tasks a close has already cancelled.
+
+A new table with a `storage_key` must be added to `Infrastructure/WorkItems/AttachmentMaintenance.cs`: the
+orphan cleanup deletes every file whose owner table is not listed.
 
 ### Authorization
 
@@ -63,6 +85,15 @@ Failures are values, not exceptions: `Result` / `Error` (SharedKernel) become RF
   metadata, or be marked `SelfScopedAttribute` / `AnyAuthenticatedUserAttribute`. `ValidateEndpointPermissions`
   and `ValidateNoDuplicateRoutes` run at startup and throw otherwise, so a forgotten gate fails every
   integration test.
+- A permission opens the module, not every record. Each module has one visibility rule, `IWorkItemAccess`,
+  `ITaskAccess`, `IReportAccess`, `ICorrespondenceAccess` or `IDocumentAccess`: every list, count, search and
+  detail goes through its `Visible(...)`. A hidden record answers like a missing one.
+- Restricted records are for the people assigned to them and for holders of `records.full_access` (system role
+  manager only, never granted on the permission screens). `AssignedRecordHandler` lets an assigned person read
+  that one record without the module's read permission. A per-user denial wins over all of this.
+- The `*Policy` classes in `Domain/Services` compute the `allowedActions` returned to the client, and the
+  services check the same functions before acting. For documents the visibility rule exists twice, in SQL
+  (`DocumentVisibility`) and in `DocumentPolicy.CanSee`: change both.
 - Effective permissions = role grants plus per-user grant / deny overrides (`PermissionResolver`). A
   permission stamp is cached in memory; a stale one answers 401 `permissions_changed` and the client refreshes.
 - Refresh tokens rotate, live in a `SameSite=Strict` cookie on `/api/auth`, and reuse of a rotated token is
