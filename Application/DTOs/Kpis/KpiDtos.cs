@@ -147,7 +147,9 @@ public sealed record LetterReport(KpiPeriod Period, LetterReportRow Team, IReadO
 
 public sealed record OverviewTeam(int Overloaded, int OverdueTotal, int ReviewsWaiting);
 
-public sealed record OverviewKpis(WorkloadRow Load, int DueSoon, KpiRate OnTimeRate, decimal? OnTimeTarget, int ReviewsWaiting, OverviewTeam? Team)
+/// <param name="DueSoonDays">The KPI setting that <c>DueSoon</c> was counted with.</param>
+public sealed record OverviewKpis(WorkloadRow Load, int DueSoon, int DueSoonDays, KpiRate OnTimeRate, decimal? OnTimeTarget, int ReviewsWaiting,
+    OverviewTeam? Team)
 {
     /// <summary>Feature 09 (Q27): open reports (draft / in approval) where I am author or contributor; null without reports.read.</summary>
     public int? MyReportsInPreparation { get; init; }
