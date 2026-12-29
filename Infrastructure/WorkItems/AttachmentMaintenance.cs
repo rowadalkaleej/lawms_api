@@ -279,6 +279,12 @@ internal static class DeletedRecordFiles
         return doc.RootElement.TryGetProperty(name, out var v) && v.TryGetInt32(out var n) ? n : 0;
     }
 
+    public static string? Text(string summary, string name)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(summary);
+        return doc.RootElement.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
+    }
+
     public static long Long(string summary, string name)
     {
         using var doc = System.Text.Json.JsonDocument.Parse(summary);

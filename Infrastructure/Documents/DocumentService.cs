@@ -23,6 +23,8 @@ internal sealed partial class DocumentService(
     DocumentRecords records,
     DocumentReferenceGenerator references,
     DocumentSends sends,
+    DocumentRemoval removal,
+    IPasswordConfirmation passwords,
     IFileValidationPipeline pipeline,
     IAttachmentFileStore files,
     IWorkItemAttachmentService itemFiles,

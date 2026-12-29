@@ -659,5 +659,31 @@ public sealed class DeletedRecord
         FilesPurgedAtUtc = hasFiles ? null : nowUtc,
     };
 
+    /// <summary>
+    /// Tombstone of a document (feature 11, 03-design §9). The title is kept only when the document was internal, record included. One that
+    /// goes with its record and was never archived itself takes the record's archive date, person and reason (RV1).
+    /// </summary>
+    public static DeletedRecord ForDocument(Document document, string level, string? categoryCode, string summaryJson, Guid deletedBy, string reason,
+        DateTime nowUtc, (DateTime AtUtc, Guid ById, string Reason)? recordArchive) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        RecordKind = "document",
+        RecordId = document.Id,
+        Reference = document.Reference,
+        Title = level == Constants.Confidentiality.Internal ? document.Title : null,
+        Confidentiality = level,
+        CategoryCode = categoryCode,
+        CreatedAtUtc = document.CreatedAtUtc,
+        CreatedById = document.CreatedById,
+        ArchivedAtUtc = document.ArchivedAtUtc ?? recordArchive?.AtUtc ?? nowUtc,
+        ArchivedById = document.ArchivedById ?? recordArchive?.ById ?? deletedBy,
+        ArchiveReason = document.ArchiveReason ?? recordArchive?.Reason ?? string.Empty,
+        DeletedAtUtc = nowUtc,
+        DeletedById = deletedBy,
+        DeleteReason = reason.Trim(),
+        Summary = summaryJson,
+        FilesPurgedAtUtc = null,   // a document always has a version, and so a file
+    };
+
     public void MarkFilesPurged(DateTime nowUtc) => FilesPurgedAtUtc = nowUtc;
 }

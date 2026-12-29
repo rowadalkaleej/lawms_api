@@ -518,11 +518,15 @@ internal sealed partial class ReportService
         var comments = await db.ReportComments.CountAsync(c => c.ReportId == id, ct);
         var followUps = l.Report.Recommendations.Count(x => x.FollowUpTaskId is not null);
         var (facts, _) = await kpis.CountForReportsAsync([id], ct);
-        return new ReportDeletePreview(versions, attachments, comments, followUps, facts, l.Report.DeleteAvailableFrom(settings.DeleteAfterArchiveDays)!.Value);
+        return new ReportDeletePreview(versions, attachments, comments, followUps, facts, l.Report.DeleteAvailableFrom(settings.DeleteAfterArchiveDays)!.Value,
+            await documents.CountAsync(DocumentLinkKinds.Report, id, ct));
     }
 
     /// <summary>Permanent delete of an archived report (F05 D-rules): wait, typed reference, password, guards, tombstone, KPI choice.</summary>
-    public async Task<Result> DeleteAsync(Guid id, DeleteReportRequest r, CancellationToken ct = default)
+    public Task<Result> DeleteAsync(Guid id, DeleteReportRequest r, CancellationToken ct = default) =>
+        documents.GuardedAsync(DocumentLinkKinds.Report, id, () => DeleteCoreAsync(id, r, ct), ReportErrors.DeleteBlocked, ct);
+
+    private async Task<Result> DeleteCoreAsync(Guid id, DeleteReportRequest r, CancellationToken ct)
     {
         if (!ValidText(r.Reason, ReportLimits.ReasonMin, ReportLimits.ReasonMax)) return ReportErrors.ReasonRequired;
         if (!KpiHistoryChoices.IsValid(r.KpiHistory)) return KpiErrors.HistoryChoiceInvalid;
@@ -550,6 +554,7 @@ internal sealed partial class ReportService
         foreach (var guard in deleteGuards.Where(g => g.RecordKind == ReportTexts.SubjectKind))
             blockers.AddRange(await guard.BlockersAsync(id, ct));
         if (blockers.Count > 0) return ReportErrors.DeleteBlocked(blockers);
+        if (await documents.HasHiddenAsync(DocumentLinkKinds.Report, id, ct)) return DocumentErrors.HasHiddenDocuments;
 
         var reason = r.Reason!.Trim();
         var subjectId = id.ToString();
@@ -570,10 +575,12 @@ internal sealed partial class ReportService
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
             db.ChangeTracker.Clear();
+            if (await documents.HasHiddenAsync(DocumentLinkKinds.Report, id, ct)) return DocumentErrors.HasHiddenDocuments;   // added since
             await db.PendingActions.Where(p => p.SubjectId == subjectId && p.Kind.StartsWith("report.")).ExecuteDeleteAsync(ct);
             await db.Notifications.Where(n => n.SubjectKind == ReportTexts.SubjectKind && n.SubjectId == subjectId).ExecuteDeleteAsync(ct);
             var kpiRemoved = kpiHistory == KpiHistoryChoices.Remove ? await kpis.RemoveForReportsAsync([id], ct) : 0;
             await ReportRoutingCleanup.RemoveAsync(db, [id], ct);
+            await documents.DeleteForRecordsAsync(DocumentLinkKinds.Report, id, reason, ct);
             var removed = await db.Reports.Where(x => x.Id == id && x.ArchivedAtUtc != null).ExecuteDeleteAsync(ct);
             if (removed == 0) return ReportErrors.NotFound;
             tombstone.RecordKpiChoice(kpiHistory, kpiRemoved);

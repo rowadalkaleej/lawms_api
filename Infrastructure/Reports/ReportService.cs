@@ -40,6 +40,7 @@ internal sealed partial class ReportService(
     IAuditService audit,
     IPasswordConfirmation passwords,
     IEnumerable<IDeleteGuard> deleteGuards,
+    Documents.DocumentRecordHooks documents,
     IAttachmentFileStore files,
     ILogger<ReportService> logger,
     TimeProvider time) : IReportService

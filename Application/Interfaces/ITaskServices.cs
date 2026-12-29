@@ -39,8 +39,11 @@ public interface IWorkItemLifecycleHook
     /// <summary>Counts for the tombstone summary, read before the item is deleted.</summary>
     Task<IReadOnlyDictionary<string, object>> DeleteSummaryAsync(Guid workItemId, CancellationToken ct = default);
 
-    /// <summary>Inside the delete transaction, before the item row goes: remove the module's pending actions and notifications.</summary>
-    Task OnDeletingAsync(Guid workItemId, CancellationToken ct = default);
+    /// <summary>
+    /// Inside the delete transaction, before the item row goes: remove the module's pending actions and notifications.
+    /// <paramref name="reason"/>: why the item is deleted (feature 11: its documents get their own tombstones).
+    /// </summary>
+    Task OnDeletingAsync(Guid workItemId, string reason, CancellationToken ct = default);
 
     /// <summary>Files of the module under the item, deleted after the item's delete commits.</summary>
     Task<IReadOnlyList<string>> StorageKeysAsync(Guid workItemId, CancellationToken ct = default);
@@ -67,8 +70,8 @@ public interface ITaskLifecycleHook
     /// <summary>The task was given to someone else (<paramref name="viaRouting"/>: by an inbox transfer).</summary>
     Task OnReassignedAsync(WorkTask task, Guid? previousAssignee, bool viaRouting, CancellationToken ct = default);
 
-    /// <summary>Inside the delete transaction, before the task rows go.</summary>
-    Task OnDeletingAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken ct = default);
+    /// <summary>Inside the delete transaction, before the task rows go. <paramref name="reason"/>: why the task is deleted.</summary>
+    Task OnDeletingAsync(IReadOnlyCollection<Guid> taskIds, string reason, CancellationToken ct = default);
 }
 
 /// <summary>Task writes (03-design §5–§10). One commit per call: change → activity → publish → track → audit last.</summary>

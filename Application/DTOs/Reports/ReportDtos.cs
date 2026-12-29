@@ -167,4 +167,5 @@ public sealed record FollowUpResponse(Guid TaskId, string TaskReference);
 
 public sealed record DeleteReportRequest(string? Reason, string? ConfirmReference, string? Password, string? KpiHistory = null);
 
-public sealed record ReportDeletePreview(int Versions, int Attachments, int Comments, int FollowUps, int KpiFacts, DateOnly DeleteAvailableFrom);
+/// <param name="Documents">Documents that go with the report (feature 11), counting those the caller can open.</param>
+public sealed record ReportDeletePreview(int Versions, int Attachments, int Comments, int FollowUps, int KpiFacts, DateOnly DeleteAvailableFrom, int Documents = 0);

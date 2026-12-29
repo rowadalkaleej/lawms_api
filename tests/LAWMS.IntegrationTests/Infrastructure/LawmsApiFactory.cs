@@ -64,8 +64,25 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.AddSingleton<Application.Abstractions.Email.IEmailSender>(Emails);
             services.RemoveAll<Application.Abstractions.Files.IVirusScanner>();
             services.AddSingleton<Application.Abstractions.Files.IVirusScanner>(Scanner);
+            // Registered last, so it is asked after every real guard: what happens here is too late for them (feature 11, 07 §1).
+            foreach (var kind in new[] { "work_item", "task", "report" })
+                services.AddSingleton<Application.Interfaces.IDeleteGuard>(new LateGuard(kind, () => AfterDeleteGuards));
             ConfigureTestServices(services);
         });
+    }
+
+    /// <summary>Test-only: runs between the delete guards of a record and its delete transaction. Reset it to null afterwards.</summary>
+    public Func<Guid, Task>? AfterDeleteGuards { get; set; }
+
+    private sealed class LateGuard(string kind, Func<Func<Guid, Task>?> action) : Application.Interfaces.IDeleteGuard
+    {
+        public string RecordKind => kind;
+
+        public async Task<IReadOnlyList<string>> BlockersAsync(Guid recordId, CancellationToken ct = default)
+        {
+            if (action() is { } run) await run(recordId);
+            return [];
+        }
     }
 
     /// <summary>Extra test-only services (the performance tests add a query-plan recorder).</summary>

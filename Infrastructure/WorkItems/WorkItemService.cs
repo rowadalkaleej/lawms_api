@@ -32,6 +32,7 @@ internal sealed class WorkItemService(
     IAuditService audit,
     IPasswordConfirmation passwords,
     IEnumerable<IDeleteGuard> deleteGuards,
+    Documents.DocumentRecordHooks documents,
     IAttachmentFileStore files,
     ILogger<WorkItemService> logger,
     TimeProvider time) : IWorkItemService
@@ -639,9 +640,13 @@ internal sealed class WorkItemService(
     /// <summary>
     /// Permanent delete (11 §6): archived long enough, typed reference, password step-up, guards; then one transaction that
     /// writes the tombstone, removes the item (children cascade), its pending actions and in-app notifications, and audits.
-    /// Files are deleted after commit; the maintenance job finishes any that failed.
+    /// Files are deleted after commit; the maintenance job finishes any that failed. Its documents go with it, unless one is under
+    /// legal hold (feature 11).
     /// </summary>
-    public async Task<Result> DeleteAsync(Guid id, DeleteWorkItemRequest request, CancellationToken ct = default)
+    public Task<Result> DeleteAsync(Guid id, DeleteWorkItemRequest request, CancellationToken ct = default) =>
+        documents.GuardedAsync(DocumentLinkKinds.WorkItem, id, () => DeleteCoreAsync(id, request, ct), WorkItemErrors.DeleteBlocked, ct);
+
+    private async Task<Result> DeleteCoreAsync(Guid id, DeleteWorkItemRequest request, CancellationToken ct)
     {
         if (!ValidText(request.Reason, WorkItemLimits.ReasonMin, WorkItemLimits.ReasonMax))
             return WorkItemErrors.ReasonRequired;
@@ -669,6 +674,7 @@ internal sealed class WorkItemService(
         foreach (var guard in deleteGuards.Where(g => g.RecordKind == WorkItemTexts.SubjectKind))
             blockers.AddRange(await guard.BlockersAsync(item.Id, ct));
         if (blockers.Count > 0) return WorkItemErrors.DeleteBlocked(blockers);
+        if (await documents.HasHiddenAsync(DocumentLinkKinds.WorkItem, id, ct)) return DocumentErrors.HasHiddenDocuments;
 
         // Everything the tombstone and the messages need, read before the rows go.
         var reason = request.Reason!.Trim();
@@ -705,10 +711,11 @@ internal sealed class WorkItemService(
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
             db.ChangeTracker.Clear();
+            if (await documents.HasHiddenAsync(DocumentLinkKinds.WorkItem, id, ct)) return DocumentErrors.HasHiddenDocuments;   // added since
             await db.PendingActions.Where(p => p.SubjectId == subjectId && p.Kind.StartsWith("work_item.")).ExecuteDeleteAsync(ct);
             await db.Notifications.Where(n => n.SubjectKind == WorkItemTexts.SubjectKind && n.SubjectId == subjectId).ExecuteDeleteAsync(ct);
             foreach (var hook in hooks)
-                await hook.OnDeletingAsync(id, ct);
+                await hook.OnDeletingAsync(id, reason, ct);
             // Q8: the facts of the item, its tasks and their routings go in this transaction, or stay with their level snapshot.
             var kpiRemoved = kpiHistory == KpiHistoryChoices.Remove ? await kpis.RemoveForWorkItemAsync(id, ct) : 0;
             var removed = await db.WorkItems.Where(w => w.Id == id && w.ArchivedAtUtc != null).ExecuteDeleteAsync(ct);

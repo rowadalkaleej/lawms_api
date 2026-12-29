@@ -78,7 +78,7 @@ internal sealed class RoutingRecordHooks(
         new Dictionary<string, object> { ["routingCount"] = await db.Routings.CountAsync(r => r.WorkItemId == workItemId, ct) };
 
     /// <summary>Routings go with the item (FK cascade); their reminders and notifications are removed here.</summary>
-    public async Task OnDeletingAsync(Guid workItemId, CancellationToken ct = default) =>
+    public async Task OnDeletingAsync(Guid workItemId, string reason, CancellationToken ct = default) =>
         await RemoveTracesAsync(db.Routings.Where(r => r.WorkItemId == workItemId).Select(r => r.Id), ct);
 
     public Task<IReadOnlyList<string>> StorageKeysAsync(Guid workItemId, CancellationToken ct = default) =>
@@ -122,7 +122,7 @@ internal sealed class RoutingRecordHooks(
     }
 
     /// <summary>Standalone tasks have no item FK to cascade: remove their sends (routings cascade) and traces.</summary>
-    public async Task OnDeletingAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken ct = default)
+    public async Task OnDeletingAsync(IReadOnlyCollection<Guid> taskIds, string reason, CancellationToken ct = default)
     {
         var ids = taskIds.ToList();
         await RemoveTracesAsync(db.Routings.Where(r => r.SubjectKind == RoutingSubjectKinds.Task && ids.Contains(r.SubjectId)).Select(r => r.Id), ct);

@@ -22,7 +22,8 @@ public sealed record TaskListItem(
     bool Overdue, DateTime? CompletedAt, bool IsSubtask, int OpenSubtasks, ChecklistProgress Checklist, bool Recurring,
     DateTime? ReleaseAt, bool IsArchived, uint Version);
 
-public sealed record TaskArchiveInfo(DateTime ArchivedAt, UserReference? ArchivedBy, string? Reason, DateOnly DeleteAvailableFrom);
+/// <param name="Documents">Documents that go with the task and its subtasks when it is deleted (feature 11), counting those the caller can open.</param>
+public sealed record TaskArchiveInfo(DateTime ArchivedAt, UserReference? ArchivedBy, string? Reason, DateOnly DeleteAvailableFrom, int Documents = 0);
 
 public sealed record TaskDetail(
     Guid Id, string Reference, string Title, string? Description, string Status, string Priority, string Complexity, CategoryRef Type,

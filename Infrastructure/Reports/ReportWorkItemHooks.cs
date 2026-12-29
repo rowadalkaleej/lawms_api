@@ -106,7 +106,7 @@ internal sealed class ReportWorkItemHooks(
     }
 
     /// <summary>Inside the delete transaction: the reports go with the item (FK cascade); remove their pending actions, notifications, routings.</summary>
-    public async Task OnDeletingAsync(Guid workItemId, CancellationToken ct = default)
+    public async Task OnDeletingAsync(Guid workItemId, string reason, CancellationToken ct = default)
     {
         var ids = await db.Reports.Where(r => r.WorkItemId == workItemId).Select(r => r.Id).ToListAsync(ct);
         if (ids.Count == 0) return;

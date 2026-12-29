@@ -43,7 +43,7 @@ internal sealed class KpiRecordHooks(ApplicationDbContext db, IKpiRecorder recor
     /// The item row is about to go: kept facts take the item's last level as their snapshot (K12), so rule V still hides
     /// restricted history. Removal ("remove", Q8) is done by the delete command, which knows the choice.
     /// </summary>
-    public async Task OnDeletingAsync(Guid workItemId, CancellationToken ct = default)
+    public async Task OnDeletingAsync(Guid workItemId, string reason, CancellationToken ct = default)
     {
         var level = await db.WorkItems.Where(w => w.Id == workItemId).Select(w => w.Confidentiality).FirstOrDefaultAsync(ct);
         if (level is null) return;
@@ -66,5 +66,5 @@ internal sealed class KpiRecordHooks(ApplicationDbContext db, IKpiRecorder recor
         recorder.TaskAssignedAsync(task, ct);
 
     /// <summary>Standalone task facts are internal; nothing to snapshot. Removal is done by the delete command (Q8).</summary>
-    public Task OnDeletingAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken ct = default) => Task.CompletedTask;
+    public Task OnDeletingAsync(IReadOnlyCollection<Guid> taskIds, string reason, CancellationToken ct = default) => Task.CompletedTask;
 }

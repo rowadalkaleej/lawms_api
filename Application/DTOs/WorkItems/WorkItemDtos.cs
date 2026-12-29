@@ -24,7 +24,8 @@ public sealed record ClosureRequestDto(
 
 public sealed record UpdateRequestDto(Guid Id, UserReference RequestedBy, string? Message, DateTime RequestedAt);
 
-public sealed record WorkItemArchiveInfo(DateTime ArchivedAt, UserReference? ArchivedBy, string? Reason, DateOnly DeleteAvailableFrom);
+/// <param name="Documents">Documents that go with the item when it is deleted (feature 11), counting those the caller can open.</param>
+public sealed record WorkItemArchiveInfo(DateTime ArchivedAt, UserReference? ArchivedBy, string? Reason, DateOnly DeleteAvailableFrom, int Documents = 0);
 
 public sealed record WorkItemDetail(
     Guid Id, string Reference, uint Version, string Title, string? Description, CategoryRef Category,
@@ -171,7 +172,9 @@ public sealed record DeleteWorkItemRequest(string? Reason, string? ConfirmRefere
 
 public sealed record DeletedFile(string Sha256, long Size);
 
-public sealed record DeletedRecordSummary(int People, int Comments, int Updates, int Attachments, long Bytes, IReadOnlyList<DeletedFile> Files);
+/// <param name="DeletedWith">Reference of the record a document was deleted with (feature 11).</param>
+public sealed record DeletedRecordSummary(int People, int Comments, int Updates, int Attachments, long Bytes, IReadOnlyList<DeletedFile> Files,
+    string? DeletedWith = null);
 
 public sealed record DeletedRecordItem(
     Guid Id, string RecordKind, string Reference, string? Title, string Confidentiality, DateTime DeletedAt, UserReference? DeletedBy,

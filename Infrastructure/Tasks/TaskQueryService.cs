@@ -28,7 +28,8 @@ internal sealed class TaskQueryService(
     IEnumerable<IWorkItemLifecycleHook> hooks,
     IReportAccess reports,
     ICorrespondenceAccess correspondence,
-    IAuditService audit) : ITaskQueryService
+    IAuditService audit,
+    Documents.DocumentRecordHooks documents) : ITaskQueryService
 {
     private static readonly IReadOnlyList<LabeledOption> PriorityLabels =
     [
@@ -410,7 +411,8 @@ internal sealed class TaskQueryService(
             [.. task.Checklist.OrderBy(c => c.Position).Select(c => new ChecklistItemDto(c.Id, c.Position, c.Text, c.IsDone, P(c.DoneById), c.DoneAtUtc))],
             subtasks, series, task.ReleaseAtUtc, task.ReleasedAtUtc, counts.Files, counts.Comments,
             task.ArchivedAtUtc is { } at
-                ? new TaskArchiveInfo(at, P(task.ArchivedById), task.ArchiveReason, task.DeleteAvailableFrom(settings.DeleteAfterArchiveDays)!.Value)
+                ? new TaskArchiveInfo(at, P(task.ArchivedById), task.ArchiveReason, task.DeleteAvailableFrom(settings.DeleteAfterArchiveDays)!.Value,
+                    await documents.CountAsync(DocumentLinkKinds.Task, task.Id, ct))
                 : null,
             allowed, warnings, task.Version) { SourceReport = source, SourceCorrespondence = letter };
     }

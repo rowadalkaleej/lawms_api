@@ -268,7 +268,7 @@ public static class DependencyInjection
         return services;
     }
 
-    /// <summary>Feature 11: documents and their versions.</summary>
+    /// <summary>Feature 11: documents and their versions, legal hold, and what happens to them when their record is deleted.</summary>
     private static IServiceCollection AddDocuments(this IServiceCollection services)
     {
         services.AddScoped<IDocumentAccess, Documents.DocumentVisibility>();
@@ -278,6 +278,14 @@ public static class DependencyInjection
         services.AddScoped<Application.Abstractions.Notifications.INotificationSubjectAccess, Documents.DocumentNotificationSubjectAccess>();
         services.AddScoped<IDocumentService, Documents.DocumentService>();
         services.AddScoped<IDocumentQueryService, Documents.DocumentQueryService>();
+
+        // legal hold and delete: one guard per kind of record (C1), and the hooks that delete documents with their record (C2)
+        services.AddScoped<Documents.DocumentRemoval>();
+        services.AddScoped<Documents.DocumentRecordHooks>();
+        services.AddScoped<IWorkItemLifecycleHook>(sp => sp.GetRequiredService<Documents.DocumentRecordHooks>());
+        services.AddScoped<ITaskLifecycleHook>(sp => sp.GetRequiredService<Documents.DocumentRecordHooks>());
+        foreach (var kind in new[] { DocumentLinkKinds.WorkItem, DocumentLinkKinds.Task, DocumentLinkKinds.Report })
+            services.AddScoped<IDeleteGuard>(sp => new Documents.DocumentDeleteGuard(kind, sp.GetRequiredService<Documents.DocumentRecordHooks>()));
         return services;
     }
 
