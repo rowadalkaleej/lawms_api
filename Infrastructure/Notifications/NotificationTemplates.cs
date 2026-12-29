@@ -456,11 +456,11 @@ internal static class NotificationTemplates
                     ar ? $"ألغى {Actor(c)} {Co(c)}." : $"{Actor(c)} cancelled {Co(c)}.", c.SubjectLink, null);
             // ── feature 11: documents (03-design §12). Reasons, notes and file names never travel; titles only for internal documents. ──
             case NotificationTypes.DocumentVersionAdded:
-                return (ar ? $"أُضيفت النسخة {Get(c, "number")} إلى {Dc(c)}" : $"Version {Get(c, "number")} was added to {Dc(c)}",
-                    ar ? $"أضاف {Actor(c)} نسخة جديدة إلى {Dc(c)}." : $"{Actor(c)} added a new version to {Dc(c)}.", c.SubjectLink, null);
+                return (ar ? $"أُضيف الإصدار {Get(c, "number")} إلى {Dc(c)}" : $"Version {Get(c, "number")} was added to {Dc(c)}",
+                    ar ? $"أضاف {Actor(c)} إصدارًا جديدًا إلى {Dc(c)}." : $"{Actor(c)} added a new version to {Dc(c)}.", c.SubjectLink, null);
             case NotificationTypes.DocumentApproved:
-                return (ar ? $"اعتُمدت النسخة {Get(c, "number")} من {Dc(c)}" : $"Version {Get(c, "number")} of {Dc(c)} was approved",
-                    ar ? $"اعتمد {Actor(c)} النسخة التي رفعتها." : $"{Actor(c)} approved the version you uploaded.", c.SubjectLink, null);
+                return (ar ? $"اعتُمد الإصدار {Get(c, "number")} من {Dc(c)}" : $"Version {Get(c, "number")} of {Dc(c)} was approved",
+                    ar ? $"اعتمد {Actor(c)} الإصدار الذي رفعته." : $"{Actor(c)} approved the version you uploaded.", c.SubjectLink, null);
             case NotificationTypes.DocumentHoldPlaced:
                 return (ar ? $"وُضع الحجز النظامي على {Dc(c)}" : $"{Cap(Dc(c))} is under legal hold",
                     ar ? $"وضع {Actor(c)} الحجز النظامي على {Dc(c)}. لا يمكن حذفه حتى يُرفع الحجز."

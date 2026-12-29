@@ -800,8 +800,8 @@ public class DocumentDomainTests
             "Test Employee", "موظف تجريبي", "/documents/DOC-2026-0001", "DOC-2026-0001", Now, "https://legal.example"));
 
     [Theory]
-    [InlineData("document.version_added", "Version 2 was added to document DOC-2026-0001 · Example agreement", "أُضيفت النسخة 2 إلى المستند DOC-2026-0001 · Example agreement")]
-    [InlineData("document.approved", "Version 2 of document DOC-2026-0001 · Example agreement was approved", "اعتُمدت النسخة 2 من المستند DOC-2026-0001 · Example agreement")]
+    [InlineData("document.version_added", "Version 2 was added to document DOC-2026-0001 · Example agreement", "أُضيف الإصدار 2 إلى المستند DOC-2026-0001 · Example agreement")]
+    [InlineData("document.approved", "Version 2 of document DOC-2026-0001 · Example agreement was approved", "اعتُمد الإصدار 2 من المستند DOC-2026-0001 · Example agreement")]
     [InlineData("document.hold_placed", "Document DOC-2026-0001 · Example agreement is under legal hold", "وُضع الحجز النظامي على المستند DOC-2026-0001 · Example agreement")]
     [InlineData("document.hold_released", "Legal hold released on document DOC-2026-0001 · Example agreement", "رُفع الحجز النظامي عن المستند DOC-2026-0001 · Example agreement")]
     [InlineData("document.person_added", "You were given access to document DOC-2026-0001", "مُنحت حق الاطلاع على المستند DOC-2026-0001")]
@@ -812,6 +812,20 @@ public class DocumentDomainTests
         Assert.Equal("/documents/DOC-2026-0001", Render(type, false, Internal).Link);
         Assert.Contains("Test Employee", Render(type, false, Internal).Body);
         Assert.Contains("موظف تجريبي", Render(type, true, Internal).Body);
+    }
+
+    /// <summary>One Arabic word for a version everywhere, the one the screens use: "إصدار" (owner, 2026-12-29).</summary>
+    [Fact]
+    public void Arabic_uses_one_word_for_a_version()
+    {
+        string[] texts =
+        [
+            .. AuditEventCatalog.All.Where(e => e.Module == "Documents").Select(e => e.NameAr),
+            .. NotificationCatalog.All.Where(t => t.Category == "documents").SelectMany(t => new[] { t.NameAr, t.DescriptionAr }),
+            .. new[] { "document.version_added", "document.approved" }.SelectMany(t => new[] { Render(t, true, Internal).Title, Render(t, true, Internal).Body ?? "" }),
+        ];
+        Assert.DoesNotContain(texts, t => t.Contains("نسخة"));
+        Assert.Equal(12, texts.Count(t => t.Contains("إصدار")));
     }
 
     [Theory]
