@@ -256,6 +256,23 @@ public class DocumentDomainTests
         Assert.Equal(expected, DocumentPolicy.AllowedActions(facts, viewer));
     }
 
+    /// <summary>DR8: never less strict than the record, so a restricted document on a restricted record has no other level to go to.</summary>
+    [Theory]
+    [InlineData(Internal, null, true)]
+    [InlineData(Internal, Internal, true)]
+    [InlineData(Internal, Restricted, true)]   // it can still be limited to its own people
+    [InlineData(Restricted, null, true)]
+    [InlineData(Restricted, Internal, true)]
+    [InlineData(Restricted, Restricted, false)]
+    public void The_level_is_offered_only_when_it_can_change(string own, string? record, bool offered)
+    {
+        var access = new DocumentAccess(own, own == Restricted ? ForNamed : ForRecord, record, ViewerIsNamed: true, ViewerIsOnRecord: false, ViewerSeesRecord: record is not null, ViewerIsDenied: false);
+        var facts = new DocumentFacts(access, false, false, false, ViewerAddedIt: true, null);
+        var actions = DocumentPolicy.AllowedActions(facts, Viewer("documents.read", "documents.create"));
+        Assert.Equal(offered, actions.Contains(A.ChangeLevel));
+        Assert.Contains(A.ChangePeople, actions);
+    }
+
     private static string Flags(DocumentFacts f, DocumentVersionFacts x, WorkItemViewer v) => string.Join(' ', new[]
     {
         DocumentPolicy.CanApprove(f, x, v) ? "approve" : null, DocumentPolicy.CanUnapprove(f, x, v) ? "unapprove" : null,

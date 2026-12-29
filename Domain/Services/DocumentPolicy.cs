@@ -89,6 +89,13 @@ public static class DocumentPolicy
 
     public static bool CanChangeLevel(DocumentFacts f, WorkItemViewer v) => CanChangePeople(f, v);
 
+    /// <summary>
+    /// DR8: a restricted document on a restricted record has no other level to go to, so the action is not offered. Not part of
+    /// <see cref="CanChangeLevel"/>: a direct call is told why by <see cref="CheckLevelChange"/>.
+    /// </summary>
+    private static bool LevelIsFixed(DocumentFacts f) =>
+        f.Access.OwnLevel == Confidentiality.Restricted && f.Access.RecordLevel == Confidentiality.Restricted;
+
     /// <summary>LK4: once, while there is no link.</summary>
     public static bool CanLink(DocumentFacts f, WorkItemViewer v) => !f.HasLink && CanEdit(f, v);
 
@@ -122,7 +129,7 @@ public static class DocumentPolicy
         Add(CanEdit(f, v), DocumentActions.Edit);
         Add(CanAddVersion(f, v), DocumentActions.AddVersion);
         Add(CanChangePeople(f, v), DocumentActions.ChangePeople);
-        Add(CanChangeLevel(f, v), DocumentActions.ChangeLevel);
+        Add(CanChangeLevel(f, v) && !LevelIsFixed(f), DocumentActions.ChangeLevel);
         Add(CanLink(f, v), DocumentActions.Link);
         Add(CanSend(f, v), DocumentActions.Send);
         Add(CanPlaceHold(f, v), DocumentActions.PlaceHold);

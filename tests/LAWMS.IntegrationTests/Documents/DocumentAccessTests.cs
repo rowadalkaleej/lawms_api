@@ -427,11 +427,16 @@ public sealed class DocumentAccessTests(LawmsApiFactory factory) : DocumentTestB
 
         // never less strict than the record; and lowering the record leaves a restricted document restricted
         await DoAsync(doc, url, owner, v => new ChangeDocumentLevelRequest(Restricted, v, ForNamed, OnlyMe: true, People: [owner.Id]), HttpMethod.Put);
+        (await DocAsync(doc, owner)).AllowedActions.Should().Contain(DocumentActions.ChangeLevel);
         await RaiseAsync("work_item", item.Id);
+        (await DocAsync(doc, owner)).AllowedActions.Should().NotContain(DocumentActions.ChangeLevel).And.Contain(DocumentActions.ChangePeople);   // no level left to go to
         await RefusedAsync("Document.LevelBelowRecord", doc, url, owner, v => new ChangeDocumentLevelRequest(Internal, v, Reason: "Published"), HttpStatusCode.BadRequest, HttpMethod.Put);
         await ShouldFailAsync(await PostDocumentAsync(owner, Draft(await CategoryAsync(), link: ("work_item", item.Id))), "Document.LevelBelowRecord", HttpStatusCode.BadRequest);
         await Data.ExecuteAsync(db => db.Database.ExecuteSqlAsync($"UPDATE lawms.work_items SET confidentiality = 'internal' WHERE id = {item.Id}"));
         (await StatusAsync($"/api/documents/{doc.Reference}", member)).Should().Be(HttpStatusCode.NotFound);
+        (await DocAsync(doc, owner)).AllowedActions.Should().Contain(DocumentActions.ChangeLevel);
+        await DoAsync(doc, url, owner, v => new ChangeDocumentLevelRequest(Internal, v, Reason: "Published"), HttpMethod.Put);
+        (await StatusAsync($"/api/documents/{doc.Reference}", member)).Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]
