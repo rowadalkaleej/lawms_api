@@ -142,6 +142,7 @@ public static class DependencyInjection
         services.AddKpis();
         services.AddReports();
         services.AddCorrespondence();
+        services.AddDocuments();
 
         services.AddHostedService<SessionCleanupService>();
         services.AddHostedService<DailyMaintenanceService>();
@@ -264,6 +265,27 @@ public static class DependencyInjection
         services.AddScoped<ICalendarSource, Correspondence.CorrespondenceCalendarSource>();
         services.AddScoped<ICorrespondenceJobRunner, Correspondence.CorrespondenceJobRunner>();
         services.AddHostedService<Correspondence.CorrespondenceDeadlineJob>();
+        return services;
+    }
+
+    /// <summary>Feature 11: documents and their versions, legal hold, and what happens to them when their record is deleted.</summary>
+    private static IServiceCollection AddDocuments(this IServiceCollection services)
+    {
+        services.AddScoped<IDocumentAccess, Documents.DocumentVisibility>();
+        services.AddScoped<Documents.DocumentRecords>();
+        services.AddScoped<Documents.DocumentReferenceGenerator>();
+        services.AddScoped<Documents.DocumentSends>();
+        services.AddScoped<Application.Abstractions.Notifications.INotificationSubjectAccess, Documents.DocumentNotificationSubjectAccess>();
+        services.AddScoped<IDocumentService, Documents.DocumentService>();
+        services.AddScoped<IDocumentQueryService, Documents.DocumentQueryService>();
+
+        // legal hold and delete: one guard per kind of record (C1), and the hooks that delete documents with their record (C2)
+        services.AddScoped<Documents.DocumentRemoval>();
+        services.AddScoped<Documents.DocumentRecordHooks>();
+        services.AddScoped<IWorkItemLifecycleHook>(sp => sp.GetRequiredService<Documents.DocumentRecordHooks>());
+        services.AddScoped<ITaskLifecycleHook>(sp => sp.GetRequiredService<Documents.DocumentRecordHooks>());
+        foreach (var kind in new[] { DocumentLinkKinds.WorkItem, DocumentLinkKinds.Task, DocumentLinkKinds.Report })
+            services.AddScoped<IDeleteGuard>(sp => new Documents.DocumentDeleteGuard(kind, sp.GetRequiredService<Documents.DocumentRecordHooks>()));
         return services;
     }
 
@@ -413,6 +435,7 @@ public static class DependencyInjection
     {
         services.AddSingleton<IAuthorizationHandler, PermissionAuthorizationHandler>();
         services.AddSingleton<IAuthorizationHandler, AssignedRecordHandler>();
+        services.AddSingleton<IAuthorizationHandler, DocumentPeoplePickerHandler>();
         services.AddSingleton<IAuthorizationHandler, AnyPermissionAuthorizationHandler>();
         services.AddSingleton<IAuthorizationHandler, PasswordChangeRequiredHandler>();
 

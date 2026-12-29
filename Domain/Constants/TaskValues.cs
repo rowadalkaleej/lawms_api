@@ -150,6 +150,7 @@ public static class TaskActions
     public const string StopSeries = "stop_series";
     public const string Release = "release";
     public const string Attach = "attach";
+    public const string AddDocument = "add_document";
     public const string Archive = "archive";
     public const string Unarchive = "unarchive";
     public const string Delete = "delete";
@@ -182,6 +183,7 @@ public static class TaskActivityKinds
     public const string AttachmentRenamed = "attachment_renamed";
     public const string AttachmentRemoved = "attachment_removed";
     public const string AttachmentRestored = "attachment_restored";
+    public const string DocumentAdded = "document_added";   // feature 11
     public const string Archived = "archived";
     public const string Unarchived = "unarchived";
 

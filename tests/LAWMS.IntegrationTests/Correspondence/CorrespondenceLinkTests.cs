@@ -248,6 +248,8 @@ public sealed class CorrespondenceLinkTests(LawmsApiFactory factory) : Correspon
             new DeleteWorkItemRequest("No longer needed at all.", item.Reference, TestDataBuilder.Password));
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await response.Content.ReadAsStringAsync()).Should().Contain("has_letters");
+        (await Data.QueryAsync(db => db.AuditLogs.AnyAsync(a => a.EntityId == item.Id.ToString() && a.Action == Domain.Enums.AuditAction.DocumentDeleteRejected)))
+            .Should().BeFalse("no document stopped it");
         (await Data.QueryAsync(db => db.Letters.AnyAsync(l => l.Id == letter.Id))).Should().BeTrue();
         File.Exists(Path.Combine(LawmsApiFactory.AttachmentsPath, key)).Should().BeTrue();
     }

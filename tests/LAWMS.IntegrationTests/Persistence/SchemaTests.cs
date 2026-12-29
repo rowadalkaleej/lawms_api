@@ -36,6 +36,8 @@ public sealed class SchemaTests(LawmsApiFactory factory)
         "report_sections", "report_recommendations", "report_approval_steps", "report_versions", "report_approval_history",
         "report_activities", "report_comments", "report_attachments", "report_settings", "report_deadline_notices",
         "correspondence", "correspondence_counters", "correspondence_activities", "correspondence_attachments", "correspondence_deadline_notices",
+        // feature 11: documents
+        "documents", "document_counters", "document_people", "document_versions", "document_activities",
     ];
 
     [Fact]

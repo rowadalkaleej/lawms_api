@@ -454,6 +454,23 @@ internal static class NotificationTemplates
             case NotificationTypes.CorrespondenceCancelled:
                 return (ar ? $"أُلغيت {Co(c)}" : $"{Cap(Co(c))} was cancelled",
                     ar ? $"ألغى {Actor(c)} {Co(c)}." : $"{Actor(c)} cancelled {Co(c)}.", c.SubjectLink, null);
+            // ── feature 11: documents (03-design §12). Reasons, notes and file names never travel; titles only for internal documents. ──
+            case NotificationTypes.DocumentVersionAdded:
+                return (ar ? $"أُضيف الإصدار {Get(c, "number")} إلى {Dc(c)}" : $"Version {Get(c, "number")} was added to {Dc(c)}",
+                    ar ? $"أضاف {Actor(c)} إصدارًا جديدًا إلى {Dc(c)}." : $"{Actor(c)} added a new version to {Dc(c)}.", c.SubjectLink, null);
+            case NotificationTypes.DocumentApproved:
+                return (ar ? $"اعتُمد الإصدار {Get(c, "number")} من {Dc(c)}" : $"Version {Get(c, "number")} of {Dc(c)} was approved",
+                    ar ? $"اعتمد {Actor(c)} الإصدار الذي رفعته." : $"{Actor(c)} approved the version you uploaded.", c.SubjectLink, null);
+            case NotificationTypes.DocumentHoldPlaced:
+                return (ar ? $"وُضع الحجز النظامي على {Dc(c)}" : $"{Cap(Dc(c))} is under legal hold",
+                    ar ? $"وضع {Actor(c)} الحجز النظامي على {Dc(c)}. لا يمكن حذفه حتى يُرفع الحجز."
+                       : $"{Actor(c)} placed a legal hold on {Dc(c)}. It can't be deleted until the hold is released.", c.SubjectLink, null);
+            case NotificationTypes.DocumentHoldReleased:
+                return (ar ? $"رُفع الحجز النظامي عن {Dc(c)}" : $"Legal hold released on {Dc(c)}",
+                    ar ? $"رفع {Actor(c)} الحجز النظامي عن {Dc(c)}." : $"{Actor(c)} released the legal hold on {Dc(c)}.", c.SubjectLink, null);
+            case NotificationTypes.DocumentPersonAdded:   // 09 RR6: the reference, never the title
+                return (ar ? $"مُنحت حق الاطلاع على {Dc(c, withTitle: false)}" : $"You were given access to {Dc(c, withTitle: false)}",
+                    ar ? $"منحك {Actor(c)} حق الاطلاع على {Dc(c, withTitle: false)}." : $"{Actor(c)} gave you access to {Dc(c, withTitle: false)}.", c.SubjectLink, null);
             // ── feature 09: reports (03-design §12, 09 §6). Section text and notes never travel; titles only for internal reports. ──
             case NotificationTypes.ReportApprovalRequested:
                 return (ar ? $"{Rp(c)} بانتظار اعتمادك" : $"{Cap(Rp(c))} is waiting for your approval",
@@ -536,6 +553,8 @@ internal static class NotificationTemplates
         var task = Get(c, "kind") == RoutingSubjectKinds.Task;
         if (Get(c, "kind") == RoutingSubjectKinds.Correspondence)
             return Letter(c, reference);
+        if (Get(c, "kind") == RoutingSubjectKinds.Document)
+            return Paper(c, reference);
         if (Get(c, "kind") == RoutingSubjectKinds.Report)
             return Get(c, "conf") == Confidentiality.Internal && title.Length > 0
                 ? (c.Arabic ? $"التقرير {reference} · {title}" : $"report {reference} · {title}")
@@ -554,6 +573,17 @@ internal static class NotificationTemplates
         if (Get(c, "conf") == Confidentiality.Internal && title.Length > 0)
             return c.Arabic ? $"التقرير {reference} · {title}" : $"report {reference} · {title}";
         return c.Arabic ? $"تقرير مقيد ({reference})" : $"a restricted report ({reference})";
+    }
+
+    /// <summary>Documents (feature 11, 03-design §12): "document DOC-… · title" when internal, else "a restricted document (DOC-…)".</summary>
+    private static string Dc(TemplateContext c, bool withTitle = true) => Paper(c, Get(c, "ref", c.SubjectReference ?? "-"), withTitle);
+
+    private static string Paper(TemplateContext c, string reference, bool withTitle = true)
+    {
+        if (Get(c, "conf") != Confidentiality.Internal)
+            return c.Arabic ? $"مستند مقيد ({reference})" : $"a restricted document ({reference})";
+        var name = withTitle && Get(c, "title") is { Length: > 0 } title ? $"{reference} · {title}" : reference;
+        return c.Arabic ? $"المستند {name}" : $"document {name}";
     }
 
     /// <summary>A letter: its subject only when it is internal.</summary>

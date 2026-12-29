@@ -108,6 +108,7 @@ public static class TaskPolicy
         if (manager && open && !scheduled && !t.IsSubtask) a.Add(TaskActions.Series);
         if (manager && t.HasActiveSeries) a.Add(TaskActions.StopSeries);
         if (CanAttach(t, v)) a.Add(TaskActions.Attach);
+        if (DocumentPolicy.CanAddTo(DocumentLinkKinds.Task, t.Status, t.IsArchived, false, v)) a.Add(TaskActions.AddDocument);
         if (t.IsStandalone && TaskStatuses.IsFinished(t.Status) && v.Has(Constants.Permissions.Tasks.Archive)) a.Add(TaskActions.Archive);
         return a;
     }

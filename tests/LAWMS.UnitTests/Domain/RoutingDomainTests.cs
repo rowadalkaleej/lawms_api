@@ -175,6 +175,17 @@ public sealed class RoutingDomainTests
         RoutingPolicy.CanSend(purpose, new RoutingSenderFacts(RoutingSubjectKinds.Task, null, itemOwner, assignee), v).Should().Be(expected);
     }
 
+    [Fact]
+    public void Documents_are_sent_for_information_only()
+    {
+        RoutingSubjectKinds.IsValid(RoutingSubjectKinds.Document).Should().BeTrue();
+        // Being an owner or manager of the work item makes no difference.
+        var facts = new RoutingSenderFacts(RoutingSubjectKinds.Document, WorkItemRoles.Owner, true, true, true);
+        RoutingPolicy.SendablePurposes(facts, Viewer(Permissions.WorkItems.Manage, Permissions.WorkItems.Transfer, Permissions.Tasks.Assign))
+            .Should().Equal(RoutingPurposes.Information);
+        RoutingPolicy.SendablePurposes(facts, new WorkItemViewer(Guid.NewGuid(), new HashSet<string>())).Should().BeEmpty("inbox.read is required");
+    }
+
     // ── recipient access truth table (03-design §4) ──
 
     [Theory]

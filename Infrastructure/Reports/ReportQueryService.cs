@@ -67,7 +67,8 @@ internal sealed class ReportQueryService(
     WorkItemSettingsStore itemSettings,
     ReportSettingsStore settingsStore,
     AppCalendar calendar,
-    IAuditService audit) : IReportQueryService
+    IAuditService audit,
+    Documents.DocumentRecordHooks documents) : IReportQueryService
 {
     private Guid Me => currentUser.UserId;
     private WorkItemViewer Viewer => itemAccess.CurrentViewer;
@@ -345,7 +346,8 @@ internal sealed class ReportQueryService(
             [.. report.Contributors().Select(u => refs.GetValueOrDefault(u)).OfType<UserReference>()],
             [.. report.Readers().Select(u => refs.GetValueOrDefault(u)).OfType<UserReference>()],
             steps, current, lastReturn, sections, recommendations, earlier, progress, template?.RequiredAttachments ?? [], attachments, comments,
-            showSnapshot && Viewer.Has(Permissions.Reports.Read) ? [ReportActions.Print, .. ReportPolicy.AllowedActions(facts, Viewer).Where(a => a is ReportActions.Comment)]
+            showSnapshot && Viewer.Has(Permissions.Reports.Read)
+                ? [ReportActions.Print, .. ReportPolicy.AllowedActions(facts, Viewer).Where(a => a is ReportActions.Comment or ReportActions.AddDocument)]
                 : Viewer.Has(Permissions.Reports.Read) ? ReportPolicy.AllowedActions(facts, Viewer) : [],
             archive, report.CreatedAtUtc, report.UpdatedAtUtc, report.Version);
     }
@@ -408,6 +410,8 @@ internal sealed class ReportQueryService(
         if (!await access.Visible(db.Reports.AsNoTracking(), Viewer).AnyAsync(r => r.Id == id, ct)) return ReportErrors.NotFound;
         (page, pageSize) = (Math.Max(1, page), Math.Clamp(pageSize, 1, 100));
         var q = db.ReportActivities.AsNoTracking().Where(a => a.ReportId == id);
+        var hidden = await documents.HiddenRowsAsync(q.Where(a => a.Kind == ReportActivityKinds.DocumentAdded).Select(a => new Documents.DocumentAddedRow(a.Id, a.Data)), ct);
+        if (hidden.Count > 0) q = q.Where(a => !hidden.Contains(a.Id));
         var total = await q.CountAsync(ct);
         var rows = await q.OrderByDescending(a => a.OccurredAtUtc).ThenByDescending(a => a.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
         var refs = await People.RefsAsync(db, rows.Where(r => r.ActorId is not null).Select(r => r.ActorId!.Value), ct);

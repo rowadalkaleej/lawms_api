@@ -37,6 +37,7 @@ internal sealed class TaskService(
     IAuditService audit,
     IPasswordConfirmation passwords,
     IEnumerable<IDeleteGuard> deleteGuards,
+    Documents.DocumentRecordHooks documents,
     IAttachmentFileStore files,
     ILogger<TaskService> logger,
     TimeProvider time) : ITaskService
@@ -781,8 +782,13 @@ internal sealed class TaskService(
         Activity(l.Task, TaskActivityKinds.Archived, new { reason });
         foreach (var hook in taskHooks)
             await hook.OnArchivedAsync(l.Task, ct);
-        return await SaveAsync(l, () => audit.LogAsync(AuditAction.TaskArchived, AuditOutcome.Success, TaskTexts.EntityName, l.Task.Id.ToString(),
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var saved = await SaveAsync(l, () => audit.LogAsync(AuditAction.TaskArchived, AuditOutcome.Success, TaskTexts.EntityName, l.Task.Id.ToString(),
             $"Archived task {l.Task.Reference}.", newValues: new { l.Task.Reference, l.Task.Status, Reason = reason }, ct: ct), ct);
+        if (saved.IsFailure) return saved;
+        await documents.OnTaskArchivedAsync(l.Task, ct);
+        await tx.CommitAsync(ct);
+        return saved;
     }
 
     public async Task<Result<TaskVersionResponse>> UnarchiveAsync(Guid id, ReasonRequest r, CancellationToken ct = default)
@@ -801,7 +807,10 @@ internal sealed class TaskService(
     }
 
     /// <summary>Permanent delete of an archived standalone task (F05 D-rules): wait, typed reference, password, guards, tombstone.</summary>
-    public async Task<Result> DeleteAsync(Guid id, DeleteTaskRequest r, CancellationToken ct = default)
+    public Task<Result> DeleteAsync(Guid id, DeleteTaskRequest r, CancellationToken ct = default) =>
+        documents.GuardedAsync(DocumentLinkKinds.Task, id, () => DeleteCoreAsync(id, r, ct), TaskErrors.DeleteBlocked, ct);
+
+    private async Task<Result> DeleteCoreAsync(Guid id, DeleteTaskRequest r, CancellationToken ct)
     {
         if (!ValidText(r.Reason, TaskLimits.ReasonMin, TaskLimits.ReasonMax)) return TaskErrors.ReasonRequired;
         if (!KpiHistoryChoices.IsValid(r.KpiHistory)) return KpiErrors.HistoryChoiceInvalid;
@@ -829,6 +838,7 @@ internal sealed class TaskService(
         foreach (var guard in deleteGuards.Where(g => g.RecordKind == TaskTexts.SubjectKind))
             blockers.AddRange(await guard.BlockersAsync(task.Id, ct));
         if (blockers.Count > 0) return TaskErrors.DeleteBlocked(blockers);
+        if (await documents.HasHiddenAsync(DocumentLinkKinds.Task, id, ct)) return DocumentErrors.HasHiddenDocuments;
 
         var reason = r.Reason!.Trim();
         var taskIds = await db.Tasks.Where(t => t.Id == id || t.ParentId == id).Select(t => t.Id).ToListAsync(ct);
@@ -849,8 +859,9 @@ internal sealed class TaskService(
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
             db.ChangeTracker.Clear();
+            if (await documents.HasHiddenAsync(DocumentLinkKinds.Task, id, ct)) return DocumentErrors.HasHiddenDocuments;   // added since
             foreach (var hook in taskHooks)
-                await hook.OnDeletingAsync(taskIds, ct);
+                await hook.OnDeletingAsync(taskIds, reason, ct);
             await db.PendingActions.Where(p => subjectIds.Contains(p.SubjectId) && p.Kind.StartsWith("task.")).ExecuteDeleteAsync(ct);
             await db.Notifications.Where(n => n.SubjectKind == TaskTexts.SubjectKind && subjectIds.Contains(n.SubjectId!)).ExecuteDeleteAsync(ct);
             // Q8: the facts of the task, its subtasks and their routings go in this transaction, or stay.

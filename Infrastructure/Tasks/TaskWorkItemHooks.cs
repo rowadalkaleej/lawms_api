@@ -105,7 +105,7 @@ internal sealed class TaskWorkItemHooks(
         return new Dictionary<string, object> { ["tasks"] = tasks, ["openTasks"] = open, ["events"] = events, ["taskAttachments"] = files };
     }
 
-    public async Task OnDeletingAsync(Guid workItemId, CancellationToken ct = default)
+    public async Task OnDeletingAsync(Guid workItemId, string reason, CancellationToken ct = default)
     {
         var taskIds = await db.Tasks.Where(t => t.WorkItemId == workItemId).Select(t => t.Id.ToString()).ToListAsync(ct);
         var eventIds = await db.CalendarEvents.Where(e => e.WorkItemId == workItemId).Select(e => e.Id.ToString()).ToListAsync(ct);

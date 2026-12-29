@@ -26,6 +26,7 @@ internal sealed partial class CorrespondenceService(
     ITaskAccess taskAccess,
     ITaskService tasks,
     LetterRoutings routings,
+    Documents.DocumentSends documentSends,
     PermissionHolders holders,
     IPeopleQueryService people,
     CorrespondenceReferenceGenerator references,
@@ -241,8 +242,8 @@ internal sealed partial class CorrespondenceService(
         Activity(l.Letter, CorrespondenceActivityKinds.Closed, new { reason, withoutReply = unanswered });
         await tracker.ResolveAllAsync(CorrespondencePendingKinds.Overdue, id.ToString(), PendingActionOutcome.Acted, ct);
         await routings.OnClosedAsync(l.Letter, reason, ct);
-        return await SaveAsync(l.Letter, () => audit.LogAsync(AuditAction.CorrespondenceClosed, AuditOutcome.Success, CorrespondenceTexts.EntityName,
-            id.ToString(), $"Closed letter {l.Letter.Reference}.", newValues: new { l.Letter.Reference, WithoutReply = unanswered, Reason = reason }, ct: ct));
+        return await SaveAccessAsync(l.Letter, () => audit.LogAsync(AuditAction.CorrespondenceClosed, AuditOutcome.Success, CorrespondenceTexts.EntityName,
+            id.ToString(), $"Closed letter {l.Letter.Reference}.", newValues: new { l.Letter.Reference, WithoutReply = unanswered, Reason = reason }, ct: ct), ct);
     }
 
     public async Task<Result<LetterVersionResponse>> ReopenAsync(Guid id, ReopenLetterRequest r, CancellationToken ct = default)
@@ -284,9 +285,9 @@ internal sealed partial class CorrespondenceService(
         foreach (var kind in CorrespondencePendingKinds.All)
             await tracker.ResolveAllAsync(kind, id.ToString(), PendingActionOutcome.Cancelled, ct);
         await routings.OnCancelledAsync(letter, reason, ct);
-        return await SaveAsync(letter, () => audit.LogAsync(AuditAction.CorrespondenceCancelled, AuditOutcome.Success, CorrespondenceTexts.EntityName,
+        return await SaveAccessAsync(letter, () => audit.LogAsync(AuditAction.CorrespondenceCancelled, AuditOutcome.Success, CorrespondenceTexts.EntityName,
             id.ToString(), $"Cancelled letter {letter.Reference}.", oldValues: new { Status = from },
-            newValues: new { letter.Reference, letter.Status, Reason = reason }, ct: ct));
+            newValues: new { letter.Reference, letter.Status, Reason = reason }, ct: ct), ct);
     }
 
     public async Task<Result<LetterVersionResponse>> ChangeResponsibleAsync(Guid id, ChangeResponsibleRequest r, CancellationToken ct = default)
@@ -323,9 +324,9 @@ internal sealed partial class CorrespondenceService(
         Notify(letter, level, NotificationTypes.CorrespondenceAssigned, [letter.ResponsibleId]);
         Notify(letter, level, NotificationTypes.CorrespondenceUnassigned, [old]);
         await MovePendingAsync(letter, old, ct);
-        return await SaveAsync(letter, () => audit.LogAsync(action, AuditOutcome.Success, CorrespondenceTexts.EntityName, letter.Id.ToString(),
+        return await SaveAccessAsync(letter, () => audit.LogAsync(action, AuditOutcome.Success, CorrespondenceTexts.EntityName, letter.Id.ToString(),
             $"Changed the responsible person of letter {letter.Reference}.", oldValues: new { Responsible = old },
-            newValues: new { letter.Reference, Responsible = letter.ResponsibleId, Reason = reason }, ct: ct));
+            newValues: new { letter.Reference, Responsible = letter.ResponsibleId, Reason = reason }, ct: ct), ct);
     }
 
     /// <summary>The overdue and revise reminders belong to the responsible person, so they move with the letter (§6).</summary>
@@ -358,8 +359,13 @@ internal sealed partial class CorrespondenceService(
         if (done.IsFailure) return done.Error;
         Activity(l.Letter, CorrespondenceActivityKinds.Archived, new { reason });
         await routings.OnArchivedAsync(l.Letter, reason, ct);
-        return await SaveAsync(l.Letter, () => audit.LogAsync(AuditAction.CorrespondenceArchived, AuditOutcome.Success, CorrespondenceTexts.EntityName,
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var saved = await SaveAsync(l.Letter, () => audit.LogAsync(AuditAction.CorrespondenceArchived, AuditOutcome.Success, CorrespondenceTexts.EntityName,
             id.ToString(), $"Archived letter {l.Letter.Reference}.", newValues: new { l.Letter.Reference, l.Letter.Status, Reason = reason }, ct: ct));
+        if (saved.IsFailure) return saved;
+        await documentSends.OnRecordArchivedAsync(DocumentLinkKinds.Correspondence, id, reason, ct);
+        await tx.CommitAsync(ct);
+        return saved;
     }
 
     public async Task<Result<LetterVersionResponse>> UnarchiveAsync(Guid id, ReasonRequest r, CancellationToken ct = default)
@@ -441,6 +447,20 @@ internal sealed partial class CorrespondenceService(
     {
         var saved = await CommitAsync(auditLast);
         return saved.IsFailure ? saved.Error : new LetterVersionResponse(letter.Version, []);
+    }
+
+    /// <summary>
+    /// The same when the letter's own people changed: the responsible person, the approver, or a forward that ended. Once that is saved, sends of its
+    /// documents to people who no longer see them end (feature 11, LK6). One transaction.
+    /// </summary>
+    private async Task<Result<LetterVersionResponse>> SaveAccessAsync(Letter letter, Func<Task> auditLast, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var saved = await SaveAsync(letter, auditLast);
+        if (saved.IsFailure) return saved;
+        await documentSends.OnRecordAccessChangedAsync(DocumentLinkKinds.Correspondence, letter.Id, ct);
+        await tx.CommitAsync(ct);
+        return saved;
     }
 
     private async Task<Result> CommitAsync(Func<Task> auditLast)

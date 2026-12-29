@@ -1,5 +1,6 @@
 using Application.Abstractions.Authentication;
 using Application.Abstractions.Notifications;
+using Infrastructure.Documents;
 using Infrastructure.Persistence;
 
 namespace Infrastructure.Routings;
@@ -19,7 +20,10 @@ internal sealed class RoutingEffects(
     private DateTime Now => time.GetUtcNow().UtcDateTime;
     private Guid? Me => currentUser.IsAuthenticated ? currentUser.UserId : null;
 
-    /// <summary>Activity row on the routed record (work item or task), not on the routing (03-design §14).</summary>
+    /// <summary>
+    /// Activity row on the routed record, not on the routing (03-design §14). A document only shows that it was sent (feature 11,
+    /// 03-design §12); what became of each send is in its routings.
+    /// </summary>
     public void Activity(RoutingSubject s, string kind, Guid? actor, object data)
     {
         var json = RoutingTexts.Data(data);
@@ -29,6 +33,11 @@ internal sealed class RoutingEffects(
             db.ReportActivities.Add(ReportActivity.Create(s.Id, kind, actor, json, Now));
         else if (s.Kind == RoutingSubjectKinds.Correspondence)
             db.LetterActivities.Add(LetterActivity.Create(s.Id, kind, actor, json, Now));
+        else if (s.Kind == RoutingSubjectKinds.Document)
+        {
+            if (kind == RoutingActivityKinds.Sent)
+                db.DocumentActivities.Add(DocumentActivity.Create(s.Id, DocumentActivityKinds.Sent, actor, json, Now));
+        }
         else if (actor is { } a)
             db.WorkItemActivities.Add(WorkItemActivity.Create(s.Id, kind, a, json, Now));
         else if (s.ItemOwnerId is { } owner)
@@ -38,6 +47,8 @@ internal sealed class RoutingEffects(
     public void Notify(Routing r, RoutingSubject s, string type, Guid to, Guid? actor, params (string Key, string Value)[] extra)
     {
         if (actor == to) return;
+        // These go out to people who may no longer open the record. Someone who lost a document learns its reference, not the title it has now.
+        if (s.Kind == RoutingSubjectKinds.Document && NotificationTypes.AccessEnded.Contains(type)) s = s with { Title = "" };
         publisher.Publish(new NotificationRequest(type, RecipientSpec.Users([to]), actor, RoutingTexts.Subject(r), RoutingTexts.Params(r, s, extra)));
     }
 

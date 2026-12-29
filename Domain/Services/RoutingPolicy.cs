@@ -31,6 +31,8 @@ public static class RoutingPolicy
         if (!v.Has(Constants.Permissions.Inbox.Read)) return false;
         if (s.SubjectKind == RoutingSubjectKinds.Report)
             return purpose == RoutingPurposes.Information;   // feature 09: reports are distributed for information only
+        if (s.SubjectKind == RoutingSubjectKinds.Document)
+            return purpose == RoutingPurposes.Information;   // feature 11 (Q13): whoever sees it, also when it is passed on
         if (s.SubjectKind == RoutingSubjectKinds.Correspondence)
             return s.MayForwardLetter && purpose is (RoutingPurposes.Action or RoutingPurposes.Response or RoutingPurposes.Information);   // feature 10 (Q13)
         if (s.SubjectKind == RoutingSubjectKinds.WorkItem)

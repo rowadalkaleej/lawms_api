@@ -22,7 +22,8 @@ internal sealed class WorkItemQueryService(
     IAvailabilityReader availability,
     IPeopleQueryService people,
     IAuditService audit,
-    ITaskQueryService tasks) : IWorkItemQueryService
+    ITaskQueryService tasks,
+    Documents.DocumentRecordHooks documents) : IWorkItemQueryService
 {
     private static readonly string[] ActiveStatuses =
         [WorkItemStatuses.Open, WorkItemStatuses.InProgress, WorkItemStatuses.InReview, WorkItemStatuses.OnHold];
@@ -204,7 +205,7 @@ internal sealed class WorkItemQueryService(
             [.. openRequests.Select(r => new UpdateRequestDto(r.Id, refs[r.RequestedById], r.Message, r.RequestedAtUtc))],
             item.ArchivedAtUtc is { } at
                 ? new WorkItemArchiveInfo(at, item.ArchivedById is { } a ? refs.GetValueOrDefault(a) : null, item.ArchiveReason,
-                    item.DeleteAvailableFrom(settings.DeleteAfterArchiveDays)!.Value)
+                    item.DeleteAvailableFrom(settings.DeleteAfterArchiveDays)!.Value, await documents.CountAsync(DocumentLinkKinds.WorkItem, item.Id, ct))
                 : null,
             myRole, Viewer.Has(Permissions.WorkItems.Read) ? WorkItemPolicy.AllowedActions(state, Viewer) : [], warnings, await tasks.WorkItemCountsAsync(item.Id, ct));
 
@@ -223,6 +224,8 @@ internal sealed class WorkItemQueryService(
         if (!await CanSeeAsync(id, ct)) return WorkItemErrors.NotFound;
         (page, pageSize) = (Math.Max(1, page), Math.Clamp(pageSize, 1, 100));
         var q = db.WorkItemActivities.AsNoTracking().Where(a => a.WorkItemId == id);
+        var hidden = await documents.HiddenRowsAsync(q.Where(a => a.Kind == WorkItemActivityKinds.DocumentAdded).Select(a => new Documents.DocumentAddedRow(a.Id, a.Data)), ct);
+        if (hidden.Count > 0) q = q.Where(a => !hidden.Contains(a.Id));
         var total = await q.CountAsync(ct);
         var rows = await q.OrderByDescending(a => a.OccurredAtUtc).ThenByDescending(a => a.Id)
             .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
@@ -444,7 +447,7 @@ internal sealed class DeletedRecordQueryService(ApplicationDbContext db) : IDele
         var summary = new DeletedRecordSummary(
             DeletedRecordFiles.Int(r.Summary, "people"), DeletedRecordFiles.Int(r.Summary, "comments"), DeletedRecordFiles.Int(r.Summary, "updates"),
             DeletedRecordFiles.Int(r.Summary, "attachments"), DeletedRecordFiles.Long(r.Summary, "bytes"),
-            [.. DeletedRecordFiles.Files(r.Summary).Select(f => new DeletedFile(f.Sha256, f.Size))]);
+            [.. DeletedRecordFiles.Files(r.Summary).Select(f => new DeletedFile(f.Sha256, f.Size))], DeletedRecordFiles.Text(r.Summary, "deletedWith"));
         return new DeletedRecordDetail(r.Id, r.RecordKind, r.RecordId, r.Reference, r.Title, r.Confidentiality, r.CategoryCode,
             r.CreatedAtUtc, r.CreatedById is { } by ? refs.GetValueOrDefault(by) : null, r.ArchivedAtUtc, refs.GetValueOrDefault(r.ArchivedById),
             r.ArchiveReason, r.DeletedAtUtc, refs.GetValueOrDefault(r.DeletedById), r.DeleteReason, r.FilesPurgedAtUtc, summary);

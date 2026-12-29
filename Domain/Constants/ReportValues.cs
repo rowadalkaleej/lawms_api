@@ -115,6 +115,7 @@ public static class ReportActions
     public const string Cancel = "cancel";
     public const string CreateFollowUp = "create_follow_up";
     public const string Attach = "attach";
+    public const string AddDocument = "add_document";
     public const string Comment = "comment";
     public const string Distribute = "distribute";
     public const string Print = "print";
@@ -147,6 +148,7 @@ public static class ReportActivityKinds
     public const string AttachmentAdded = "attachment_added";
     public const string AttachmentRemoved = "attachment_removed";
     public const string AttachmentRestored = "attachment_restored";
+    public const string DocumentAdded = "document_added";   // feature 11
     public const string FollowUpCreated = "follow_up_created";
     public const string Printed = "printed";
     public const string Archived = "archived";

@@ -129,6 +129,7 @@ public static class CorrespondencePolicy
         Add(CanForward(f, v), CorrespondenceActions.Forward);
         Add(CanAttach(f, v), CorrespondenceActions.Attach);
         Add(CanManageFiles(f, v), CorrespondenceActions.ManageFiles);
+        Add(DocumentPolicy.CanAddTo(DocumentLinkKinds.Correspondence, f.Status, f.IsArchived, f.ItemArchived, v), CorrespondenceActions.AddDocument);
         Add(CanCreateFollowUp(f, v), CorrespondenceActions.CreateFollowUp);
         Add(CanArchive(f, v), CorrespondenceActions.Archive);
         Add(CanUnarchive(f, v), CorrespondenceActions.Unarchive);

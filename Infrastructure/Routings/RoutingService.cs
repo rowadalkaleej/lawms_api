@@ -6,6 +6,8 @@ using Application.DTOs.Tasks;
 using Application.DTOs.WorkItems;
 using Application.Interfaces;
 using Domain.Errors;
+using Infrastructure.Correspondence;
+using Infrastructure.Documents;
 using Infrastructure.Notifications;
 using Infrastructure.Persistence;
 using Infrastructure.Tasks;
@@ -28,6 +30,7 @@ internal sealed class RoutingService(
     RoutingSettingsStore settingsStore,
     RoutingCountsCache counts,
     RoutingEffects effects,
+    DocumentSends documents,
     AppCalendar calendar,
     WorkingTimeStore workingTime,
     IWorkItemService workItems,
@@ -97,6 +100,15 @@ internal sealed class RoutingService(
         string? instructions, string? priority, DateOnly? due, bool? requiresAck, bool addAsMembers, Routing? parent, Guid? resentFrom,
         CancellationToken ct)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (s.Kind == RoutingSubjectKinds.Document)
+        {
+            // Checked again under the locks: a document or record that is archived, restricted or given other people meanwhile is not sent by
+            // the old state, and a change that comes later sees this send and ends it.
+            if (!await DocumentLocks.LockWithRecordAsync(db, s.Id, ct)) return RoutingErrors.Concurrency;
+            if (await subjects.LoadAsync(s.Kind, s.Id, Viewer, ct) is not { } current) return RoutingErrors.SubjectNotFound;
+            s = current;
+        }
         var rule = RoutingPurposes.Get(purpose);
         if (!s.Routable) return RoutingErrors.SubjectNotOpen;
         if (!RoutingPolicy.CanSend(purpose, await subjects.SenderFactsAsync(s, Viewer, parent is not null, ct), Viewer)) return RoutingErrors.NotAllowed;
@@ -123,7 +135,6 @@ internal sealed class RoutingService(
         var warnings = await RecipientWarningsAsync(wanted, ct);
         if (due is { } dd && s.DueDate is { } recordDue && dd > recordDue) warnings.Add("due_after_record_due");
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
         var first = await references.NextBlockAsync(today.Year, wanted.Count, ct);
         var send = RoutingSend.Create(s.Kind, s.Id, s.WorkItemId, purpose, Me, wanted.Count, Now);
         var rows = wanted.Select((to, i) => Routing.Create(today.Year, first + i, new RoutingDraft(send.Id, s.Kind, s.Id, s.WorkItemId, purpose,
@@ -138,6 +149,15 @@ internal sealed class RoutingService(
             var moved = await TransferAsync(s, wanted[0], text!, addAsMembers, ct);
             if (moved.IsFailure) return moved.Error;
             added.AddRange(moved.Value);
+        }
+        else if (s.Kind == RoutingSubjectKinds.Document)
+        {
+            // Nobody joins the work item of a document: the recipient becomes a reader of the document (feature 11, 03-design §10).
+            if (c.WillBeAdded.Count > 0)
+            {
+                var readers = await documents.AddReadersAsync(s, c.WillBeAdded, ct);
+                if (readers.IsFailure) return readers.Error;
+            }
         }
         else
         {
@@ -196,6 +216,10 @@ internal sealed class RoutingService(
             : parent is not null ? AuditAction.RoutingForwarded : AuditAction.RoutingSent;
         try
         {
+            if (s.Kind == RoutingSubjectKinds.Document)   // also in the log of the document itself (feature 11, 03-design §12)
+                await audit.LogAsync(AuditAction.DocumentSent, AuditOutcome.Success, DocumentTexts.EntityName, s.Id.ToString(),
+                    $"Sent document {s.Reference} to {wanted.Count} person(s).",
+                    newValues: new { s.Reference, References = refList, To = wanted, Parent = parent?.Reference, ReadersAdded = c.WillBeAdded }, ct: ct);
             await audit.LogAsync(action, AuditOutcome.Success, RoutingTexts.EntityName, send.Id.ToString(),
                 $"{RoutingPurposes.Get(purpose).NameEn}: {s.Reference} to {wanted.Count} person(s).",
                 newValues: new { References = refList, Purpose = purpose, Subject = s.Reference, To = wanted, Parent = parent?.Reference, AddedToWorkItem = added },
@@ -289,14 +313,20 @@ internal sealed class RoutingService(
         var changed = change(r);
         if (changed.IsFailure) return changed.Error;
         await after(r, s!);
+        // A forward that is taken back or returned no longer opens the letter, so sends of its documents may end too (feature 11, LK6).
+        var letterClosed = s!.Kind == RoutingSubjectKinds.Correspondence && r.Status is (RoutingStatuses.Cancelled or RoutingStatuses.Returned);
+        await using var tx = letterClosed ? await db.Database.BeginTransactionAsync(ct) : null;
         try
         {
+            if (letterClosed) await LetterLocks.LockAsync(db, [r.SubjectId], ct);   // a document of it that is being sent right now is waited for
             if (r.Purpose == RoutingPurposes.Delegation && !r.IsOpen)
                 await audit.LogAsync(AuditAction.DelegationEnded, AuditOutcome.Success, RoutingTexts.EntityName, r.Id.ToString(),
                     $"Delegation {r.Reference} on {s!.Reference} ended ({r.Status}).", newValues: new { r.Reference, Subject = s.Reference, r.Status }, ct: ct);
             await audit.LogAsync(auditAction, AuditOutcome.Success, RoutingTexts.EntityName, r.Id.ToString(),
                 $"Routing {r.Reference}: {from} → {r.Status}.", oldValues: new { Status = from },
                 newValues: new { r.Reference, r.Purpose, Subject = s!.Reference, r.Status, r.FromUserId, r.ToUserId }, ct: ct);
+            if (letterClosed) await documents.OnRecordAccessChangedAsync(DocumentLinkKinds.Correspondence, r.SubjectId, ct);
+            if (tx is not null) await tx.CommitAsync(ct);
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -360,6 +390,7 @@ internal sealed class RoutingService(
             RoutingSubjectKinds.Task => Permissions.Tasks.Read,
             RoutingSubjectKinds.Report => Permissions.Reports.Read,
             RoutingSubjectKinds.Correspondence => Permissions.Correspondence.Read,
+            RoutingSubjectKinds.Document => Permissions.Documents.Read,
             _ => Permissions.WorkItems.Read,
         };
         // Being sent a restricted record is enough to read it, unless reading was denied (feature 11, 09 RR2, RR4). Whoever takes the
@@ -370,7 +401,8 @@ internal sealed class RoutingService(
         if (s.Kind is RoutingSubjectKinds.Task or RoutingSubjectKinds.Correspondence && s.WorkItemId is not null && !s.OpenedByForward)
             read.IntersectWith(await holders.AssignableAmongAsync(Permissions.WorkItems.Read, assignable, candidates, ct));
         // Reports add their readers in the report module (Distribute), never item members here.
-        var managesPeople = s.OpenedByForward || s.Kind != RoutingSubjectKinds.Report && s.WorkItemId is not null && !s.Archived && !s.Finished && !s.Cancelled
+        var managesPeople = s.Kind == RoutingSubjectKinds.Document ? await documents.MayAddReadersAsync(s.Id, ct)
+            : s.OpenedByForward || s.Kind != RoutingSubjectKinds.Report && s.WorkItemId is not null && !s.Archived && !s.Finished && !s.Cancelled
                             && !s.ItemFinished && (s.ItemOwnerId == Me || Viewer.Manages);
         foreach (var id in candidates)
         {

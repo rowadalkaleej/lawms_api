@@ -176,7 +176,7 @@ public sealed class CorrespondenceLoadTests(PerformanceApiFactory factory) : ICl
     /// an item. Responsible and approver use n / 10, so every person has every status; the measured employee handles and approves
     /// one letter in ten. Every fourth received letter needs a reply.
     /// </summary>
-    private const string LetterSeedSql = """
+    internal const string LetterSeedSql = """
         CREATE INDEX ON seed (n);
         ANALYZE seed;
 

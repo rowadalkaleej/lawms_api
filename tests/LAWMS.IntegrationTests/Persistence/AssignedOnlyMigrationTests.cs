@@ -115,7 +115,8 @@ public sealed class AssignedOnlyMigrationTests(LawmsApiFactory factory)
                     '/x', '{leader}', 'medium', now());
                 """);
 
-            await migrator.MigrateAsync();
+            // Not further: AddDocuments gives leaders a new stamp as well
+            await migrator.MigrateAsync(db.Database.GetMigrations().Single(m => m.EndsWith("_OneRestrictedLevel", StringComparison.Ordinal)));
             (await CountAsync(connection, "work_items", "confidentiality = 'restricted'")).Should().Be(1);
             (await CountAsync(connection, "role_claims", $"claim_value = 'records.full_access' AND role_id = '{managers}'")).Should().Be(1);
             (await CountAsync(connection, "role_claims", "claim_value = 'records.full_access'")).Should().Be(1);

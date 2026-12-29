@@ -124,6 +124,7 @@ public static class WorkItemActions
     public const string AddTask = "add_task";
     public const string AddReport = "add_report";
     public const string AddCorrespondence = "add_correspondence";
+    public const string AddDocument = "add_document";
 }
 
 /// <summary>Kinds of rows in a work item's activity history (03-design §10).</summary>
@@ -150,6 +151,7 @@ public static class WorkItemActivityKinds
     public const string Unarchived = "unarchived";
     public const string AddedAsMemberForTask = "added_to_item_as_member";
     public const string TasksCancelled = "tasks_cancelled";
+    public const string DocumentAdded = "document_added";   // feature 11
 }
 
 /// <summary>Pending action kinds opened by work items (03-design §9).</summary>

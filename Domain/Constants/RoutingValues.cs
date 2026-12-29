@@ -80,15 +80,16 @@ public static class RoutingCancelCauses
         value is Sender or RecordClosed or RecordCancelled or AccessRemoved or RecordReassigned or RecordArchived;
 }
 
-/// <summary>What a routing is about (03-design §2). Later: document.</summary>
+/// <summary>What a routing is about (03-design §2).</summary>
 public static class RoutingSubjectKinds
 {
     public const string WorkItem = "work_item";
     public const string Task = "task";
     public const string Report = "report";
     public const string Correspondence = "correspondence";
+    public const string Document = "document";   // feature 11: for information only
 
-    public static bool IsValid(string? value) => value is WorkItem or Task or Report or Correspondence;
+    public static bool IsValid(string? value) => value is WorkItem or Task or Report or Correspondence or Document;
 }
 
 /// <summary>Action keys returned with each routing (03-design §9).</summary>

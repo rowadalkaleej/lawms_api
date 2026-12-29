@@ -140,6 +140,16 @@ public static class Permissions
     public static class Documents
     {
         public const string Read = "documents.read";
+
+        /// <summary>Feature 11 (Q6): add documents; also needed to edit one and to add versions.</summary>
+        public const string Create = "documents.create";
+
+        /// <summary>Feature 11 (Q6): be an editor of any document one can see; archive and restore.</summary>
+        public const string Manage = "documents.manage";
+
+        /// <summary>Feature 11 (Q4): permanently delete archived documents.</summary>
+        public const string Delete = "documents.delete";
+
         public const string LegalHold = "documents.legal_hold";
     }
 

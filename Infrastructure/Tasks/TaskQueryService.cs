@@ -28,7 +28,8 @@ internal sealed class TaskQueryService(
     IEnumerable<IWorkItemLifecycleHook> hooks,
     IReportAccess reports,
     ICorrespondenceAccess correspondence,
-    IAuditService audit) : ITaskQueryService
+    IAuditService audit,
+    Documents.DocumentRecordHooks documents) : ITaskQueryService
 {
     private static readonly IReadOnlyList<LabeledOption> PriorityLabels =
     [
@@ -410,7 +411,8 @@ internal sealed class TaskQueryService(
             [.. task.Checklist.OrderBy(c => c.Position).Select(c => new ChecklistItemDto(c.Id, c.Position, c.Text, c.IsDone, P(c.DoneById), c.DoneAtUtc))],
             subtasks, series, task.ReleaseAtUtc, task.ReleasedAtUtc, counts.Files, counts.Comments,
             task.ArchivedAtUtc is { } at
-                ? new TaskArchiveInfo(at, P(task.ArchivedById), task.ArchiveReason, task.DeleteAvailableFrom(settings.DeleteAfterArchiveDays)!.Value)
+                ? new TaskArchiveInfo(at, P(task.ArchivedById), task.ArchiveReason, task.DeleteAvailableFrom(settings.DeleteAfterArchiveDays)!.Value,
+                    await documents.CountAsync(DocumentLinkKinds.Task, task.Id, ct))
                 : null,
             allowed, warnings, task.Version) { SourceReport = source, SourceCorrespondence = letter };
     }
@@ -432,6 +434,8 @@ internal sealed class TaskQueryService(
         if (!await CanSeeAsync(id, ct)) return TaskErrors.NotFound;
         (page, pageSize) = (Math.Max(1, page), Math.Clamp(pageSize, 1, 100));
         var q = db.TaskActivities.AsNoTracking().Where(a => a.TaskId == id);
+        var hidden = await documents.HiddenRowsAsync(q.Where(a => a.Kind == TaskActivityKinds.DocumentAdded).Select(a => new Documents.DocumentAddedRow(a.Id, a.Data)), ct);
+        if (hidden.Count > 0) q = q.Where(a => !hidden.Contains(a.Id));
         var total = await q.CountAsync(ct);
         var rows = await q.OrderByDescending(a => a.OccurredAtUtc).ThenByDescending(a => a.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
         var refs = await People.RefsAsync(db, rows.Where(r => r.ActorId is not null).Select(r => r.ActorId!.Value), ct);

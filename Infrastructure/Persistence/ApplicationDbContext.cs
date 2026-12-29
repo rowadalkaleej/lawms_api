@@ -91,6 +91,10 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<LetterActivity> LetterActivities => Set<LetterActivity>();
     public DbSet<LetterAttachment> LetterAttachments => Set<LetterAttachment>();
     public DbSet<LetterDeadlineNotice> LetterDeadlineNotices => Set<LetterDeadlineNotice>();
+    public DbSet<Document> Documents => Set<Document>();
+    public DbSet<DocumentPerson> DocumentPeople => Set<DocumentPerson>();
+    public DbSet<DocumentVersion> DocumentVersions => Set<DocumentVersion>();
+    public DbSet<DocumentActivity> DocumentActivities => Set<DocumentActivity>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

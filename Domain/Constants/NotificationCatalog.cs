@@ -96,6 +96,13 @@ public static class NotificationTypes
     public const string CorrespondenceDueSoon = "correspondence.due_soon";
     public const string CorrespondenceOverdue = "correspondence.overdue";
     public const string CorrespondenceCancelled = "correspondence.cancelled";
+
+    // Feature 11: documents (03-design §12)
+    public const string DocumentVersionAdded = "document.version_added";
+    public const string DocumentApproved = "document.approved";
+    public const string DocumentHoldPlaced = "document.hold_placed";
+    public const string DocumentHoldReleased = "document.hold_released";
+    public const string DocumentPersonAdded = "document.person_added";
 }
 
 public static class NotificationCategories
@@ -111,6 +118,7 @@ public static class NotificationCategories
     public const string Performance = "performance";
     public const string Reports = "reports";
     public const string Correspondence = "correspondence";
+    public const string Documents = "documents";
 
     public sealed record Definition(string Key, string NameEn, string NameAr, int Order);
 
@@ -127,6 +135,7 @@ public static class NotificationCategories
         new(Performance, "Workload & performance", "عبء العمل والأداء", 18),
         new(Reports, "Reports", "التقارير", 19),
         new(Correspondence, "Correspondence", "المراسلات", 19),
+        new(Documents, "Documents", "المستندات", 19),
     ];
 
     public static Definition Get(string key) => All.First(c => c.Key == key);
@@ -379,7 +388,23 @@ public static class NotificationCatalog
             "When a reply you are responsible for passes its date.", "عند تجاوز رد أنت المسؤول عنه موعده.", Both, high: true),
         C(NotificationTypes.CorrespondenceCancelled, "Letter cancelled", "إلغاء مراسلة",
             "When a letter you handle or approve is cancelled.", "عند إلغاء مراسلة تعالجها أو تعتمدها.", InApp),
+
+        D(NotificationTypes.DocumentVersionAdded, "New version of a document", "إصدار جديد من مستند",
+            "When someone else adds a version to a document you added.", "عند إضافة غيرك إصدارًا إلى مستند أضفته.", InApp),
+        D(NotificationTypes.DocumentApproved, "Document version approved", "اعتماد إصدار من مستند",
+            "When a version you uploaded is marked as approved.", "عند اعتماد إصدار رفعته.", InApp),
+        D(NotificationTypes.DocumentHoldPlaced, "Legal hold placed", "وضع الحجز النظامي",
+            "When a document you added is put under legal hold.", "عند وضع الحجز النظامي على مستند أضفته.", InApp),
+        D(NotificationTypes.DocumentHoldReleased, "Legal hold released", "رفع الحجز النظامي",
+            "When the legal hold on a document you added is released.", "عند رفع الحجز النظامي عن مستند أضفته.", InApp),
+        D(NotificationTypes.DocumentPersonAdded, "Access to a document", "منحك حق الاطلاع على مستند",
+            "When you are given access to a document.", "عند منحك حق الاطلاع على مستند.", Both),
     ];
+
+    private static NotificationTypeDefinition D(string key, string en, string ar, string descEn, string descAr,
+        NotificationChannel defaultOn) =>
+        new(key, NotificationCategories.Documents, en, ar, descEn, descAr, Both, defaultOn, None,
+            NotificationAudience.Personal, NotifyActor: false, IsHighPriority: false, Throttle: null);
 
     private static NotificationTypeDefinition C(string key, string en, string ar, string descEn, string descAr,
         NotificationChannel defaultOn, bool high = false) =>

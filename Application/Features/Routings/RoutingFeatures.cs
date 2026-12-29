@@ -94,7 +94,7 @@ public sealed record GetRoutingOptionsQuery(string SubjectKind, Guid SubjectId) 
 internal sealed class GetRoutingOptionsQueryValidator : AbstractValidator<GetRoutingOptionsQuery>
 {
     public GetRoutingOptionsQueryValidator() =>
-        RuleFor(x => x.SubjectKind).Must(RoutingSubjectKinds.IsValid).WithMessage("Choose work_item or task.");
+        RuleFor(x => x.SubjectKind).Must(RoutingSubjectKinds.IsValid).WithMessage("Choose work_item, task, report, correspondence or document.");
 }
 
 internal sealed class GetRoutingOptionsQueryHandler(IRoutingQueryService q) : IQueryHandler<GetRoutingOptionsQuery, RoutingOptions>

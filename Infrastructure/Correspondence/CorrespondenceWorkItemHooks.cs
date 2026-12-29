@@ -54,7 +54,7 @@ internal sealed class CorrespondenceWorkItemHooks(ApplicationDbContext db) : IWo
     public Task<IReadOnlyDictionary<string, object>> DeleteSummaryAsync(Guid workItemId, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyDictionary<string, object>>(new Dictionary<string, object>());
 
-    public Task OnDeletingAsync(Guid workItemId, CancellationToken ct = default) => Task.CompletedTask;
+    public Task OnDeletingAsync(Guid workItemId, string reason, CancellationToken ct = default) => Task.CompletedTask;
 
     public Task<IReadOnlyList<string>> StorageKeysAsync(Guid workItemId, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<string>>([]);

@@ -23,7 +23,8 @@ internal sealed class CorrespondenceQueryService(
     ITaskAccess taskAccess,
     AppCalendar calendar,
     WorkingTimeStore workingTime,
-    IAuditService audit) : ICorrespondenceQueryService
+    IAuditService audit,
+    Documents.DocumentRecordHooks documents) : ICorrespondenceQueryService
 {
     private Guid Me => currentUser.UserId;
     private WorkItemViewer Viewer => itemAccess.CurrentViewer;
@@ -211,6 +212,8 @@ internal sealed class CorrespondenceQueryService(
         if (!await Base().AnyAsync(l => l.Id == id, ct)) return CorrespondenceErrors.NotFound;
         (page, pageSize) = (Math.Max(1, page), Math.Clamp(pageSize, 1, 100));
         var q = db.LetterActivities.AsNoTracking().Where(a => a.LetterId == id);
+        var hidden = await documents.HiddenRowsAsync(q.Where(a => a.Kind == CorrespondenceActivityKinds.DocumentAdded).Select(a => new Documents.DocumentAddedRow(a.Id, a.Data)), ct);
+        if (hidden.Count > 0) q = q.Where(a => !hidden.Contains(a.Id));
         var total = await q.CountAsync(ct);
         var rows = await q.OrderByDescending(a => a.OccurredAtUtc).ThenByDescending(a => a.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
         var refs = await People.RefsAsync(db, rows.Where(r => r.ActorId is not null).Select(r => r.ActorId!.Value), ct);

@@ -37,10 +37,11 @@ public sealed class PerformanceApiFactory : LawmsApiFactory
         builder.UseSetting("Serilog:MinimumLevel:Override:Microsoft.AspNetCore", "Warning");
         builder.UseSetting("Serilog:MinimumLevel:Override:Serilog.AspNetCore.RequestLoggingMiddleware", "Warning");
         builder.UseSetting("Kpi:CacheEnabled", "true");   // KpiLoadTests measures cold calls by dropping the cache itself
+        builder.UseSetting("RateLimits:AttachmentUploadsPerUserPer10Minutes", "10000");   // DocumentLoadTests uploads as one person
     }
 }
 
-/// <summary>Runs EXPLAIN (ANALYZE, BUFFERS) for SELECTs on work items, with the same parameters, on the same connection.</summary>
+/// <summary>Runs EXPLAIN (ANALYZE, BUFFERS) for SELECTs on work items and documents, with the same parameters, on the same connection.</summary>
 public sealed class PlanRecorder : DbCommandInterceptor
 {
     public volatile string? Label;
@@ -50,7 +51,7 @@ public sealed class PlanRecorder : DbCommandInterceptor
         InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
     {
         if (Label is { } label && command is NpgsqlCommand npgsql && npgsql.CommandText.TrimStart().StartsWith("SELECT", StringComparison.Ordinal)
-            && npgsql.CommandText.Contains("work_items", StringComparison.Ordinal))
+            && (npgsql.CommandText.Contains("work_items", StringComparison.Ordinal) || npgsql.CommandText.Contains("lawms.document", StringComparison.Ordinal)))
         {
             await using var explain = npgsql.Connection!.CreateCommand();
             explain.Transaction = npgsql.Transaction;

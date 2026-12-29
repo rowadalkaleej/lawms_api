@@ -25,6 +25,7 @@ public sealed class RateLimitOptions
     public int KpiExportsPerUserPerMinute { get; init; } = 10;            // feature 08 X6 (only ?format=xlsx counts)
     public int ReportWritesPerUserPerMinute { get; init; } = 60;          // feature 09: section saves, approval, comments
     public int CorrespondenceWritesPerUserPerMinute { get; init; } = 60;  // feature 10: every write on a letter
+    public int DocumentWritesPerUserPerMinute { get; init; } = 60;        // feature 11: every write on a document except its files
 }
 
 public static class RateLimitPolicies
@@ -46,6 +47,7 @@ public static class RateLimitPolicies
     public const string KpiExport = "kpi-export";
     public const string ReportWrite = "report-write";
     public const string CorrespondenceWrite = "correspondence-write";
+    public const string DocumentWrite = "document-write";
 
     /// <summary>Per-IP limits (R19). Per-account limits live in the auth service, which knows the account.</summary>
     public static IServiceCollection AddAuthRateLimits(this IServiceCollection services, IConfiguration configuration)
@@ -94,6 +96,7 @@ public static class RateLimitPolicies
             options.AddPolicy(KpiWrite, http => PerUser(http, "kpi-write", limits.KpiWritesPerUserPerMinute));
             options.AddPolicy(ReportWrite, http => PerUser(http, "report-write", limits.ReportWritesPerUserPerMinute));
             options.AddPolicy(CorrespondenceWrite, http => PerUser(http, "correspondence-write", limits.CorrespondenceWritesPerUserPerMinute));
+            options.AddPolicy(DocumentWrite, http => PerUser(http, "document-write", limits.DocumentWritesPerUserPerMinute));
             // Same KPI endpoints serve JSON and Excel (X6): only the Excel requests are limited.
             options.AddPolicy(KpiExport, http => string.Equals(http.Request.Query["format"], "xlsx", StringComparison.OrdinalIgnoreCase)
                 ? PerUser(http, "kpi-export", limits.KpiExportsPerUserPerMinute)

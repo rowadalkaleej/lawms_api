@@ -1,7 +1,9 @@
+using System.Data.Common;
 using Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
@@ -64,8 +66,47 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.AddSingleton<Application.Abstractions.Email.IEmailSender>(Emails);
             services.RemoveAll<Application.Abstractions.Files.IVirusScanner>();
             services.AddSingleton<Application.Abstractions.Files.IVirusScanner>(Scanner);
+            // Registered last, so it is asked after every real guard: what happens here is too late for them (feature 11, 07 §1).
+            foreach (var kind in new[] { "work_item", "task", "report" })
+                services.AddSingleton<Application.Interfaces.IDeleteGuard>(new LateGuard(kind, () => AfterDeleteGuards));
+            services.ConfigureDbContext<ApplicationDbContext>(o => o.AddInterceptors(new LostCommitAnswer(this)));
             ConfigureTestServices(services);
         });
+    }
+
+    /// <summary>Test-only: runs between the delete guards of a record and its delete transaction. Reset it to null afterwards.</summary>
+    public Func<Guid, Task>? AfterDeleteGuards { get; set; }
+
+    private sealed class LateGuard(string kind, Func<Func<Guid, Task>?> action) : Application.Interfaces.IDeleteGuard
+    {
+        public string RecordKind => kind;
+
+        public async Task<IReadOnlyList<string>> BlockersAsync(Guid recordId, CancellationToken ct = default)
+        {
+            if (action() is { } run) await run(recordId);
+            return [];
+        }
+    }
+
+    /// <summary>Test-only: the connection "drops" right after PostgreSQL committed a new document version. Reset it to false afterwards.</summary>
+    public volatile bool LoseVersionCommitAnswer;
+
+    /// <summary>Whether the last commit of a new document version could be cancelled by the request.</summary>
+    public volatile bool VersionCommitCanBeCancelled;
+
+    private sealed class LostCommitAnswer(LawmsApiFactory factory) : DbTransactionInterceptor
+    {
+        private static bool SavesVersion(TransactionEventData data) => data.Context?.ChangeTracker.Entries<Domain.Entities.DocumentVersion>().Any() == true;
+
+        public override ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
+            CancellationToken cancellationToken = default)
+        {
+            if (SavesVersion(eventData)) factory.VersionCommitCanBeCancelled = cancellationToken.CanBeCanceled;
+            return ValueTask.FromResult(result);
+        }
+
+        public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default) =>
+            factory.LoseVersionCommitAnswer && SavesVersion(eventData) ? throw new NpgsqlException("The connection was lost.") : Task.CompletedTask;
     }
 
     /// <summary>Extra test-only services (the performance tests add a query-plan recorder).</summary>
@@ -90,6 +131,7 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         ("RateLimits:KpiWritesPerUserPerMinute", "10000"),
         ("RateLimits:ReportWritesPerUserPerMinute", "10000"),
         ("RateLimits:CorrespondenceWritesPerUserPerMinute", "10000"),
+        ("RateLimits:DocumentWritesPerUserPerMinute", "10000"),
         ("RateLimits:KpiExportsPerUserPerMinute", "10000"),
         ("RateLimits:WorkItemDeletesPerUserPerHour", "10000"),
         // Tests build their own roles; DefaultRoleSeederTests cover the startup seed.
@@ -184,6 +226,7 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                      lawms.email_deliveries, lawms.notification_type_settings, lawms.user_notification_preferences,
                      lawms.user_notification_settings, lawms.pending_actions, lawms.action_reminder_policies,
                      lawms.working_time_settings, lawms.non_working_days,
+                     lawms.document_activities, lawms.document_people, lawms.document_versions, lawms.documents, lawms.document_counters,
                      lawms.work_items, lawms.work_item_people, lawms.work_item_activities, lawms.work_item_updates,
                      lawms.work_item_update_requests, lawms.work_item_comments, lawms.work_item_closure_requests,
                      lawms.work_item_settings, lawms.work_item_attachments, lawms.work_item_counters,

@@ -23,7 +23,10 @@ internal sealed class AttachmentMaintenance(
     public static readonly TimeSpan OrphanAge = TimeSpan.FromHours(1);
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
-    /// <summary>Removed longer than the keep period: delete the file, keep the row as a tombstone.</summary>
+    /// <summary>
+    /// Removed longer than the keep period: delete the file, keep the row as a tombstone. Not for documents (feature 11, C6): their
+    /// versions are never removed, a withdrawn one keeps its file.
+    /// </summary>
     public async Task<int> PurgeRemovedAsync(CancellationToken ct)
     {
         var settings = await settingsStore.GetAsync(ct);
@@ -106,6 +109,9 @@ internal sealed class AttachmentMaintenance(
             // Letter files (feature 10, C10) share the store too.
             known.AddRange(await db.LetterAttachments.AsNoTracking().Where(a => list.Contains(a.StorageKey) && a.PurgedAtUtc == null)
                 .Select(a => a.StorageKey).ToListAsync(ct));
+            // Versions of documents (feature 11, C6) share the store too, withdrawn ones included.
+            known.AddRange(await db.DocumentVersions.AsNoTracking().Where(v => list.Contains(v.StorageKey) && v.PurgedAtUtc == null)
+                .Select(v => v.StorageKey).ToListAsync(ct));
             foreach (var key in list.Except(known))
             {
                 files.Delete(key);
@@ -117,8 +123,8 @@ internal sealed class AttachmentMaintenance(
     }
 
     /// <summary>
-    /// Re-hashes <paramref name="sample"/> random files of all four owners (work items, tasks, reports, letters); a mismatch or a
-    /// missing file is a security event.
+    /// Re-hashes <paramref name="sample"/> random files of all five owners (work items, tasks, reports, letters, documents); a mismatch or
+    /// a missing file is a security event.
     /// </summary>
     public async Task<int> CheckIntegrityAsync(int sample, CancellationToken ct)
     {
@@ -130,6 +136,8 @@ internal sealed class AttachmentMaintenance(
                 .Select(a => new { Entity = "ReportAttachment", a.Id, OwnerId = a.ReportId, a.StorageKey, a.Sha256 }))
             .Concat(db.LetterAttachments.AsNoTracking().Where(a => a.PurgedAtUtc == null)
                 .Select(a => new { Entity = "CorrespondenceAttachment", a.Id, OwnerId = a.LetterId, a.StorageKey, a.Sha256 }))
+            .Concat(db.DocumentVersions.AsNoTracking().Where(v => v.PurgedAtUtc == null)
+                .Select(v => new { Entity = "DocumentVersion", v.Id, OwnerId = v.DocumentId, v.StorageKey, v.Sha256 }))
             .OrderBy(a => EF.Functions.Random()).Take(sample).ToListAsync(ct);
         var bad = 0;
         foreach (var r in rows)
@@ -145,8 +153,8 @@ internal sealed class AttachmentMaintenance(
     }
 
     /// <summary>
-    /// Optional mode: scan files kept while the scanner was down, for all four owners. Infected files are removed and reported.
-    /// Stops as soon as the scanner is unavailable again.
+    /// Optional mode: scan files kept while the scanner was down, for all five owners. Infected files are removed and reported; a
+    /// document then falls back to its newest version left. Stops as soon as the scanner is unavailable again.
     /// </summary>
     public async Task<int> RescanPendingAsync(CancellationToken ct)
     {
@@ -176,9 +184,7 @@ internal sealed class AttachmentMaintenance(
             {
                 files.Delete(a.StorageKey);
                 a.MarkPurged(Now);
-                await audit.LogAsync(AuditAction.AttachmentRejectedInfected, AuditOutcome.Failure, a.Entity, a.Id.ToString(),
-                    "A file kept while the scanner was down was found infected and deleted.",
-                    newValues: new { a.OwnerId, a.Sha256, scan.Signature }, failureReason: "infected", ct: ct);
+                await LogInfectedAsync(a.Entity, a.Id, a.OwnerId, a.Sha256, scan, ct);
             }
             else
             {
@@ -187,10 +193,56 @@ internal sealed class AttachmentMaintenance(
             }
             done++;
         }
+        return done + await RescanDocumentsAsync(ct);
+    }
+
+    /// <summary>
+    /// The versions of documents (feature 11). Only ids are kept while a file is scanned: a version may be added or withdrawn, or its document
+    /// deleted, meanwhile. The rows are read under the document's lock, which keeps the current version right.
+    /// </summary>
+    private async Task<int> RescanDocumentsAsync(CancellationToken ct)
+    {
+        var pending = await db.DocumentVersions.Where(v => v.ScanStatus == WorkItemAttachment.ScanPending && v.PurgedAtUtc == null)
+            .OrderBy(v => v.UploadedAtUtc).Take(100).Select(v => new { v.Id, v.DocumentId, v.StorageKey }).ToListAsync(ct);
+        var done = 0;
+        foreach (var p in pending)
+        {
+            var path = files.PathOf(p.StorageKey);
+            if (path is null) continue;
+            var scan = await scanner.ScanAsync(path, ct);
+            if (scan.Outcome == ScanOutcome.Unavailable) break;
+
+            db.ChangeTracker.Clear();   // everything before this is saved; nothing read earlier may answer for the rows below
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await Documents.DocumentLocks.LockAsync(db, [p.DocumentId], ct);
+            var document = await db.Documents.FirstOrDefaultAsync(d => d.Id == p.DocumentId, ct);
+            var versions = await db.DocumentVersions.Where(v => v.DocumentId == p.DocumentId).ToListAsync(ct);
+            var version = versions.Find(v => v.Id == p.Id);
+            if (document is null || version is null) continue;   // deleted meanwhile, its file with it
+            if (scan.Outcome == ScanOutcome.Infected)
+            {
+                files.Delete(version.StorageKey);
+                version.MarkPurged(Now);
+                document.PickCurrentVersion(versions);
+                await LogInfectedAsync("DocumentVersion", version.Id, document.Id, version.Sha256, scan, ct);
+            }
+            else
+            {
+                version.MarkScanned(scan.Engine, Now);
+                await db.SaveChangesAsync(ct);
+            }
+            await tx.CommitAsync(ct);
+            done++;
+        }
         return done;
     }
 
-    /// <summary>One file waiting for the scanner, whatever record owns it.</summary>
+    private Task LogInfectedAsync(string entity, Guid id, Guid ownerId, string sha256, ScanResult scan, CancellationToken ct) =>
+        audit.LogAsync(AuditAction.AttachmentRejectedInfected, AuditOutcome.Failure, entity, id.ToString(),
+            "A file kept while the scanner was down was found infected and deleted.",
+            newValues: new { OwnerId = ownerId, Sha256 = sha256, scan.Signature }, failureReason: "infected", ct: ct);
+
+    /// <summary>One attachment waiting for the scanner, whatever record owns it.</summary>
     private sealed record PendingFile(
         string Entity, Guid Id, Guid OwnerId, string StorageKey, string Sha256, Action<string, DateTime> MarkScanned, Action<DateTime> MarkPurged);
 }
@@ -252,6 +304,12 @@ internal static class DeletedRecordFiles
     {
         using var doc = System.Text.Json.JsonDocument.Parse(summary);
         return doc.RootElement.TryGetProperty(name, out var v) && v.TryGetInt32(out var n) ? n : 0;
+    }
+
+    public static string? Text(string summary, string name)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(summary);
+        return doc.RootElement.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
     }
 
     public static long Long(string summary, string name)

@@ -22,6 +22,7 @@ internal sealed class RoutingQueryService(
     RoutingSubjects subjects,
     ICorrespondenceAccess correspondence,
     IReportAccess reports,
+    IDocumentAccess documents,
     RoutingSettingsStore settingsStore,
     RoutingCountsCache countsCache,
     AppCalendar calendar,
@@ -37,15 +38,20 @@ internal sealed class RoutingQueryService(
     private Guid Me => currentUser.UserId;
     private WorkItemViewer Viewer => itemAccess.CurrentViewer;
 
-    /// <summary>Routings of records the viewer can still see. Letters and reports have their own people, not only the item's.</summary>
+    /// <summary>
+    /// Routings of records the viewer can still see. Letters and reports have their own people, not only the item's. Documents are
+    /// decided by the document alone: a named person need not see the work item, and its people need not see the document (OD3).
+    /// </summary>
     private IQueryable<Routing> Visible(WorkItemViewer viewer)
     {
         var hidden = itemAccess.HiddenIds(viewer);
         var letters = correspondence.Visible(db.Letters, viewer).Select(l => l.Id);
         var hiddenReports = reports.HiddenIds(viewer);
-        return db.Routings.AsNoTracking().Where(r => (r.WorkItemId == null || !hidden.Contains(r.WorkItemId.Value))
-            && (r.SubjectKind != RoutingSubjectKinds.Correspondence || letters.Contains(r.SubjectId))
-            && (r.SubjectKind != RoutingSubjectKinds.Report || !hiddenReports.Contains(r.SubjectId)));
+        var mine = documents.Visible(db.Documents, viewer).Select(d => d.Id);
+        return db.Routings.AsNoTracking().Where(r => r.SubjectKind == RoutingSubjectKinds.Document ? mine.Contains(r.SubjectId)
+            : (r.WorkItemId == null || !hidden.Contains(r.WorkItemId.Value))
+              && (r.SubjectKind != RoutingSubjectKinds.Correspondence || letters.Contains(r.SubjectId))
+              && (r.SubjectKind != RoutingSubjectKinds.Report || !hiddenReports.Contains(r.SubjectId)));
     }
 
     private IQueryable<Routing> Mine()
@@ -113,9 +119,13 @@ internal sealed class RoutingQueryService(
                 .ThenByDescending(r => r.CreatedAtUtc),
             _ => q.OrderByDescending(r => r.CreatedAtUtc),
         };
-        var total = await q.CountAsync(ct);
-        var rows = await q.Skip((page - 1) * size).Take(size).ToListAsync(ct);
-        return new PagedResult<InboxRow>(await ToRowsAsync(rows, settings, today, ct), page, size, total);
+        // One pass for the total and the page: what the caller may see is the expensive part (records of five kinds, documents included),
+        // and counting first worked it out twice. These are only the caller's own routings.
+        var ids = await q.Select(r => r.Id).ToListAsync(ct);
+        var onPage = ids.Skip((int)Math.Min((page - 1L) * size, int.MaxValue)).Take(size).ToList();
+        var found = await db.Routings.AsNoTracking().Where(r => onPage.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
+        List<Routing> rows = [.. onPage.Where(found.ContainsKey).Select(id => found[id])];
+        return new PagedResult<InboxRow>(await ToRowsAsync(rows, settings, today, ct), page, size, ids.Count);
     }
 
     private IQueryable<Routing> Search(IQueryable<Routing> q, string text)
@@ -130,7 +140,9 @@ internal sealed class RoutingQueryService(
                             || (r.SubjectKind == RoutingSubjectKinds.Report && db.Reports.Any(x => x.Id == r.SubjectId
                                 && (EF.Functions.ILike(x.Reference, pattern) || EF.Functions.ILike(x.Title, pattern))))
                             || (r.SubjectKind == RoutingSubjectKinds.Correspondence && db.Letters.Any(l => l.Id == r.SubjectId
-                                && (EF.Functions.ILike(l.Reference, pattern) || EF.Functions.ILike(l.Subject, pattern)))));
+                                && (EF.Functions.ILike(l.Reference, pattern) || EF.Functions.ILike(l.Subject, pattern))))
+                            || (r.SubjectKind == RoutingSubjectKinds.Document && db.Documents.Any(d => d.Id == r.SubjectId
+                                && (EF.Functions.ILike(d.Reference, pattern) || EF.Functions.ILike(d.Title, pattern)))));
     }
 
     private async Task<List<InboxRow>> ToRowsAsync(List<Routing> rows, RoutingSettings settings, DateOnly today, CancellationToken ct)
@@ -199,22 +211,24 @@ internal sealed class RoutingQueryService(
         if (countsCache.TryGet(Me, out var cached) && cached is not null) return cached;
         var me = Me;
         var today = await calendar.TodayAsync(ct);
-        var open = Mine().Where(r => r.Status == RoutingStatuses.Received || r.Status == RoutingStatuses.InAction);
-        var c = await open.GroupBy(_ => 1).Select(g => new
-        {
-            Pending = g.Count(r => r.ToUserId == me && r.Purpose != RoutingPurposes.Information),
-            Info = g.Count(r => r.ToUserId == me && r.Purpose == RoutingPurposes.Information),
-            Awaiting = g.Count(r => r.FromUserId == me),
-            Overdue = g.Count(r => r.ToUserId == me && r.DueDate != null && r.DueDate < today),
-        }).FirstOrDefaultAsync(ct);
+        var since = time.GetUtcNow().UtcDateTime.AddDays(-(await settingsStore.GetAsync(ct)).CompletedTabDays);
+        // Open and recently returned routings in one query, so what the caller may see is worked out once.
+        var c = await Mine().Where(r => r.Status == RoutingStatuses.Received || r.Status == RoutingStatuses.InAction
+                || (r.FromUserId == me && r.Status == RoutingStatuses.Returned && r.FinishedAtUtc >= since))
+            .GroupBy(_ => 1).Select(g => new
+            {
+                Pending = g.Count(r => r.Status != RoutingStatuses.Returned && r.ToUserId == me && r.Purpose != RoutingPurposes.Information),
+                Info = g.Count(r => r.Status != RoutingStatuses.Returned && r.ToUserId == me && r.Purpose == RoutingPurposes.Information),
+                Awaiting = g.Count(r => r.Status != RoutingStatuses.Returned && r.FromUserId == me),
+                Overdue = g.Count(r => r.Status != RoutingStatuses.Returned && r.ToUserId == me && r.DueDate != null && r.DueDate < today),
+                Returned = g.Count(r => r.Status == RoutingStatuses.Returned),
+            }).FirstOrDefaultAsync(ct);
         var kinds = ReviewKinds.ToList();
         var reviews = await db.PendingActions.AsNoTracking()
             .CountAsync(p => p.AssigneeUserId == me && p.ResolvedAtUtc == null && kinds.Contains(p.Kind), ct);
-        var since = time.GetUtcNow().UtcDateTime.AddDays(-(await settingsStore.GetAsync(ct)).CompletedTabDays);
-        var returned = await Mine().CountAsync(r => r.FromUserId == me && r.Status == RoutingStatuses.Returned && r.FinishedAtUtc >= since, ct);
         var pending = c?.Pending ?? 0;
         var info = c?.Info ?? 0;
-        var result = new InboxCounts(pending, info, reviews, c?.Awaiting ?? 0, returned, c?.Overdue ?? 0, pending + info + reviews);
+        var result = new InboxCounts(pending, info, reviews, c?.Awaiting ?? 0, c?.Returned ?? 0, c?.Overdue ?? 0, pending + info + reviews);
         countsCache.Set(me, result);
         return result;
     }
@@ -300,7 +314,7 @@ internal sealed class RoutingQueryService(
         {
             // The item's tasks that the viewer may see (scheduled tasks are never routed, so the item rule is enough).
             // Report routings stay on the report: its level can be higher than the item's (feature 09). Letters have their own
-            // section and history, and need their module's read permission (feature 10).
+            // section and history, and need their module's read permission (feature 10). So do documents (feature 11, C8).
             q = q.Where(r => r.WorkItemId == subjectId && (r.SubjectKind == RoutingSubjectKinds.WorkItem || r.SubjectKind == RoutingSubjectKinds.Task));
         }
         else
@@ -312,7 +326,8 @@ internal sealed class RoutingQueryService(
         var parentIds = rows.Where(r => r.ParentId != null).Select(r => r.ParentId!.Value).Distinct().ToList();
         var parents = await db.Routings.AsNoTracking().Where(r => parentIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => r.Reference, ct);
         var loaded = includeTasks ? await subjects.LoadManyAsync(rows.Select(r => (r.SubjectKind, r.SubjectId)), ct) : [];
-        var accountable = s.ItemOwnerId == Me || Viewer.Manages
+        // What someone wrote with a document is between the two of them: managing work items says nothing about documents.
+        var accountable = s.Kind != RoutingSubjectKinds.Document && (s.ItemOwnerId == Me || Viewer.Manages)
                           || (s.Kind == RoutingSubjectKinds.Task && (s.TaskAssigneeId == Me || s.TaskCreatedById == Me || Viewer.Has(Permissions.Tasks.Assign)));
         var items = rows.Select(r =>
         {

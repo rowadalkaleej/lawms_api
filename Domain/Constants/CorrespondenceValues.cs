@@ -115,6 +115,7 @@ public static class CorrespondenceActions
     public const string Link = "link";
     public const string Forward = "forward";
     public const string Attach = "attach";
+    public const string AddDocument = "add_document";
     public const string ManageFiles = "manage_files";
     public const string CreateFollowUp = "create_follow_up";
     public const string Archive = "archive";
@@ -144,6 +145,7 @@ public static class CorrespondenceActivityKinds
     public const string AttachmentRenamed = "attachment_renamed";
     public const string AttachmentRemoved = "attachment_removed";
     public const string AttachmentRestored = "attachment_restored";
+    public const string DocumentAdded = "document_added";   // feature 11
     public const string FollowUpCreated = "follow_up_created";
     public const string Archived = "archived";
     public const string Unarchived = "unarchived";

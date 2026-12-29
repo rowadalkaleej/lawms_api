@@ -40,6 +40,8 @@ internal sealed partial class ReportService(
     IAuditService audit,
     IPasswordConfirmation passwords,
     IEnumerable<IDeleteGuard> deleteGuards,
+    Documents.DocumentRecordHooks documents,
+    Documents.DocumentSends documentSends,
     IAttachmentFileStore files,
     ILogger<ReportService> logger,
     TimeProvider time) : IReportService
@@ -256,6 +258,7 @@ internal sealed partial class ReportService(
             report.Id.ToString(), $"Changed the people of report {report.Reference}.",
             newValues: new { report.Reference, Contributors = contributors, Readers = readers, Removed = removed, AddedToWorkItem = added.Value }, ct: ct));
         if (saved.IsFailure) return saved.Error;
+        await documentSends.OnRecordAccessChangedAsync(DocumentLinkKinds.Report, report.Id, ct);
         await tx.CommitAsync(ct);
         return new ReportVersionResponse(report.Version, await TaskItemMembership.RefsAsync(db, added.Value, ct));
     }
@@ -342,7 +345,9 @@ internal sealed partial class ReportService(
         var saved = await SaveAsync(l, () => audit.LogAsync(AuditAction.ReportConfidentialityChanged, AuditOutcome.Success, ReportTexts.EntityName,
             report.Id.ToString(), $"Raised the confidentiality of report {report.Reference}.", oldValues: new { Level = old },
             newValues: new { report.Reference, report.Level, report.EffectiveLevel, Reason = reason, ReadersAdded = readers, AddedToWorkItem = added.Value }, ct: ct));
-        if (saved.IsSuccess) await tx.CommitAsync(ct);
+        if (saved.IsFailure) return saved;
+        await documentSends.OnRecordAccessChangedAsync(DocumentLinkKinds.Report, report.Id, ct);
+        await tx.CommitAsync(ct);
         return saved;
     }
 
