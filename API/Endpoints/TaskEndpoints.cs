@@ -126,24 +126,28 @@ internal sealed class TaskEndpoints : IEndpoint
 
     private static TaskListQuery ListQuery(string? scope, string? status, string? priority, string? typeId, string? complexity, string? assigneeId,
         string? workItemId, DateOnly? dueFrom, DateOnly? dueTo, bool? noDueDate, string? q, string? groupBy, string? sort, bool includeOldDone,
-        bool archived, int? page, int? pageSize) =>
+        bool archived, int? page, int? pageSize, string? categoryId, bool? overdue, bool? unassigned, int? dueWithin, DateOnly? completedFrom,
+        DateOnly? completedTo) =>
         new(scope, Csv(status), Csv(priority), Guids(typeId), Csv(complexity), assigneeId, workItemId, dueFrom, dueTo, noDueDate, q, groupBy, sort,
-            includeOldDone, archived, page ?? 1, pageSize ?? 25);
+            includeOldDone, archived, page ?? 1, pageSize ?? 25, Guids(categoryId), overdue, unassigned, dueWithin, completedFrom, completedTo);
 
     private static async Task<IResult> ListAsync(IQueryHandler<ListTasksQuery, PagedResult<TaskListItem>> h, CancellationToken ct,
         string? scope = null, string? status = null, string? priority = null, string? typeId = null, string? complexity = null,
         string? assigneeId = null, string? workItemId = null, DateOnly? dueFrom = null, DateOnly? dueTo = null, bool? noDueDate = null,
         string? q = null, string? groupBy = null, string? sort = null, bool includeOldDone = false, bool archived = false, int? page = null,
-        int? pageSize = null) =>
+        int? pageSize = null, string? categoryId = null, bool? overdue = null, bool? unassigned = null, int? dueWithin = null,
+        DateOnly? completedFrom = null, DateOnly? completedTo = null) =>
         Ok(await h.HandleAsync(new ListTasksQuery(ListQuery(scope, status, priority, typeId, complexity, assigneeId, workItemId, dueFrom, dueTo,
-            noDueDate, q, groupBy, sort, includeOldDone, archived, page, pageSize)), ct));
+            noDueDate, q, groupBy, sort, includeOldDone, archived, page, pageSize, categoryId, overdue, unassigned, dueWithin, completedFrom,
+            completedTo)), ct));
 
     private static async Task<IResult> CountsAsync(IQueryHandler<CountTasksQuery, TaskCounts> h, CancellationToken ct,
         string? status = null, string? priority = null, string? typeId = null, string? complexity = null, string? assigneeId = null,
         string? workItemId = null, DateOnly? dueFrom = null, DateOnly? dueTo = null, bool? noDueDate = null, string? q = null,
-        bool includeOldDone = false) =>
+        bool includeOldDone = false, string? categoryId = null, bool? overdue = null, bool? unassigned = null, int? dueWithin = null,
+        DateOnly? completedFrom = null, DateOnly? completedTo = null) =>
         Ok(await h.HandleAsync(new CountTasksQuery(ListQuery(null, status, priority, typeId, complexity, assigneeId, workItemId, dueFrom, dueTo,
-            noDueDate, q, null, null, includeOldDone, false, 1, 25)), ct));
+            noDueDate, q, null, null, includeOldDone, false, 1, 25, categoryId, overdue, unassigned, dueWithin, completedFrom, completedTo)), ct));
 
     private static async Task<IResult> BoardAsync(IQueryHandler<GetTaskBoardQuery, TaskBoard> h, CancellationToken ct,
         string? scope = null, string? assigneeId = null, string? workItemId = null, string? priority = null, string? typeId = null,

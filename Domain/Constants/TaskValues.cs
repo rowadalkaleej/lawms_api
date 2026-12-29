@@ -222,6 +222,7 @@ public static class TaskLimits
     public const int TaskQuotaMb = 250;
     public const int BoardPerColumnDefault = 50;
     public const int OldDoneDays = 90;
+    public const int DueWithinMax = 365;
 
     /// <summary>0–999.5 in steps of 0.5.</summary>
     public static bool ValidHours(decimal? hours) => hours is null || (hours >= 0 && hours <= MaxHours && hours * 2 == decimal.Truncate(hours.Value * 2));

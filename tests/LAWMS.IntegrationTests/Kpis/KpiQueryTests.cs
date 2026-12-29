@@ -287,6 +287,160 @@ public sealed class KpiQueryTests(LawmsApiFactory factory)
         (await FailAsync(HttpMethod.Get, "/api/work-items?closedFrom=yesterday", worker)).Status.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    /// <summary>The list request the web client makes from a task tile: <c>taskQueryFromParams</c> and <c>listParams</c> in lawms_web.</summary>
+    private static string TaskListUrl(string link)
+    {
+        link.Should().StartWith("/tasks?");
+        return "/api" + link.Replace("&category=", "&categoryId=").Replace("&assignee=", "&assigneeId=") + "&pageSize=100";
+    }
+
+    private static readonly string[] TaskTiles = ["open_tasks", "tasks_completed", "overdue_tasks", "unassigned_tasks", "due_soon"];
+
+    private async Task<Dictionary<string, DashboardTile>> TaskTilesAsync(string dashboard, Person viewer) =>
+        (await OkAsync<Dashboard>(HttpMethod.Get, dashboard, viewer)).Tiles.Where(t => TaskTiles.Contains(t.Code)).ToDictionary(t => t.Code);
+
+    [Fact]
+    public async Task Task_tiles_link_to_the_tasks_they_count()
+    {
+        var lead = await PersonAsync([.. TeamLead, P.Tasks.ReadAll]);
+        var worker = await PersonAsync(Employee);
+        var item = await ItemAsync(worker);
+        var category = await _data.QueryAsync(db => db.WorkItems.Where(w => w.Id == item.Id).Select(w => w.CategoryId).SingleAsync());
+
+        async Task<Guid> MakeAsync(string status, Guid? assignee, int? dueIn = null, string? completedAt = null, Guid? on = null)
+        {
+            var t = await TaskOfAsync(lead, on ?? item.Id, worker.Id, TaskComplexities.Simple);
+            if (dueIn is { } days) await SetDueAsync(t.Id, days);
+            await _data.ExecuteAsync(db => db.Database.ExecuteSqlAsync(
+                $"UPDATE lawms.tasks SET status = {status}, assignee_id = {assignee}, completed_at_utc = {completedAt}::timestamptz, released_at_utc = NULL, release_at_utc = CASE WHEN {status} = 'scheduled' THEN now() + interval '1 day' END WHERE id = {t.Id}"));
+            return t.Id;
+        }
+
+        // Due dates: only to do and in progress can be late or due soon; the default window is 7 days, both ends included.
+        var todo = await MakeAsync(TaskStatuses.Todo, worker.Id);
+        var late = await MakeAsync(TaskStatuses.InProgress, worker.Id, dueIn: -1);
+        var lateInReview = await MakeAsync(TaskStatuses.InReview, worker.Id, dueIn: -1);
+        var dueToday = await MakeAsync(TaskStatuses.Todo, worker.Id, dueIn: 0);
+        var dueLast = await MakeAsync(TaskStatuses.InProgress, worker.Id, dueIn: 7);
+        var dueLater = await MakeAsync(TaskStatuses.Todo, worker.Id, dueIn: 8);
+        var onHold = await MakeAsync(TaskStatuses.OnHold, worker.Id, dueIn: 3);
+        // Without an assignee: scheduled and cancelled tasks are not open work.
+        var free = await MakeAsync(TaskStatuses.Todo, null);
+        await MakeAsync(TaskStatuses.Scheduled, null);
+        await MakeAsync(TaskStatuses.Cancelled, null);
+        // The period is whole days in Riyadh, both ends included, and older than the 90 days the list shows by default.
+        await MakeAsync(TaskStatuses.Done, worker.Id, completedAt: "2026-02-28 23:59:59+03");
+        var first = await MakeAsync(TaskStatuses.Done, worker.Id, completedAt: "2026-03-01 00:00:00+03");
+        var last = await MakeAsync(TaskStatuses.Done, worker.Id, completedAt: "2026-03-31 23:59:59+03");
+        await MakeAsync(TaskStatuses.Done, worker.Id, completedAt: "2026-04-01 00:00:00+03");
+        // Same category, another person; and the same person outside the category.
+        var other = await MakeAsync(TaskStatuses.Todo, lead.Id, dueIn: -1);
+        var elsewhere = await MakeAsync(TaskStatuses.Todo, worker.Id, dueIn: -1, on: (await ItemAsync(worker)).Id);
+
+        async Task<Dictionary<string, DashboardTile>> CheckAsync(string filters, Dictionary<string, Guid[]> expected)
+        {
+            var tiles = await TaskTilesAsync($"/api/dashboard?from=2026-03-01&to=2026-03-31{filters}", lead);
+            foreach (var code in TaskTiles)
+            {
+                var list = await OkAsync<PagedResult<TaskListItem>>(HttpMethod.Get, TaskListUrl(tiles[code].Link!), lead);
+                list.Items.Select(t => t.Id).Should().BeEquivalentTo(expected[code], $"{code} with {filters}");
+                tiles[code].Value.Should().Be(list.TotalCount, $"{code} with {filters}");
+            }
+            return tiles;
+        }
+
+        const string open = "status=todo,in_progress,in_review,on_hold";
+        Guid[] workersOpen = [todo, late, lateInReview, dueToday, dueLast, dueLater, onHold];
+        var tiles = await CheckAsync($"&categoryId={category}", new()
+        {
+            ["open_tasks"] = [.. workersOpen, free, other], ["tasks_completed"] = [first, last], ["overdue_tasks"] = [late, other],
+            ["unassigned_tasks"] = [free], ["due_soon"] = [dueToday, dueLast],
+        });
+        tiles["open_tasks"].Link.Should().Be($"/tasks?scope=all&{open}&category={category}");
+        tiles["tasks_completed"].Link.Should().Be($"/tasks?scope=all&status=done&completedFrom=2026-03-01&completedTo=2026-03-31&category={category}");
+        tiles["overdue_tasks"].Link.Should().Be($"/tasks?scope=all&overdue=true&category={category}");
+        tiles["unassigned_tasks"].Link.Should().Be($"/tasks?scope=all&{open}&unassigned=true&category={category}");
+        tiles["due_soon"].Link.Should().Be($"/tasks?scope=all&dueWithin=7&category={category}");
+        (await OkAsync<TaskCounts>(HttpMethod.Get, TaskListUrl(tiles["tasks_completed"].Link!).Replace("/tasks?", "/tasks/counts?"), lead)).All
+            .Should().Be(2, "the tab counts use the same filters");
+
+        tiles = await CheckAsync($"&userId={worker.Id}", new()
+        {
+            ["open_tasks"] = [.. workersOpen, elsewhere], ["tasks_completed"] = [first, last], ["overdue_tasks"] = [late, elsewhere],
+            ["unassigned_tasks"] = [], ["due_soon"] = [dueToday, dueLast],
+        });
+        tiles["overdue_tasks"].Link.Should().Be($"/tasks?scope=all&overdue=true&assignee={worker.Id}");
+        tiles = await CheckAsync($"&categoryId={category}&userId={worker.Id}", new()
+        {
+            ["open_tasks"] = workersOpen, ["tasks_completed"] = [first, last], ["overdue_tasks"] = [late], ["unassigned_tasks"] = [],
+            ["due_soon"] = [dueToday, dueLast],
+        });
+        tiles["overdue_tasks"].Link.Should().Be($"/tasks?scope=all&overdue=true&category={category}&assignee={worker.Id}");
+        tiles = await CheckAsync($"&userId={lead.Id}", new()
+        {
+            ["open_tasks"] = [other], ["tasks_completed"] = [], ["overdue_tasks"] = [other], ["unassigned_tasks"] = [], ["due_soon"] = [],
+        });
+        tiles["overdue_tasks"].Link.Should().Be("/tasks?scope=mine&overdue=true", "one's own tasks are the default tab");
+
+        // Totals count restricted work, the list never names it: here the two differ on purpose (feature 11, 09 §1).
+        var secret = await ItemAsync(worker, Confidentiality.Restricted);
+        await OkAsync<CreateTaskResponse>(HttpMethod.Post, "/api/tasks", worker,
+            new CreateTaskRequest("Prepare the memo", "Details", await LookupAsync(LookupLists.TaskTypes), secret.Id, null, worker.Id, false, null, null,
+                Priorities.Medium, TaskComplexities.Simple, null, null, 4m, null, null, false, false));
+        var withSecret = (await TaskTilesAsync($"/api/dashboard?userId={worker.Id}", lead))["open_tasks"];
+        withSecret.Value.Should().Be(workersOpen.Length + 2);
+        (await OkAsync<PagedResult<TaskListItem>>(HttpMethod.Get, TaskListUrl(withSecret.Link!), lead)).TotalCount.Should().Be(workersOpen.Length + 1);
+    }
+
+    [Fact]
+    public async Task Task_tiles_link_only_to_lists_the_viewer_may_open()
+    {
+        var lead = await PersonAsync(TeamLead);
+        var worker = await PersonAsync(Employee);
+        var item = await ItemAsync(worker);
+        var category = await _data.QueryAsync(db => db.WorkItems.Where(w => w.Id == item.Id).Select(w => w.CategoryId).SingleAsync());
+        var task = await TaskOfAsync(lead, item.Id, worker.Id, TaskComplexities.Simple);
+        await _data.ExecuteAsync(db => db.Database.ExecuteSqlAsync($"UPDATE lawms.tasks SET assignee_id = NULL WHERE id = {task.Id}"));
+
+        // The administrator and executive viewer roles: the dashboard, but not everyone's tasks.
+        var viewer = await PersonAsync(P.Dashboard.View, P.WorkItems.Read, P.Tasks.Read);
+        (await FailAsync(HttpMethod.Get, "/api/tasks?scope=all", viewer)).Status.Should().Be(HttpStatusCode.Forbidden);
+        var team = await TaskTilesAsync($"/api/dashboard?categoryId={category}", viewer);
+        team["open_tasks"].Value.Should().Be(1);
+        team.Values.Should().OnlyContain(t => t.Link == null, "no scope of theirs lists these tasks");
+        var own = await TaskTilesAsync($"/api/dashboard?userId={viewer.Id}", viewer);
+        foreach (var tile in own.Values)
+        {
+            tile.Link.Should().StartWith("/tasks?scope=mine&");
+            (await OkAsync<PagedResult<TaskListItem>>(HttpMethod.Get, TaskListUrl(tile.Link!), viewer)).TotalCount.Should().Be(tile.Value);
+        }
+
+        // Someone who assigns tasks sees every task without an assignee, though not everyone's tasks.
+        var assigner = await TaskTilesAsync($"/api/dashboard?categoryId={category}", lead);
+        assigner.Where(t => t.Value.Link != null).Should().ContainSingle(t => t.Key == "unassigned_tasks");
+        var free = await OkAsync<PagedResult<TaskListItem>>(HttpMethod.Get, TaskListUrl(assigner["unassigned_tasks"].Link!), lead);
+        free.Items.Should().ContainSingle(t => t.Id == task.Id);
+        assigner["unassigned_tasks"].Value.Should().Be(1);
+
+        var noTasks = await PersonAsync(P.Dashboard.View);
+        (await TaskTilesAsync("/api/dashboard", noTasks)).Values.Should().OnlyContain(t => t.Link == null);
+    }
+
+    [Fact]
+    public async Task Task_list_filters_reject_bad_values_and_accept_any_date()
+    {
+        var worker = await PersonAsync(Employee);
+        await TaskOfAsync(worker, null, worker.Id, TaskComplexities.Simple);
+        foreach (var path in new[] { "/api/tasks", "/api/tasks/counts" })
+        {
+            (await FailAsync(HttpMethod.Get, $"{path}?dueWithin=-1", worker)).Status.Should().Be(HttpStatusCode.BadRequest);
+            (await FailAsync(HttpMethod.Get, $"{path}?dueWithin={int.MaxValue}", worker)).Status.Should().Be(HttpStatusCode.BadRequest);
+            (await FailAsync(HttpMethod.Get, $"{path}?completedFrom=yesterday", worker)).Status.Should().Be(HttpStatusCode.BadRequest);
+        }
+        (await OkAsync<PagedResult<TaskListItem>>(HttpMethod.Get, "/api/tasks?completedFrom=0001-01-01&completedTo=9999-12-31", worker)).TotalCount
+            .Should().Be(0, "a task that is not done is in no completion period");
+    }
+
     [Fact]
     public async Task Settings_are_validated_saved_with_a_stamp_and_audited()
     {

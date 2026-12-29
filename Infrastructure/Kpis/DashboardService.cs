@@ -73,17 +73,32 @@ internal sealed class DashboardService(ApplicationDbContext db, KpiScope scope) 
         string RateTone(int? v) => v is { } x ? KpiMath.Tone(x, s, null, KpiDirections.Higher) : "neutral";
         // The work item list opens with the dashboard's category and person. Names are the web list's URL parameters, not the API's.
         var sameItems = (categoryId is { } c ? $"&category={c}" : "") + (userId is { } u ? $"&owner={u}" : "");
+        // The task list opens on the scope that holds every task the tile counts. A viewer who may not use such a scope
+        // (dashboard.view without tasks.read_all: administrator, executive viewer) gets the number without a link.
+        string? TaskLink(string filters, bool unassigned = false)
+        {
+            var v = scope.Viewer;
+            var list = !v.Has(Permissions.Tasks.Read) ? null
+                : userId == scope.Me ? TaskScopes.Mine
+                : v.Has(Permissions.Tasks.ReadAll) ? TaskScopes.All
+                : unassigned && userId is null && v.Has(Permissions.Tasks.Assign) ? TaskScopes.Unassigned
+                : null;
+            if (list is null) return null;
+            return $"/tasks?scope={list}&{filters}" + (categoryId is { } inCategory ? $"&category={inCategory}" : "")
+                   + (userId is { } assignee && list != TaskScopes.Mine ? $"&assignee={assignee}" : "");
+        }
+        var openStatuses = "status=" + string.Join(',', OpenStatuses);
         var tiles = new List<DashboardTile>
         {
             new("active_items", active, "neutral", "/work-items?tab=active" + sameItems),
             new("items_closed", closed, "neutral", $"/work-items?tab=closed&status=closed&closedFrom={period.From:yyyy-MM-dd}&closedTo={period.To:yyyy-MM-dd}{sameItems}"),
-            new("open_tasks", open, "neutral", "/tasks?status=open"),
-            new("tasks_completed", completed, "neutral", $"/tasks?status=done&completedFrom={period.From:yyyy-MM-dd}&completedTo={period.To:yyyy-MM-dd}"),
-            new("overdue_tasks", overdue, overdue > 0 ? "alert" : "neutral", "/tasks?overdue=true"),
-            new("unassigned_tasks", unassigned, unassigned > 0 ? "warn" : "neutral", "/tasks?unassigned=true"),
+            new("open_tasks", open, "neutral", TaskLink(openStatuses)),
+            new("tasks_completed", completed, "neutral", TaskLink($"status=done&completedFrom={period.From:yyyy-MM-dd}&completedTo={period.To:yyyy-MM-dd}")),
+            new("overdue_tasks", overdue, overdue > 0 ? "alert" : "neutral", TaskLink("overdue=true")),
+            new("unassigned_tasks", unassigned, unassigned > 0 ? "warn" : "neutral", TaskLink(openStatuses + "&unassigned=true", unassigned: true)),
             new("reviews_waiting", reviews, "neutral", userId is null || userId == scope.Me ? "/inbox?tab=reviews" : null),
             new("routings_waiting", routings, "neutral", null),
-            new("due_soon", dueSoon, "neutral", $"/tasks?dueWithin={s.DueSoonDays}"),
+            new("due_soon", dueSoon, "neutral", TaskLink($"dueWithin={s.DueSoonDays}")),
             new("on_time_rate", onTimeRate.Value, RateTone(onTimeRate.Value), scope.CanViewTeam ? "/performance/team" : null),
         };
 
