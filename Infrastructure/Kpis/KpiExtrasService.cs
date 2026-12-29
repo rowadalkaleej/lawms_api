@@ -322,7 +322,10 @@ internal sealed class KpiExtrasService(
         if (scope.CanViewWorkload || scope.CanViewTeam)
         {
             var rows = (await workload.TeamAsync(ct)) is { IsSuccess: true } t ? t.Value.Rows : [];
-            team = new OverviewTeam(rows.Count(r => r.LoadLevel == LoadLevels.High), rows.Sum(r => r.Overdue),
+            // Not the sum of the rows: they leave out tasks without an active assignee, and need workload.view. Same rule as the dashboard tile.
+            var overdue = await scope.CountableTasks(null)
+                .CountAsync(t => t.ArchivedAtUtc == null && TaskStatuses.Active.Contains(t.Status) && t.DueDate < today, ct);
+            team = new OverviewTeam(rows.Count(r => r.LoadLevel == LoadLevels.High), overdue,
                 await db.PendingActions.AsNoTracking().CountAsync(p => p.ResolvedAtUtc == null && reviewKinds.Contains(p.Kind), ct));
         }
         int? reports = null;

@@ -221,4 +221,43 @@ public sealed class KpiExtrasTests(LawmsApiFactory factory)
         (await _data.QueryAsync(db => db.AuditLogs.AsNoTracking()
             .AnyAsync(a => a.Action == AuditAction.PerformanceSummaryGenerated && a.EntityId == worker.Id.ToString()))).Should().BeTrue();
     }
+
+    [Fact]
+    public async Task Overview_overdue_total_grows_with_the_overdue_task_list()
+    {
+        var lead = await PersonAsync([.. TeamLead, P.Tasks.ReadAll]);
+        var worker = await PersonAsync(Employee);
+        var leaver = await PersonAsync(Employee);
+
+        async Task<Guid> DueAsync(Person assignee, int daysFromToday)
+        {
+            var t = await TaskOfAsync(lead, null, assignee.Id, TaskComplexities.Simple);
+            await SetDueAsync(t.Id, daysFromToday);
+            return t.Id;
+        }
+        async Task<int> TotalAsync(Person who) => (await OkAsync<OverviewKpis>(HttpMethod.Get, "/api/overview/kpis", who)).Team!.OverdueTotal;
+        async Task<int> ListedAsync() => (await OkAsync<PagedResult<TaskListItem>>(HttpMethod.Get, "/api/tasks?scope=all&overdue=true", lead)).TotalCount;
+
+        // Differences only: the database holds other tests' tasks, and the total counts restricted ones the list leaves out.
+        var total = await TotalAsync(lead);
+        var listed = await ListedAsync();
+
+        await DueAsync(worker, -1);
+        var unassigned = await DueAsync(worker, -1);
+        await _data.ExecuteAsync(db => db.Database.ExecuteSqlAsync($"UPDATE lawms.tasks SET assignee_id = NULL WHERE id = {unassigned}"));
+        await DueAsync(leaver, -1);
+        await _data.ExecuteAsync(db => db.Database.ExecuteSqlAsync($"UPDATE lawms.users SET is_active = false WHERE id = {leaver.Id}"));
+        (await ListedAsync() - listed).Should().Be(3);
+        (await TotalAsync(lead) - total).Should().Be(3, "work without an active assignee is late too");
+
+        // Due today is not late yet, and work in review waits for the reviewer.
+        await DueAsync(worker, 0);
+        var inReview = await DueAsync(worker, -1);
+        await _data.ExecuteAsync(db => db.Database.ExecuteSqlAsync($"UPDATE lawms.tasks SET status = 'in_review' WHERE id = {inReview}"));
+        (await ListedAsync() - listed).Should().Be(3);
+        (await TotalAsync(lead) - total).Should().Be(3);
+
+        var teamViewer = await PersonAsync(P.Performance.ViewTeam);
+        (await TotalAsync(teamViewer) - total).Should().Be(3, "the total does not need workload.view");
+    }
 }
