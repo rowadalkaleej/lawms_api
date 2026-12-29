@@ -266,7 +266,7 @@ public sealed class DocumentLifecycleTests(LawmsApiFactory factory) : DocumentTe
         (await OkAsync<DocumentDeletePreview>(HttpMethod.Get, DocUrl(doc.Id, "delete-preview"), deleter)).LegalHold!.By!.Id.Should().Be(owner.Id);
         await ShouldFailAsync(await DeleteDocAsync(deleter, doc), "Document.OnHold", HttpStatusCode.Conflict);
         await ShouldFailAsync(await DeleteDocAsync(await DepartmentManagerAsync(), doc), "Document.OnHold", HttpStatusCode.Conflict);   // LH3
-        (await AuditsAsync(doc.Id, AuditAction.DocumentDeleteRejected)).Select(a => a.FailureReason).Should().Equal("reference_mismatch", "wrong_password", "on_hold", "on_hold");
+        (await AuditsAsync(doc.Id, AuditAction.DocumentDeleteRejected)).Select(a => a.FailureReason).Should().Equal("not_archived", "too_early", "reference_mismatch", "wrong_password", "on_hold", "on_hold");
 
         var hidden = await AddAsync(owner, Draft(await CategoryAsync(), level: Restricted, audience: ForNamed, onlyMe: true));
         await ArchiveDocAsync(hidden.Id, owner.Id);
@@ -365,21 +365,7 @@ public sealed class DocumentLifecycleTests(LawmsApiFactory factory) : DocumentTe
         (await ExistsAsync(doc.Id)).Should().BeTrue();
         (await KeysAsync(doc.Id)).Should().ContainSingle().Which.Should().Match(k => File.Exists(PathOf(k)));
         (await TombstonesAsync(doc.Id)).Should().BeEmpty();
-    }
-
-    private async Task WaitUntilBlockedAsync(Task request, string statement = "%lawms.documents%FOR UPDATE%")
-    {
-        for (var i = 0; i < 200; i++)
-        {
-            if (request.IsCompleted) break;
-            var waiting = await Data.QueryAsync(async db => (await db.Database.SqlQuery<int>($"""
-                SELECT count(*)::int AS "Value" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid() AND query LIKE {statement}
-                """).ToListAsync()).Single());
-            if (waiting > 0) return;
-            await Task.Delay(50);
-        }
-        request.IsCompleted.Should().BeFalse("the delete must wait for the other transaction");
-        throw new TimeoutException("The delete never reached the lock.");
+        (await AuditsAsync(doc.Id, AuditAction.DocumentDeleteRejected)).Should().ContainSingle("the refusal is written after the rollback").Which.FailureReason.Should().Be("on_hold");
     }
 
     // ── with its record ──

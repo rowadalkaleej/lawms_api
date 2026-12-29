@@ -87,6 +87,104 @@ public sealed class DocumentVersionTests(LawmsApiFactory factory) : DocumentTest
         (await AddVersionAsync(who, doc.Id, 4)).Should().Be(5, "a number is never used again");
     }
 
+    /// <summary>What the job read at the start of its run is old by the time a scan is done.</summary>
+    private async Task<int> RescanAsync(Func<Task> meanwhile)
+    {
+        Factory.Scanner.DuringScan = async () =>
+        {
+            Factory.Scanner.DuringScan = null;   // once, and not for uploads
+            await meanwhile();
+        };
+        try { return await RunAsync(j => j.RescanPendingAsync(CancellationToken.None)); }
+        finally { Factory.Scanner.DuringScan = null; }
+    }
+
+    private async Task<Doc> PendingAsync(Person who, int versions, params int[] infected)
+    {
+        await RunAsync(j => j.RescanPendingAsync(CancellationToken.None));   // nothing left over from other tests
+        var doc = await AddAsync(who, Draft(await CategoryAsync()), "one.txt", TestFiles.Text("First text " + Guid.NewGuid()));
+        for (var based = 1; based < versions; based++)
+            await AddVersionAsync(who, doc.Id, based, TestFiles.Text("Other text " + Guid.NewGuid()), "more.txt");
+        for (var n = 2; n <= versions; n++) await WaitForScanAsync(doc.Id, n);
+        var keys = await KeysAsync(doc.Id);
+        foreach (var n in infected)
+        {
+            MakeOld(keys[n - 1]);
+            await File.WriteAllTextAsync(PathOf(keys[n - 1]), FakeVirusScanner.Eicar);
+        }
+        return doc;
+    }
+
+    [Fact]
+    public async Task A_version_withdrawn_while_the_later_scan_runs_does_not_become_current_again()
+    {
+        var who = await PersonAsync(Employee);
+        var doc = await PendingAsync(who, 3, infected: 2);
+        await RescanAsync(() => DoAsync(doc, "versions/3/withdraw", who, v => new DocumentReasonRequest("Wrong file", v)));
+        var d = await DocAsync(doc, who);
+        (d.CurrentNumber, d.LastNumber).Should().Be((1, 3), "3 was withdrawn during the scan and 2 is infected");
+        d.Versions.Select(v => (v.Number, v.ScanStatus)).Should().Equal((3, "clean"), (2, "infected"), (1, "clean"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_document_deleted_while_the_later_scan_runs_does_not_stop_the_other_files(bool infected)
+    {
+        var who = await PersonAsync(Employee);
+        var gone = await PendingAsync(who, 2, infected ? [2] : []);
+        var other = await PendingLaterAsync(who);
+        await RescanAsync(() => Data.ExecuteAsync(db => db.Documents.Where(d => d.Id == gone.Id).ExecuteDeleteAsync()));
+        (await DocAsync(other, who)).Versions.Select(v => v.ScanStatus).Should().Equal("clean", "clean");
+        (await Data.QueryAsync(db => db.AuditLogs.Where(a => a.Action == AuditAction.AttachmentRejectedInfected).Select(a => a.NewValues!).ToListAsync()))
+            .Should().NotContain(v => v.Contains(gone.Id.ToString()));
+    }
+
+    private async Task<Doc> PendingLaterAsync(Person who)
+    {
+        var doc = await AddAsync(who);
+        await AddVersionAsync(who, doc.Id, 1);
+        await WaitForScanAsync(doc.Id, 2);
+        return doc;
+    }
+
+    // ── a commit whose answer is lost (DR3) ──
+
+    [Fact]
+    public async Task A_file_stays_when_the_commit_went_through_but_its_answer_was_lost()
+    {
+        var who = await PersonAsync(Employee);
+        var item = await WorkItemAsync(who);
+        var form = await PostFormAsync($"/api/work-items/{item.Id}/attachments", who, [], ("notes.pdf", NewPdf()));
+        var file = JsonSerializer.Deserialize<Application.DTOs.WorkItems.UploadResult>(await form.Content.ReadAsStringAsync(), AuthApi.Json)!.Accepted.Single();
+        var doc = await AddAsync(who);
+        var category = await CategoryAsync();
+        var title = "Lost answer " + Guid.NewGuid().ToString("N");
+        Factory.LoseVersionCommitAnswer = true;
+        try
+        {
+            foreach (var upload in new Func<Task<HttpResponseMessage>>[]
+                     {
+                         () => PostDocumentAsync(who, Draft(category, title)),
+                         () => PostVersionAsync(who, doc.Id, 1),
+                         () => SendAsync(HttpMethod.Post, "/api/documents/from-attachment", who, new CreateDocumentFromAttachmentRequest("work_item", file.Id, title, category, Confidentiality: Internal)),
+                     })
+            {
+                Factory.VersionCommitCanBeCancelled = true;
+                (await upload()).StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+                Factory.VersionCommitCanBeCancelled.Should().BeFalse("a request that is given up must not stop a commit half way");
+            }
+        }
+        finally { Factory.LoseVersionCommitAnswer = false; }
+
+        var saved = await Data.QueryAsync(db => db.Documents.Where(d => d.Title == title).Select(d => d.Id).ToListAsync());
+        saved.Should().HaveCount(2);
+        List<string> keys = [.. await KeysAsync(doc.Id)];
+        keys.Should().HaveCount(2);
+        foreach (var id in saved) keys.AddRange(await KeysAsync(id));
+        keys.Should().OnlyContain(k => File.Exists(PathOf(k)), "a saved version always has its file");
+    }
+
     // ── new versions ──
 
     [Fact]

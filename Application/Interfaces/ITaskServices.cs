@@ -55,7 +55,7 @@ public interface IWorkItemLifecycleHook
     Task OnPeopleRemovedAsync(WorkItem item, IReadOnlyCollection<Guid> removed, CancellationToken ct = default);
 
     /// <summary>
-    /// The people or the level of the item changed (feature 11, LK6): after that is saved, in the same transaction, for a module that has to
+    /// The people or the level of the item changed, or it was archived (feature 11, LK6): after that is saved, in the same transaction, for a module that has to
     /// ask who can still see its records. May save.
     /// </summary>
     Task OnAccessChangedAsync(WorkItem item, CancellationToken ct = default) => Task.CompletedTask;

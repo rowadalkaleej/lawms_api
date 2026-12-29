@@ -10,7 +10,8 @@ namespace Infrastructure.Documents;
 /// <summary>
 /// Files of documents (03-design §2, §5): create with version 1, copy an attachment, add a version, withdraw one, download. A file is
 /// checked in quarantine first and moved into the store as the last step before the rows are saved; anything that fails after that
-/// deletes it again, and the rollback gives the numbers back.
+/// deletes it again, and the rollback gives the numbers back. Only a commit that fails leaves the file: PostgreSQL may have saved the row
+/// before the answer was lost, and the orphan cleanup removes the file when it didn't.
 /// </summary>
 internal sealed partial class DocumentService
 {
@@ -79,6 +80,7 @@ internal sealed partial class DocumentService
         var year = (await calendar.TodayAsync(ct)).Year;
 
         string? key = null;
+        var committing = false;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         try
         {
@@ -106,13 +108,14 @@ internal sealed partial class DocumentService
                 d.Reference, Record = record?.Reference, Confidentiality = level, d.Audience, People = people, version.Kind, version.SizeBytes, version.Sha256,
             }, ct);
             await LogDefaultApprovalAsync(d, version, ct);
-            await tx.CommitAsync(ct);
+            committing = true;
+            await tx.CommitAsync(CancellationToken.None);   // giving up the request here would leave the answer open
             upload.File = null;
             return new CreateDocumentResponse(d.Id, d.Reference, d.Version);
         }
         catch
         {
-            if (key is not null) files.Delete(key);
+            if (key is not null && !committing) files.Delete(key);
             throw;
         }
     }
@@ -173,6 +176,7 @@ internal sealed partial class DocumentService
         if (file.IsFailure) return file.Error;
 
         string? key = null;
+        var committing = false;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         try
         {
@@ -194,13 +198,14 @@ internal sealed partial class DocumentService
             await LogAsync(AuditAction.DocumentVersionAdded, d, $"Added version {number.Value} to document {d.Reference}.",
                 new { d.Reference, Number = number.Value, version.Kind, version.SizeBytes, version.Sha256 }, ct);
             await LogDefaultApprovalAsync(d, version, ct);
-            await tx.CommitAsync(ct);
+            committing = true;
+            await tx.CommitAsync(CancellationToken.None);   // giving up the request here would leave the answer open
             upload.File = null;
             return new AddDocumentVersionResponse(number.Value, d.Version);
         }
         catch
         {
-            if (key is not null) files.Delete(key);
+            if (key is not null && !committing) files.Delete(key);
             throw;
         }
     }

@@ -434,6 +434,8 @@ internal sealed class TaskQueryService(
         if (!await CanSeeAsync(id, ct)) return TaskErrors.NotFound;
         (page, pageSize) = (Math.Max(1, page), Math.Clamp(pageSize, 1, 100));
         var q = db.TaskActivities.AsNoTracking().Where(a => a.TaskId == id);
+        var hidden = await documents.HiddenRowsAsync(q.Where(a => a.Kind == TaskActivityKinds.DocumentAdded).Select(a => new Documents.DocumentAddedRow(a.Id, a.Data)), ct);
+        if (hidden.Count > 0) q = q.Where(a => !hidden.Contains(a.Id));
         var total = await q.CountAsync(ct);
         var rows = await q.OrderByDescending(a => a.OccurredAtUtc).ThenByDescending(a => a.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
         var refs = await People.RefsAsync(db, rows.Where(r => r.ActorId is not null).Select(r => r.ActorId!.Value), ct);

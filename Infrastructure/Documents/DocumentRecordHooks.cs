@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Application.Abstractions.Authentication;
 using Application.Abstractions.Files;
 using Application.Interfaces;
@@ -117,6 +118,16 @@ internal sealed class DocumentRemoval(
     }
 }
 
+/// <summary>A "document added" row in the history of a work item, task, report or letter.</summary>
+internal sealed record DocumentAddedRow(Guid Id, string Data)
+{
+    public static Guid? DocumentOf(string data)
+    {
+        using var json = JsonDocument.Parse(data);
+        return json.RootElement.TryGetProperty("documentId", out var id) && id.TryGetGuid(out var value) ? value : null;
+    }
+}
+
 /// <summary>
 /// What happens to documents when their work item, task or report is deleted (feature 11, C1–C4). They go with it, each with its own
 /// tombstone; one under legal hold, or one the caller can't open, stops everything. The state and level of a record are asked live (A2), so
@@ -149,6 +160,19 @@ internal sealed class DocumentRecordHooks(ApplicationDbContext db, IWorkItemAcce
     /// <summary>For the delete dialogs: how many documents go with the record, counting those the caller can open.</summary>
     public Task<int> CountAsync(string kind, Guid recordId, CancellationToken ct) =>
         access.Visible(Of(kind, recordId), itemAccess.CurrentViewer).CountAsync(ct);
+
+    /// <summary>
+    /// "Document added" rows of one record that its page leaves out, also from the total: the caller can't open the document now, whatever
+    /// was true when the row was written (03-design §4). A row without the document's id is left out too.
+    /// </summary>
+    public async Task<IReadOnlyList<Guid>> HiddenRowsAsync(IQueryable<DocumentAddedRow> added, CancellationToken ct)
+    {
+        var rows = (await added.ToListAsync(ct)).Select(r => (r.Id, Document: DocumentAddedRow.DocumentOf(r.Data))).ToList();
+        if (rows.Count == 0) return [];
+        var ids = rows.Where(r => r.Document is not null).Select(r => r.Document!.Value).Distinct().ToList();
+        var seen = await access.Visible(db.Documents.AsNoTracking(), itemAccess.CurrentViewer).Where(d => ids.Contains(d.Id)).Select(d => d.Id).ToHashSetAsync(ct);
+        return [.. rows.Where(r => r.Document is not { } d || !seen.Contains(d)).Select(r => r.Id)];
+    }
 
     /// <summary>
     /// Runs the delete of a record. When the database refuses it because of a document (the foreign keys, or the legal hold trigger), the
@@ -233,8 +257,9 @@ internal sealed class DocumentRecordHooks(ApplicationDbContext db, IWorkItemAcce
 
     public Task OnPeopleRemovedAsync(WorkItem item, IReadOnlyCollection<Guid> removed, CancellationToken ct = default) => Task.CompletedTask;
 
-    public Task OnAccessChangedAsync(WorkItem item, CancellationToken ct = default) =>
-        sends.OnRecordAccessChangedAsync(DocumentLinkKinds.WorkItem, item.Id, ct);
+    public Task OnAccessChangedAsync(WorkItem item, CancellationToken ct = default) => item.IsArchived
+        ? sends.OnRecordArchivedAsync(DocumentLinkKinds.WorkItem, item.Id, item.ArchiveReason, ct)
+        : sends.OnRecordAccessChangedAsync(DocumentLinkKinds.WorkItem, item.Id, ct);
 
     // ── tasks ──
 
@@ -248,7 +273,11 @@ internal sealed class DocumentRecordHooks(ApplicationDbContext db, IWorkItemAcce
 
     public Task OnFinishedAsync(WorkTask task, CancellationToken ct = default) => Task.CompletedTask;
 
-    public Task OnArchivedAsync(WorkTask task, CancellationToken ct = default) =>
+    /// <summary>The sends end once the archive is saved: <see cref="OnTaskArchivedAsync"/>.</summary>
+    public Task OnArchivedAsync(WorkTask task, CancellationToken ct = default) => Task.CompletedTask;
+
+    /// <summary>After the archive of a task is saved, in the same transaction.</summary>
+    public Task OnTaskArchivedAsync(WorkTask task, CancellationToken ct) =>
         sends.OnRecordArchivedAsync(DocumentLinkKinds.Task, task.Id, task.ArchiveReason, ct);
 
     public Task OnReassignedAsync(WorkTask task, Guid? previousAssignee, bool viaRouting, CancellationToken ct = default) => Task.CompletedTask;

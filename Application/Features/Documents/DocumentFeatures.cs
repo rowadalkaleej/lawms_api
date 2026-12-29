@@ -80,11 +80,11 @@ internal sealed class GetDocumentPeopleQueryHandler(IDocumentQueryService s) : I
         s.PeopleAsync(c.Q, c.LinkKind, c.LinkId, ct);
 }
 
-public sealed record GetRecordDocumentsQuery(string LinkKind, Guid RecordId) : IQuery<IReadOnlyList<DocumentListItem>>;
+public sealed record GetRecordDocumentsQuery(string LinkKind, Guid RecordId) : IQuery<RecordDocuments>;
 
-internal sealed class GetRecordDocumentsQueryHandler(IDocumentQueryService s) : IQueryHandler<GetRecordDocumentsQuery, IReadOnlyList<DocumentListItem>>
+internal sealed class GetRecordDocumentsQueryHandler(IDocumentQueryService s) : IQueryHandler<GetRecordDocumentsQuery, RecordDocuments>
 {
-    public Task<Result<IReadOnlyList<DocumentListItem>>> HandleAsync(GetRecordDocumentsQuery c, CancellationToken ct = default) =>
+    public Task<Result<RecordDocuments>> HandleAsync(GetRecordDocumentsQuery c, CancellationToken ct = default) =>
         s.ForRecordAsync(c.LinkKind, c.RecordId, ct);
 }
 

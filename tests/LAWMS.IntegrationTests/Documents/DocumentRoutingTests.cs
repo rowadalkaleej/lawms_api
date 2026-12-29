@@ -12,6 +12,7 @@ using Domain.Entities;
 using Domain.Enums;
 using LAWMS.IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using P = Domain.Constants.Permissions;
 
 namespace LAWMS.IntegrationTests.Documents;
@@ -306,7 +307,245 @@ public sealed class DocumentRoutingTests(LawmsApiFactory factory) : DocumentTest
         (other.Instructions, other.TextHidden).Should().Be((null, true));
     }
 
+    [Fact]
+    public async Task Sending_and_forwarding_are_recorded_on_the_document_without_its_title()
+    {
+        var owner = await PersonAsync(Leader);
+        var (reader, third) = (await PersonAsync(Everyone), await PersonAsync(Everyone));
+        var category = await CategoryAsync();
+        foreach (var draft in new[] { Draft(category, "Zqsent paper"), Draft(category, "Zqsent paper", Restricted, ForNamed, people: [reader.Id, third.Id]) })
+        {
+            var doc = await AddAsync(owner, draft);
+            var id = await SendOneAsync(owner, doc, reader);
+            await OkAsync<SendRoutingResponse>(HttpMethod.Post, $"/api/routings/{id}/forward", reader,
+                new ForwardRoutingRequest(RoutingPurposes.Information, [third.Id], "See this too.", null, null, null, false));
+            var logs = await AuditsAsync(doc.Id, AuditAction.DocumentSent);
+            logs.Select(a => (a.UserId, a.Module, a.EntityName)).Should().Equal((owner.Id, AuditModules.Documents, "Document"), (reader.Id, AuditModules.Documents, "Document"));
+            logs[0].NewValues.Should().Contain(doc.Reference).And.Contain(reader.Id.ToString());
+            logs[1].NewValues.Should().Contain(doc.Reference).And.Contain(third.Id.ToString());
+            logs.Should().OnlyContain(a => !(a.Description + a.NewValues).Contains("Zqsent"));
+        }
+    }
+
     // ── what ends a send (OD4) ──
+
+    [Theory]
+    [InlineData("cancel")]
+    [InlineData("archive")]
+    public async Task A_notice_that_a_send_ended_never_has_the_title(string how)
+    {
+        var owner = await PersonAsync(Leader);
+        var recipient = await PersonAsync(Everyone);
+        var doc = await AddAsync(owner, Draft(await CategoryAsync(), "Zqended paper"));
+        var id = await SendOneAsync(owner, doc, recipient);
+        await NoticesAsync(id);
+        await DenyAsync(recipient, P.Documents.Read);
+        if (how == "archive") await DoAsync(doc, "archive", owner, v => new DocumentReasonRequest("Not needed any more", v));
+        else await OkAsync<RoutingVersionResponse>(HttpMethod.Post, $"/api/routings/{id}/cancel", owner, new CancelRoutingRequest("Sent by mistake", (await RoutingAsync(id)).Version));
+
+        var notice = (await NoticesAsync(id, NotificationTypes.InboxCancelled)).Should().ContainSingle().Subject;
+        (notice.Title + notice.Body).Should().Contain(doc.Reference).And.NotContain("Zqended");
+        (await Data.QueryAsync(db => db.NotificationEvents.AsNoTracking().Where(e => e.Type == NotificationTypes.InboxCancelled).Select(e => e.Payload).ToListAsync()))
+            .Where(p => p.Contains(doc.Reference)).Should().ContainSingle().Which.Should().NotContain("Zqended");
+    }
+
+    [Theory]
+    [InlineData("responsible")]
+    [InlineData("handover")]
+    [InlineData("forward returned")]
+    [InlineData("forward cancelled")]
+    [InlineData("letter cancelled")]
+    [InlineData("recalled from approval")]
+    [InlineData("returned by the approver")]
+    [InlineData("decided by the manager")]
+    public async Task Sends_end_when_the_people_of_a_letter_change(string how)
+    {
+        var worker = await PersonAsync(Employee);
+        var leaves = await PersonAsync([.. Employee, P.Approvals.Perform]);
+        var named = await PersonAsync(Everyone);
+        var manager = await DepartmentManagerAsync();
+        var today = await TodayAsync(worker);
+        var approval = how is "recalled from approval" or "returned by the approver" or "decided by the manager";
+        var letter = await RegisterAsync(worker, approval ? Outgoing(today) : Incoming(today, responsible: how is "responsible" or "handover" ? leaves.Id : null));
+        var forward = Guid.Empty;
+        if (how is "forward returned" or "forward cancelled" or "letter cancelled")
+            forward = (await ForwardAsync(worker, letter.Id, leaves)).Routings.Single().Id;
+        if (approval)
+        {
+            await FileAsync(worker, letter.Id);
+            await DoAsync(letter, "submit", worker, v => new SubmitLetterRequest(leaves.Id, v));
+        }
+        var doc = await AddAsync(worker, Draft(await CategoryAsync(), level: Restricted, audience: ForRecord, link: ("correspondence", letter.Id), people: [named.Id]));
+        var (lost, kept) = (await SendOneAsync(worker, doc, leaves), await SendOneAsync(worker, doc, named));
+
+        switch (how)
+        {
+            case "responsible":
+                await DoAsync(letter, "responsible", manager, v => new ChangeResponsibleRequest(worker.Id, "On leave", v), HttpMethod.Put);
+                break;
+            case "handover":
+                await DeactivateAsync(leaves);
+                (await SendAsync(HttpMethod.Post, "/api/handovers", manager, new HandoverRequest(letter.Reference, worker.Id, "Left the company"))).StatusCode.Should().Be(HttpStatusCode.NoContent);
+                break;
+            case "forward returned":
+                await OkAsync<RoutingVersionResponse>(HttpMethod.Post, $"/api/routings/{forward}/return", leaves, new ReturnRoutingRequest("Not mine", (await RoutingAsync(forward)).Version));
+                break;
+            case "forward cancelled":
+                await OkAsync<RoutingVersionResponse>(HttpMethod.Post, $"/api/routings/{forward}/cancel", worker, new CancelRoutingRequest("By mistake", (await RoutingAsync(forward)).Version));
+                break;
+            case "letter cancelled":
+                await DoAsync(letter, "cancel", manager, v => new ReasonRequest("Not needed", v));
+                break;
+            case "recalled from approval":
+                await DoAsync(letter, "recall", worker, v => new { Version = v });
+                break;
+            case "returned by the approver":
+                await DoAsync(letter, "decide", leaves, v => new LetterDecisionRequest(CorrespondenceDecisions.Return, "Please correct it", v), readBy: worker);
+                break;
+            default:
+                await DoAsync(letter, "decide", manager, v => new LetterDecisionRequest(CorrespondenceDecisions.Approve, null, v));
+                break;
+        }
+
+        (await StatusAsync($"/api/documents/{doc.Reference}", leaves)).Should().NotBe(HttpStatusCode.OK);
+        await EndedAsync(lost, RoutingCancelCauses.AccessRemoved);
+        await OpenAsync(kept, "a named person still sees the document");
+    }
+
+    // ── a send and a change of the record at the same time ──
+
+    private static string TableOf(string kind) => kind switch { "work_item" => "work_items", "task" => "tasks", "report" => "reports", _ => "correspondence" };
+
+    private async Task<(Guid Id, Doc Doc)> LinkedAsync(string kind, Person owner, params Guid[] people)
+    {
+        var id = kind switch
+        {
+            "work_item" => (await WorkItemAsync(owner)).Id,
+            "task" or "item of a task" => (await TaskAsync(owner, kind == "task" ? null : (await WorkItemAsync(owner)).Id)).Id,
+            "report" => (await ReportAsync(owner)).Id,
+            _ => (await RegisterAsync(owner, Incoming(await TodayAsync(owner)))).Id,
+        };
+        var link = kind == "item of a task" ? "task" : kind;
+        var letter = kind == "correspondence";
+        return (id, await AddAsync(owner, Draft(await CategoryAsync(), level: letter ? Restricted : Internal, audience: letter ? ForNamed : null, link: (link, id), people: people)));
+    }
+
+    /// <summary>The archive is written but not committed when the send starts: the send waits, and then sees it.</summary>
+    [Theory]
+    [InlineData("work_item")]
+    [InlineData("task")]
+    [InlineData("item of a task")]
+    [InlineData("report")]
+    [InlineData("correspondence")]
+    public async Task A_send_waits_for_a_change_of_the_record(string kind)
+    {
+        var owner = await PersonAsync(Leader);
+        var recipient = await PersonAsync(Everyone);
+        var (id, doc) = await LinkedAsync(kind, owner, recipient.Id);
+        var (table, row) = kind == "item of a task"
+            ? ("work_items", await Data.QueryAsync(db => db.Tasks.Where(t => t.Id == id).Select(t => t.WorkItemId!.Value).SingleAsync())) : (TableOf(kind), id);
+        var (connection, tx) = await OtherTransactionAsync(
+            $"UPDATE lawms.{table} SET status = 'cancelled', archived_at_utc = now(), archived_by_id = '{owner.Id}', archive_reason = 'Filed' WHERE id = '{row}'");
+        await using var _ = connection;
+        var send = SendAsync(HttpMethod.Post, "/api/routings", owner, Send(doc.Id, RoutingPurposes.Information, false, recipient));
+        await WaitUntilBlockedAsync(send, $"%lawms.{table}%FOR SHARE%");
+        await tx.CommitAsync();
+        await ShouldFailAsync(await send, "Routing.SubjectNotOpen", HttpStatusCode.Conflict);
+        (await Data.QueryAsync(db => db.Routings.AnyAsync(r => r.SubjectId == doc.Id))).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_send_that_waited_for_a_raise_is_refused()
+    {
+        var owner = await PersonAsync(Leader);
+        var recipient = await PersonAsync(Everyone);
+        var item = await WorkItemAsync(owner);
+        var doc = await AddAsync(owner, ("work_item", item.Id));
+        var (connection, tx) = await OtherTransactionAsync($"UPDATE lawms.work_items SET confidentiality = 'restricted' WHERE id = '{item.Id}'");
+        await using var _ = connection;
+        var send = SendAsync(HttpMethod.Post, "/api/routings", owner, Send(doc.Id, RoutingPurposes.Information, false, recipient));
+        await WaitUntilBlockedAsync(send, "%lawms.work_items%FOR SHARE%");
+        await tx.CommitAsync();
+        await ShouldFailAsync(await send, "Routing.RecipientNoAccess");
+    }
+
+    /// <summary>The other way round: the send is written but not committed. The change waits for it and then ends it.</summary>
+    [Theory]
+    [InlineData("work_item", "raise")]
+    [InlineData("work_item", "archive")]
+    [InlineData("task", "archive")]
+    [InlineData("report", "raise")]
+    [InlineData("report", "archive")]
+    [InlineData("correspondence", "archive")]
+    [InlineData("correspondence", "forward returned")]
+    public async Task A_change_of_the_record_ends_a_send_that_was_just_being_saved(string kind, string change)
+    {
+        var owner = await PersonAsync([.. Leader, P.Tasks.Archive, P.Reports.Archive, P.Correspondence.Manage]);
+        var recipient = await PersonAsync(Everyone);
+        Guid id;
+        Doc doc;
+        var forward = Guid.Empty;
+        if (change == "forward returned")
+        {
+            id = (await RegisterAsync(owner, Incoming(await TodayAsync(owner)))).Id;
+            forward = (await ForwardAsync(owner, id, recipient)).Routings.Single().Id;
+            doc = await AddAsync(owner, Draft(await CategoryAsync(), level: Restricted, audience: ForRecord, link: (kind, id)));
+        }
+        else (id, doc) = await LinkedAsync(kind, owner, kind == "correspondence" ? [recipient.Id] : []);
+        if (change == "archive")   // only a finished record is archived
+        {
+            var (connection, finish) = await OtherTransactionAsync($"UPDATE lawms.{TableOf(kind)} SET status = 'cancelled' WHERE id = '{id}'");
+            await using (connection) await finish.CommitAsync();
+        }
+
+        Guid routing;
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<global::Infrastructure.Persistence.ApplicationDbContext>();
+        await using var tx = await db.Database.BeginTransactionAsync();
+        var hold = $"SELECT id FROM lawms.{TableOf(kind)} WHERE id = '{id}' FOR SHARE";
+        await db.Database.ExecuteSqlRawAsync(hold);
+        var item = kind == "work_item" ? id : (Guid?)null;
+        var send = RoutingSend.Create(RoutingSubjectKinds.Document, doc.Id, item, RoutingPurposes.Information, owner.Id, 1, DateTime.UtcNow);
+        var saved = Routing.Create(2900, Random.Shared.Next(100_000, 999_999), new RoutingDraft(send.Id, RoutingSubjectKinds.Document, doc.Id, item,
+            RoutingPurposes.Information, owner.Id, recipient.Id, null, Priorities.Medium, null, false, null, 0, null), DateTime.UtcNow);
+        db.AddRange(send, saved);
+        await db.SaveChangesAsync();
+        routing = saved.Id;
+
+        var request = (kind, change) switch
+        {
+            ("work_item", "raise") => SendAsync(HttpMethod.Put, $"/api/work-items/{id}/confidentiality", owner, new ChangeConfidentialityRequest(Restricted, null, await ItemVersionAsync(id), OnlyMe: true)),
+            ("work_item", _) => SendAsync(HttpMethod.Post, $"/api/work-items/{id}/archive", owner, new ReasonRequest("Filed", await ItemVersionAsync(id))),
+            ("task", _) => SendAsync(HttpMethod.Post, $"/api/tasks/{id}/archive", owner,
+                new ReasonRequest("Filed", await Data.QueryAsync(d => d.Tasks.Where(t => t.Id == id).Select(t => t.Version).SingleAsync()))),
+            ("report", "raise") => SendAsync(HttpMethod.Post, $"/api/reports/{id}/confidentiality", owner, new ReportLevelRequest(Restricted, "Personal data", await ReportVersionAsync(id), OnlyMe: true)),
+            ("report", _) => SendAsync(HttpMethod.Post, $"/api/reports/{id}/archive", owner, new ReasonRequest("Filed", await ReportVersionAsync(id))),
+            (_, "archive") => SendAsync(HttpMethod.Post, $"/api/correspondence/{id}/archive", owner, new ReasonRequest("Filed", await VersionAsync(id))),
+            _ => SendAsync(HttpMethod.Post, $"/api/routings/{forward}/return", recipient, new ReturnRoutingRequest("Not mine", (await RoutingAsync(forward)).Version)),
+        };
+        await WaitUntilBlockedAsync(request, $"%lawms.{TableOf(kind)}%");
+        await tx.CommitAsync();
+        var response = await request;
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+        await EndedAsync(routing, change == "archive" ? RoutingCancelCauses.RecordArchived : RoutingCancelCauses.AccessRemoved);
+    }
+
+    /// <summary>Linking a letter locks the letter first and its documents second, so a send must not hold the document while it waits for the letter.</summary>
+    [Fact]
+    public async Task A_send_does_not_hold_the_document_while_it_waits_for_its_letter()
+    {
+        var owner = await PersonAsync(Employee);
+        var recipient = await PersonAsync(Everyone);
+        var (id, doc) = await LinkedAsync("correspondence", owner, recipient.Id);
+        var (connection, tx) = await OtherTransactionAsync($"SELECT id FROM lawms.correspondence WHERE id = '{id}' FOR UPDATE", "SET LOCAL lock_timeout = '3s'");
+        await using var _ = connection;
+        var send = SendAsync(HttpMethod.Post, "/api/routings", owner, Send(doc.Id, RoutingPurposes.Information, false, recipient));
+        await WaitUntilBlockedAsync(send, "%lawms.correspondence%FOR SHARE%");
+        await using (var follow = new Npgsql.NpgsqlCommand($"UPDATE lawms.documents SET updated_at_utc = updated_at_utc WHERE id = '{doc.Id}'", connection, tx))
+            (await follow.ExecuteNonQueryAsync()).Should().Be(1);
+        await tx.CommitAsync();
+        (await send).StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.Created);
+    }
 
     [Fact]
     public async Task Raising_a_work_item_makes_no_document_recipient_a_member_and_ends_their_sends()
@@ -627,6 +866,13 @@ public sealed class DocumentRoutingTests(LawmsApiFactory factory) : DocumentTest
         (await OffersAsync(without)).Should().AllBeEquivalentTo(false);
         foreach (var (kind, id) in new[] { ("work_item", item.Id), ("report", report.Id), ("correspondence", letter.Id) })
             await ArchiveRecordAsync(kind, id, owner.Id);
+        (await OffersAsync(owner)).Should().AllBeEquivalentTo(false);
+
+        // open records on an archived work item
+        var filed = await WorkItemAsync(owner);
+        (task, report, letter) = (await TaskAsync(owner, filed.Id), await ReportAsync(owner, workItem: filed.Id), await RegisterAsync(owner, Incoming(await TodayAsync(owner), workItem: filed.Id)));
+        (await OffersAsync(owner)).Should().Equal(false, true, true, true);
+        await ArchiveRecordAsync("work_item", filed.Id, owner.Id);
         (await OffersAsync(owner)).Should().AllBeEquivalentTo(false);
     }
 }

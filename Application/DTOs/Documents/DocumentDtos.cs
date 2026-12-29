@@ -37,6 +37,9 @@ public sealed record DocumentListItem(
     Guid Id, string Reference, string Title, CategoryRef? Category, string Confidentiality, DocumentLinkInfo? Link, int? CurrentNumber,
     int? ApprovedNumber, string? Kind, DateTime UpdatedAtUtc, UserReference? UpdatedBy, bool OnHold, bool Archived);
 
+/// <summary>The documents of one record: the first ones, and how many of them the caller can open.</summary>
+public sealed record RecordDocuments(IReadOnlyList<DocumentListItem> Items, int Total);
+
 // ── detail ──
 
 public sealed record DocumentApprovalInfo(UserReference? By, DateTime AtUtc, bool ByDefault);

@@ -111,9 +111,9 @@ internal sealed partial class CorrespondenceService
         await tracker.ResolveAllAsync(CorrespondencePendingKinds.Approval, id.ToString(), PendingActionOutcome.Acted, ct);
         if (!approve)
             await OpenPendingAsync(letter, CorrespondencePendingKinds.Revise, letter.ResponsibleId, null, ct);
-        return await SaveAsync(letter, () => audit.LogAsync(AuditAction.CorrespondenceDecided, AuditOutcome.Success, CorrespondenceTexts.EntityName,
+        return await SaveAccessAsync(letter, () => audit.LogAsync(AuditAction.CorrespondenceDecided, AuditOutcome.Success, CorrespondenceTexts.EntityName,
             id.ToString(), $"{(approve ? "Approved" : "Returned")} letter {letter.Reference}.",
-            newValues: new { letter.Reference, r.Decision, HasNote = note is not null }, ct: ct));
+            newValues: new { letter.Reference, r.Decision, HasNote = note is not null }, ct: ct), ct);
     }
 
     /// <summary>AP4, AP5, CR11: back to draft from approval, or after it while the letter has not gone out.</summary>
@@ -132,9 +132,9 @@ internal sealed partial class CorrespondenceService
         await tracker.ResolveAllAsync(CorrespondencePendingKinds.Approval, id.ToString(), PendingActionOutcome.Cancelled, ct);
         if (approver is { } told && told != Me)   // D9: also after approval, their decision no longer stands
             Notify(letter, l.Level, NotificationTypes.CorrespondenceRecalled, [told]);
-        return await SaveAsync(letter, () => audit.LogAsync(AuditAction.CorrespondenceRecalled, AuditOutcome.Success, CorrespondenceTexts.EntityName,
+        return await SaveAccessAsync(letter, () => audit.LogAsync(AuditAction.CorrespondenceRecalled, AuditOutcome.Success, CorrespondenceTexts.EntityName,
             id.ToString(), $"Took letter {letter.Reference} back to draft.", oldValues: new { Status = from, Approver = approver },
-            newValues: new { letter.Reference, letter.Status }, ct: ct));
+            newValues: new { letter.Reference, letter.Status }, ct: ct), ct);
     }
 
     /// <summary>Q10, Q12: record the sent date; the final answer turns the original letter into "answered".</summary>

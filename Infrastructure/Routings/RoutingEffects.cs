@@ -47,6 +47,8 @@ internal sealed class RoutingEffects(
     public void Notify(Routing r, RoutingSubject s, string type, Guid to, Guid? actor, params (string Key, string Value)[] extra)
     {
         if (actor == to) return;
+        // These go out to people who may no longer open the record. Someone who lost a document learns its reference, not the title it has now.
+        if (s.Kind == RoutingSubjectKinds.Document && NotificationTypes.AccessEnded.Contains(type)) s = s with { Title = "" };
         publisher.Publish(new NotificationRequest(type, RecipientSpec.Users([to]), actor, RoutingTexts.Subject(r), RoutingTexts.Params(r, s, extra)));
     }
 

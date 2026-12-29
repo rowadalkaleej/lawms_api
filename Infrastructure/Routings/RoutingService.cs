@@ -6,6 +6,7 @@ using Application.DTOs.Tasks;
 using Application.DTOs.WorkItems;
 using Application.Interfaces;
 using Domain.Errors;
+using Infrastructure.Correspondence;
 using Infrastructure.Documents;
 using Infrastructure.Notifications;
 using Infrastructure.Persistence;
@@ -102,8 +103,9 @@ internal sealed class RoutingService(
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (s.Kind == RoutingSubjectKinds.Document)
         {
-            // Checked again under the lock: a document that is archived, restricted or given other people meanwhile is not sent by the old state.
-            await DocumentLocks.LockAsync(db, [s.Id], ct);
+            // Checked again under the locks: a document or record that is archived, restricted or given other people meanwhile is not sent by
+            // the old state, and a change that comes later sees this send and ends it.
+            if (!await DocumentLocks.LockWithRecordAsync(db, s.Id, ct)) return RoutingErrors.Concurrency;
             if (await subjects.LoadAsync(s.Kind, s.Id, Viewer, ct) is not { } current) return RoutingErrors.SubjectNotFound;
             s = current;
         }
@@ -214,6 +216,10 @@ internal sealed class RoutingService(
             : parent is not null ? AuditAction.RoutingForwarded : AuditAction.RoutingSent;
         try
         {
+            if (s.Kind == RoutingSubjectKinds.Document)   // also in the log of the document itself (feature 11, 03-design §12)
+                await audit.LogAsync(AuditAction.DocumentSent, AuditOutcome.Success, DocumentTexts.EntityName, s.Id.ToString(),
+                    $"Sent document {s.Reference} to {wanted.Count} person(s).",
+                    newValues: new { s.Reference, References = refList, To = wanted, Parent = parent?.Reference, ReadersAdded = c.WillBeAdded }, ct: ct);
             await audit.LogAsync(action, AuditOutcome.Success, RoutingTexts.EntityName, send.Id.ToString(),
                 $"{RoutingPurposes.Get(purpose).NameEn}: {s.Reference} to {wanted.Count} person(s).",
                 newValues: new { References = refList, Purpose = purpose, Subject = s.Reference, To = wanted, Parent = parent?.Reference, AddedToWorkItem = added },
@@ -307,14 +313,20 @@ internal sealed class RoutingService(
         var changed = change(r);
         if (changed.IsFailure) return changed.Error;
         await after(r, s!);
+        // A forward that is taken back or returned no longer opens the letter, so sends of its documents may end too (feature 11, LK6).
+        var letterClosed = s!.Kind == RoutingSubjectKinds.Correspondence && r.Status is (RoutingStatuses.Cancelled or RoutingStatuses.Returned);
+        await using var tx = letterClosed ? await db.Database.BeginTransactionAsync(ct) : null;
         try
         {
+            if (letterClosed) await LetterLocks.LockAsync(db, [r.SubjectId], ct);   // a document of it that is being sent right now is waited for
             if (r.Purpose == RoutingPurposes.Delegation && !r.IsOpen)
                 await audit.LogAsync(AuditAction.DelegationEnded, AuditOutcome.Success, RoutingTexts.EntityName, r.Id.ToString(),
                     $"Delegation {r.Reference} on {s!.Reference} ended ({r.Status}).", newValues: new { r.Reference, Subject = s.Reference, r.Status }, ct: ct);
             await audit.LogAsync(auditAction, AuditOutcome.Success, RoutingTexts.EntityName, r.Id.ToString(),
                 $"Routing {r.Reference}: {from} → {r.Status}.", oldValues: new { Status = from },
                 newValues: new { r.Reference, r.Purpose, Subject = s!.Reference, r.Status, r.FromUserId, r.ToUserId }, ct: ct);
+            if (letterClosed) await documents.OnRecordAccessChangedAsync(DocumentLinkKinds.Correspondence, r.SubjectId, ct);
+            if (tx is not null) await tx.CommitAsync(ct);
         }
         catch (DbUpdateConcurrencyException)
         {

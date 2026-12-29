@@ -88,16 +88,21 @@ internal sealed partial class DocumentService(
             var audience = DocumentPolicy.ResolveAudience(level, asked, target.Level, target.Link.RecordHasPeople, people.Any(u => u != Me),
                 r.OnlyMe || (r.Audience is null && asked is not null));
             if (audience.IsFailure) return audience.Error;
+            if (r.OnlyMe) IncludeMe(people, audience.Value);
+            var before = (Level: d.Confidentiality, d.Audience);
             var linked = d.LinkTo(target.Link, level, audience.Value);
             if (linked.IsFailure) return linked;
-            var moved = await SetNamedAsync(l with { Record = target }, people, null, ct);
+            var moved = await SetNamedAsync(l with { Record = target }, people, null, before != (d.Confidentiality, d.Audience), ct);
             if (moved.IsFailure) return moved.Error;
 
             Activity(d, DocumentActivityKinds.Linked, new { kind = target.Kind });   // no reference: a named person may not know the record (LK8)
             RecordActivity(d, target);
+            var raised = before.Level != d.Confidentiality;
+            if (raised) Activity(d, DocumentActivityKinds.LevelChanged, new { from = before.Level, to = d.Confidentiality, audience = d.Audience, reason = (string?)null });
             await sends.OnLinkedAsync(d, ct);
             await LogAsync(AuditAction.DocumentLinked, d, $"Linked document {d.Reference} to {target.Reference}.",
                 new { d.Reference, Record = target.Reference, d.Confidentiality, d.Audience }, ct);
+            if (raised) await LogLevelAsync(AuditAction.DocumentLevelRaised, d, before.Level, null, ct);
             return Result.Success();
         }, ct);
 
@@ -114,7 +119,7 @@ internal sealed partial class DocumentService(
                 return DocumentErrors.PeopleRequired;
             var before = d.Audience;
             d.ChangeLevel(d.Confidentiality, audience);
-            var moved = await SetNamedAsync(l, [.. r.People!.Distinct()], r.Reason, ct);
+            var moved = await SetNamedAsync(l, [.. r.People!.Distinct()], r.Reason, before != audience, ct);
             if (moved.IsFailure) return moved.Error;
             if (moved.Value.Added.Count == 0 && moved.Value.Removed.Count == 0 && before != audience)
                 await PeopleChangedAsync(l, [], [], r.Reason, ct);
@@ -135,36 +140,51 @@ internal sealed partial class DocumentService(
             var audience = DocumentPolicy.ResolveAudience(to, r.Audience, l.Record?.Level, l.Record?.Link.RecordHasPeople == true,
                 people.Any(u => u != Me), r.OnlyMe);
             if (audience.IsFailure) return audience.Error;
+            if (r.OnlyMe) IncludeMe(people, audience.Value);
             var changed = d.ChangeLevel(to, audience.Value);
             if (changed.IsFailure) return changed;
-            var moved = await SetNamedAsync(l, people, r.Reason, ct);
+            var moved = await SetNamedAsync(l, people, r.Reason, true, ct);
             if (moved.IsFailure) return moved.Error;
 
             var reason = Clean(r.Reason);
             Activity(d, DocumentActivityKinds.LevelChanged, new { from, to, audience = d.Audience, reason });
             await sends.OnAccessChangedAsync(d, ct);
-            await audit.LogAsync(DocumentPolicy.IsLowering(from, to) ? AuditAction.DocumentLevelLowered : AuditAction.DocumentLevelRaised,
-                AuditOutcome.Success, DocumentTexts.EntityName, d.Id.ToString(), $"Level of document {d.Reference}: {from} → {to}.",
-                oldValues: new { Confidentiality = from }, newValues: new { d.Reference, d.Confidentiality, d.Audience, Reason = reason }, ct: ct);
+            await LogLevelAsync(DocumentPolicy.IsLowering(from, to) ? AuditAction.DocumentLevelLowered : AuditAction.DocumentLevelRaised, d, from, reason, ct);
             return Result.Success();
         }, ct);
+
+    private Task LogLevelAsync(AuditAction action, Document d, string from, string? reason, CancellationToken ct) =>
+        audit.LogAsync(action, AuditOutcome.Success, DocumentTexts.EntityName, d.Id.ToString(), $"Level of document {d.Reference}: {from} → {d.Confidentiality}.",
+            oldValues: new { Confidentiality = from }, newValues: new { d.Reference, d.Confidentiality, d.Audience, Reason = reason }, ct: ct);
 
     /// <summary>The people who were sent, plus the person who added the document when they are still named; or the people named already.</summary>
     private static List<Guid> Named(Document d, IReadOnlyList<Guid>? sent) =>
         sent is null ? [.. d.People.Select(p => p.UserId)]
         : [.. sent.Concat(d.IsNamed(d.CreatedById) ? [d.CreatedById] : []).Distinct()];
 
+    /// <summary>"Only me" means the caller, also when someone else added the document: otherwise they would lose it at once.</summary>
+    private void IncludeMe(List<Guid> people, string audience)
+    {
+        if (audience == DocumentAudiences.Named && !people.Contains(Me)) people.Add(Me);
+    }
+
     /// <summary>
     /// Replaces the named people: new ones must be active and not denied, the person who added the document stays unless the
     /// department manager removes them with a reason, and one active person always remains. New people get a notice (09 RR6).
     /// </summary>
+    /// <param name="l">The document, with its new level and audience.</param>
+    /// <param name="people">Everyone who is named from now on.</param>
+    /// <param name="reason">Needed to remove the person who added the document.</param>
+    /// <param name="audienceMoved">The level or the audience changed: the same people may no longer be enough.</param>
+    /// <param name="ct">Cancellation.</param>
     private async Task<Result<(IReadOnlyList<Guid> Added, IReadOnlyList<Guid> Removed)>> SetNamedAsync(Loaded l, List<Guid> people, string? reason,
-        CancellationToken ct)
+        bool audienceMoved, CancellationToken ct)
     {
         var d = l.Document;
         var added = people.Where(u => !d.IsNamed(u)).ToList();
         var removed = d.People.Select(p => p.UserId).Except(people).ToList();
-        if (added.Count == 0 && removed.Count == 0) return Result.Success<(IReadOnlyList<Guid>, IReadOnlyList<Guid>)>(([], []));
+        var same = added.Count == 0 && removed.Count == 0;
+        if (same && !audienceMoved) return Result.Success<(IReadOnlyList<Guid>, IReadOnlyList<Guid>)>(([], []));
         if (people.Count > DocumentLimits.MaxPeople || (await access.WhoCanBeNamedAsync(added, ct)).Count != added.Count)
             return DocumentErrors.PersonNotAllowed;
         var left = new HashSet<Guid>(await access.WhoCanBeNamedAsync(people, ct));
@@ -172,6 +192,7 @@ internal sealed partial class DocumentService(
             left.UnionWith(await access.WhoCanBeNamedAsync(await access.RecordPeopleAsync(record.Link, ct), ct));
         var allowed = DocumentPolicy.CheckPeopleChange(removed.Contains(d.CreatedById), left.Count, reason, Viewer);
         if (allowed.IsFailure) return allowed.Error;
+        if (same) return Result.Success<(IReadOnlyList<Guid>, IReadOnlyList<Guid>)>(([], []));
         var changed = d.SetPeople(people, Me, Now);
         if (changed.IsFailure) return changed;
         Notify(d, l.Level, NotificationTypes.DocumentPersonAdded, added);
@@ -337,12 +358,13 @@ internal sealed partial class DocumentService(
 
     /// <summary>
     /// "Document added" on the record's page. Left out when people who read that page can't open the document: named people only, and a
-    /// restricted document on an internal record.
+    /// restricted document on an internal record. The page asks again who can open it when it is read, by the id in the data
+    /// (<see cref="DocumentRecordHooks.HiddenRowsAsync"/>).
     /// </summary>
     private void RecordActivity(Document d, DocumentRecord record)
     {
         if (d.Audience == DocumentAudiences.Named || (d.Confidentiality == Confidentiality.Restricted && record.Level == Confidentiality.Internal)) return;
-        var data = DocumentTexts.Data(new { reference = d.Reference });
+        var data = DocumentTexts.Data(new { reference = d.Reference, documentId = d.Id });
         switch (record.Kind)
         {
             case DocumentLinkKinds.WorkItem:

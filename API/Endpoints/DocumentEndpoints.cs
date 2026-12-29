@@ -108,22 +108,28 @@ internal sealed class DocumentEndpoints : IEndpoint
 
         // sections on the records: both visibilities
         Section(app, "/api/work-items/{workItemId:guid}/documents", Permissions.WorkItems.Read, "Documents of the work item and of its tasks, reports and letters.",
-            (Guid workItemId, IQueryHandler<GetRecordDocumentsQuery, IReadOnlyList<DocumentListItem>> h, CancellationToken ct) => SectionAsync(DocumentLinkKinds.WorkItem, workItemId, h, ct));
+            (Guid workItemId, IQueryHandler<GetRecordDocumentsQuery, RecordDocuments> h, HttpContext http, CancellationToken ct) => SectionAsync(http, DocumentLinkKinds.WorkItem, workItemId, h, ct));
         Section(app, "/api/tasks/{taskId:guid}/documents", Permissions.Tasks.Read, "Documents linked to the task.",
-            (Guid taskId, IQueryHandler<GetRecordDocumentsQuery, IReadOnlyList<DocumentListItem>> h, CancellationToken ct) => SectionAsync(DocumentLinkKinds.Task, taskId, h, ct));
+            (Guid taskId, IQueryHandler<GetRecordDocumentsQuery, RecordDocuments> h, HttpContext http, CancellationToken ct) => SectionAsync(http, DocumentLinkKinds.Task, taskId, h, ct));
         Section(app, "/api/reports/{id:guid}/documents", Permissions.Reports.Read, "Documents linked to the report.",
-            (Guid id, IQueryHandler<GetRecordDocumentsQuery, IReadOnlyList<DocumentListItem>> h, CancellationToken ct) => SectionAsync(DocumentLinkKinds.Report, id, h, ct));
+            (Guid id, IQueryHandler<GetRecordDocumentsQuery, RecordDocuments> h, HttpContext http, CancellationToken ct) => SectionAsync(http, DocumentLinkKinds.Report, id, h, ct));
         Section(app, "/api/correspondence/{id:guid}/documents", Permissions.Correspondence.Read, "Documents linked to the letter.",
-            (Guid id, IQueryHandler<GetRecordDocumentsQuery, IReadOnlyList<DocumentListItem>> h, CancellationToken ct) => SectionAsync(DocumentLinkKinds.Correspondence, id, h, ct));
+            (Guid id, IQueryHandler<GetRecordDocumentsQuery, RecordDocuments> h, HttpContext http, CancellationToken ct) => SectionAsync(http, DocumentLinkKinds.Correspondence, id, h, ct));
     }
 
     private static void Section(IEndpointRouteBuilder app, string route, string permission, string summary, Delegate handler) =>
         app.MapGet(route, handler)
             .WithTags("Documents").RequireAuthorization().WithMetadata(new HasPermissionAttribute(Permissions.Documents.Read), new HasPermissionAttribute(permission))
-            .WithSummary(summary).Produces<IReadOnlyList<DocumentListItem>>().ProducesProblem(403).ProducesProblem(404);
+            .WithSummary(summary).WithDescription("The first 100. The header X-Total-Count says how many the caller can open.").Produces<IReadOnlyList<DocumentListItem>>().ProducesProblem(403).ProducesProblem(404);
 
-    private static async Task<IResult> SectionAsync(string kind, Guid id, IQueryHandler<GetRecordDocumentsQuery, IReadOnlyList<DocumentListItem>> h, CancellationToken ct) =>
-        Ok(await h.HandleAsync(new GetRecordDocumentsQuery(kind, id), ct));
+    /// <summary>The body is the list itself, so how many there are beyond the first 100 goes in a header.</summary>
+    private static async Task<IResult> SectionAsync(HttpContext http, string kind, Guid id, IQueryHandler<GetRecordDocumentsQuery, RecordDocuments> h, CancellationToken ct)
+    {
+        var r = await h.HandleAsync(new GetRecordDocumentsQuery(kind, id), ct);
+        if (r.IsFailure) return r.ToProblem();
+        http.Response.Headers["X-Total-Count"] = r.Value.Total.ToString(CultureInfo.InvariantCulture);
+        return Results.Ok(r.Value.Items);
+    }
 
     private static IResult Ok<T>(Result<T> r) => r.IsSuccess ? Results.Ok(r.Value) : r.ToProblem();
 

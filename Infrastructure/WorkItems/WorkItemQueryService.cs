@@ -224,6 +224,8 @@ internal sealed class WorkItemQueryService(
         if (!await CanSeeAsync(id, ct)) return WorkItemErrors.NotFound;
         (page, pageSize) = (Math.Max(1, page), Math.Clamp(pageSize, 1, 100));
         var q = db.WorkItemActivities.AsNoTracking().Where(a => a.WorkItemId == id);
+        var hidden = await documents.HiddenRowsAsync(q.Where(a => a.Kind == WorkItemActivityKinds.DocumentAdded).Select(a => new Documents.DocumentAddedRow(a.Id, a.Data)), ct);
+        if (hidden.Count > 0) q = q.Where(a => !hidden.Contains(a.Id));
         var total = await q.CountAsync(ct);
         var rows = await q.OrderByDescending(a => a.OccurredAtUtc).ThenByDescending(a => a.Id)
             .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);

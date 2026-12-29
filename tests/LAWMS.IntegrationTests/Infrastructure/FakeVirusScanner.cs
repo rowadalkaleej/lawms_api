@@ -9,9 +9,19 @@ public sealed class FakeVirusScanner : IVirusScanner
 
     public volatile bool Down;
 
+    /// <summary>Runs after a file was read and before the answer goes back: what happens while a scan is running. Reset it to null afterwards.</summary>
+    public Func<Task>? DuringScan { get; set; }
+
     public string? Engine => "FakeScanner";
 
     public async Task<ScanResult> ScanAsync(string path, CancellationToken ct = default)
+    {
+        var result = await ReadAsync(path, ct);
+        if (DuringScan is { } run) await run();
+        return result;
+    }
+
+    private async Task<ScanResult> ReadAsync(string path, CancellationToken ct)
     {
         if (Down)
             return new ScanResult(ScanOutcome.Unavailable, Engine!);

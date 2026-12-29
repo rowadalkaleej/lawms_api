@@ -782,8 +782,13 @@ internal sealed class TaskService(
         Activity(l.Task, TaskActivityKinds.Archived, new { reason });
         foreach (var hook in taskHooks)
             await hook.OnArchivedAsync(l.Task, ct);
-        return await SaveAsync(l, () => audit.LogAsync(AuditAction.TaskArchived, AuditOutcome.Success, TaskTexts.EntityName, l.Task.Id.ToString(),
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var saved = await SaveAsync(l, () => audit.LogAsync(AuditAction.TaskArchived, AuditOutcome.Success, TaskTexts.EntityName, l.Task.Id.ToString(),
             $"Archived task {l.Task.Reference}.", newValues: new { l.Task.Reference, l.Task.Status, Reason = reason }, ct: ct), ct);
+        if (saved.IsFailure) return saved;
+        await documents.OnTaskArchivedAsync(l.Task, ct);
+        await tx.CommitAsync(ct);
+        return saved;
     }
 
     public async Task<Result<TaskVersionResponse>> UnarchiveAsync(Guid id, ReasonRequest r, CancellationToken ct = default)

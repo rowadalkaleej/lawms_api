@@ -173,9 +173,6 @@ internal sealed class AttachmentMaintenance(
         pending.AddRange((await db.LetterAttachments.Where(a => a.ScanStatus == WorkItemAttachment.ScanPending && a.PurgedAtUtc == null)
             .OrderBy(a => a.UploadedAtUtc).Take(100).ToListAsync(ct))
             .Select(a => new PendingFile("CorrespondenceAttachment", a.Id, a.LetterId, a.StorageKey, a.Sha256, a.MarkScanned, a.MarkPurged)));
-        pending.AddRange((await db.DocumentVersions.Where(v => v.ScanStatus == WorkItemAttachment.ScanPending && v.PurgedAtUtc == null)
-            .OrderBy(v => v.UploadedAtUtc).Take(100).ToListAsync(ct))
-            .Select(v => new PendingFile("DocumentVersion", v.Id, v.DocumentId, v.StorageKey, v.Sha256, v.MarkScanned, v.MarkPurged, IsDocument: true)));
         var done = 0;
         foreach (var a in pending)
         {
@@ -185,16 +182,9 @@ internal sealed class AttachmentMaintenance(
             if (scan.Outcome == ScanOutcome.Unavailable) break;
             if (scan.Outcome == ScanOutcome.Infected)
             {
-                // The lock keeps the current version right while someone adds one (feature 11).
-                await using var tx = a.IsDocument ? await db.Database.BeginTransactionAsync(ct) : null;
-                var document = a.IsDocument ? await LockDocumentAsync(a.OwnerId, ct) : null;
                 files.Delete(a.StorageKey);
                 a.MarkPurged(Now);
-                document?.PickCurrentVersion(await db.DocumentVersions.Where(v => v.DocumentId == a.OwnerId).ToListAsync(ct));
-                await audit.LogAsync(AuditAction.AttachmentRejectedInfected, AuditOutcome.Failure, a.Entity, a.Id.ToString(),
-                    "A file kept while the scanner was down was found infected and deleted.",
-                    newValues: new { a.OwnerId, a.Sha256, scan.Signature }, failureReason: "infected", ct: ct);
-                if (tx is not null) await tx.CommitAsync(ct);
+                await LogInfectedAsync(a.Entity, a.Id, a.OwnerId, a.Sha256, scan, ct);
             }
             else
             {
@@ -203,21 +193,58 @@ internal sealed class AttachmentMaintenance(
             }
             done++;
         }
+        return done + await RescanDocumentsAsync(ct);
+    }
+
+    /// <summary>
+    /// The versions of documents (feature 11). Only ids are kept while a file is scanned: a version may be added or withdrawn, or its document
+    /// deleted, meanwhile. The rows are read under the document's lock, which keeps the current version right.
+    /// </summary>
+    private async Task<int> RescanDocumentsAsync(CancellationToken ct)
+    {
+        var pending = await db.DocumentVersions.Where(v => v.ScanStatus == WorkItemAttachment.ScanPending && v.PurgedAtUtc == null)
+            .OrderBy(v => v.UploadedAtUtc).Take(100).Select(v => new { v.Id, v.DocumentId, v.StorageKey }).ToListAsync(ct);
+        var done = 0;
+        foreach (var p in pending)
+        {
+            var path = files.PathOf(p.StorageKey);
+            if (path is null) continue;
+            var scan = await scanner.ScanAsync(path, ct);
+            if (scan.Outcome == ScanOutcome.Unavailable) break;
+
+            db.ChangeTracker.Clear();   // everything before this is saved; nothing read earlier may answer for the rows below
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await Documents.DocumentLocks.LockAsync(db, [p.DocumentId], ct);
+            var document = await db.Documents.FirstOrDefaultAsync(d => d.Id == p.DocumentId, ct);
+            var versions = await db.DocumentVersions.Where(v => v.DocumentId == p.DocumentId).ToListAsync(ct);
+            var version = versions.Find(v => v.Id == p.Id);
+            if (document is null || version is null) continue;   // deleted meanwhile, its file with it
+            if (scan.Outcome == ScanOutcome.Infected)
+            {
+                files.Delete(version.StorageKey);
+                version.MarkPurged(Now);
+                document.PickCurrentVersion(versions);
+                await LogInfectedAsync("DocumentVersion", version.Id, document.Id, version.Sha256, scan, ct);
+            }
+            else
+            {
+                version.MarkScanned(scan.Engine, Now);
+                await db.SaveChangesAsync(ct);
+            }
+            await tx.CommitAsync(ct);
+            done++;
+        }
         return done;
     }
 
-    private async Task<Document?> LockDocumentAsync(Guid id, CancellationToken ct)
-    {
-        await Documents.DocumentLocks.LockAsync(db, [id], ct);
-        var document = await db.Documents.FirstOrDefaultAsync(d => d.Id == id, ct);
-        if (document is not null) await db.Entry(document).ReloadAsync(ct);   // it may be tracked from an earlier file of this run
-        return document;
-    }
+    private Task LogInfectedAsync(string entity, Guid id, Guid ownerId, string sha256, ScanResult scan, CancellationToken ct) =>
+        audit.LogAsync(AuditAction.AttachmentRejectedInfected, AuditOutcome.Failure, entity, id.ToString(),
+            "A file kept while the scanner was down was found infected and deleted.",
+            newValues: new { OwnerId = ownerId, Sha256 = sha256, scan.Signature }, failureReason: "infected", ct: ct);
 
-    /// <summary>One file waiting for the scanner, whatever record owns it.</summary>
+    /// <summary>One attachment waiting for the scanner, whatever record owns it.</summary>
     private sealed record PendingFile(
-        string Entity, Guid Id, Guid OwnerId, string StorageKey, string Sha256, Action<string, DateTime> MarkScanned, Action<DateTime> MarkPurged,
-        bool IsDocument = false);
+        string Entity, Guid Id, Guid OwnerId, string StorageKey, string Sha256, Action<string, DateTime> MarkScanned, Action<DateTime> MarkPurged);
 }
 
 /// <summary>Runs the attachment jobs every hour (integrity sample each run). Off when Attachments:MaintenanceEnabled is false.</summary>

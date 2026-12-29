@@ -119,7 +119,7 @@ internal sealed partial class DocumentService
         var allowed = DocumentPolicy.CheckDelete(d.ArchivedAtUtc, d.IsOnHold, days, Now);
         if (allowed.IsFailure)
         {
-            if (d.IsOnHold) await RejectDeleteAsync(d, "on_hold", ct);
+            await RejectDeleteAsync(d, WhyNotDeleted(allowed.Error), ct);
             return allowed;
         }
         if (!string.Equals(r.ConfirmReference?.Trim(), d.Reference, StringComparison.OrdinalIgnoreCase))
@@ -134,6 +134,7 @@ internal sealed partial class DocumentService
             return check == PasswordConfirmationResult.LockedOut ? AuthErrors.LockedOut(null) : DocumentErrors.PasswordIncorrect;
         }
 
+        Error? refused = null;
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
             db.ChangeTracker.Clear();
@@ -141,13 +142,22 @@ internal sealed partial class DocumentService
             d = await access.Visible(db.Documents.AsNoTracking(), Viewer).FirstOrDefaultAsync(x => x.Id == id, ct);
             if (d is null) return Hidden();
             allowed = DocumentPolicy.CheckDelete(d.ArchivedAtUtc, d.IsOnHold, days, Now);
-            if (allowed.IsFailure) return allowed;
-            if (await removal.DeleteAsync([id], r.Reason!, null, ct) == 0) return DocumentErrors.OnHold;
-            await tx.CommitAsync(ct);
+            if (allowed.IsFailure) refused = allowed.Error;
+            else if (await removal.DeleteAsync([id], r.Reason!, null, ct) == 0) refused = DocumentErrors.OnHold;
+            else await tx.CommitAsync(ct);
+        }
+        if (refused is not null)
+        {
+            removal.Forget();
+            await RejectDeleteAsync(d, WhyNotDeleted(refused), ct);   // after the rollback, so the row stays
+            return refused;
         }
         await removal.RemoveFilesAsync(ct);
         return Result.Success();
     }
+
+    private static string WhyNotDeleted(Error refused) =>
+        refused.Code == DocumentErrors.OnHold.Code ? "on_hold" : refused.Code == DocumentErrors.NotArchived.Code ? "not_archived" : "too_early";
 
     private Task RejectDeleteAsync(Document d, string why, CancellationToken ct) =>
         audit.LogAsync(AuditAction.DocumentDeleteRejected, AuditOutcome.Failure, DocumentTexts.EntityName, d.Id.ToString(),

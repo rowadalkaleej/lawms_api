@@ -613,8 +613,8 @@ internal sealed class WorkItemService(
         foreach (var hook in hooks)
             await hook.OnChangedAsync(item, ct);
         Notify(item, NotificationTypes.WorkItemArchived, [item.OwnerId, .. item.PeopleWithRole(WorkItemRoles.Member)]);
-        var saved = await CommitAsync(() => audit.LogAsync(AuditAction.WorkItemArchived, AuditOutcome.Success, WorkItemTexts.EntityName,
-            item.Id.ToString(), $"Archived work item {item.Reference}.", newValues: new { item.Reference, item.Status, Reason = reason }, ct: ct));
+        var saved = await CommitAccessAsync(item, () => audit.LogAsync(AuditAction.WorkItemArchived, AuditOutcome.Success, WorkItemTexts.EntityName,
+            item.Id.ToString(), $"Archived work item {item.Reference}.", newValues: new { item.Reference, item.Status, Reason = reason }, ct: ct), ct);
         return saved.IsFailure ? saved.Error : new VersionResponse(item.Version, []);
     }
 
@@ -886,7 +886,7 @@ internal sealed class WorkItemService(
         }
     }
 
-    /// <summary>The same for a change of people or level: once it is saved, the modules end what people can no longer see. One transaction.</summary>
+    /// <summary>The same for a change of people or level, and for the archive: once it is saved, the modules end what people can no longer see. One transaction.</summary>
     private async Task<Result> CommitAccessAsync(WorkItem item, Func<Task> auditLast, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);

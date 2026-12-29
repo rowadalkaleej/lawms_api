@@ -10,7 +10,7 @@ namespace Infrastructure.Documents;
 /// <summary>
 /// The sends (routings) of documents (feature 11, 03-design §9, §10, LK6): who a sender may add as a reader, and what ends an open send.
 /// Nobody ever joins a work item because of a document. The "access changed" methods ask who sees the document now, so they save what
-/// is pending first, and need the caller's transaction; the "archived" methods never save.
+/// is pending first, and need the caller's transaction, like the archive of a record. The archive of a document never saves.
 /// </summary>
 internal sealed class DocumentSends(
     ApplicationDbContext db, IWorkItemAccess itemAccess, IDocumentAccess access, DocumentRecords records, RoutingSubjects subjects, RoutingEffects effects,
@@ -98,9 +98,16 @@ internal sealed class DocumentSends(
     public async Task OnArchivedAsync(Document document, string reason, CancellationToken ct) =>
         await EndAsync(await LockedAsync(Open().Where(r => r.SubjectId == document.Id), ct), RoutingCancelCauses.RecordArchived, reason, ct);
 
-    /// <summary>The documents of an archived record are read-only. (A work item: the inbox ends everything on it itself.)</summary>
-    public async Task OnRecordArchivedAsync(string kind, Guid recordId, string? reason, CancellationToken ct) =>
+    /// <summary>
+    /// The documents of an archived record are read-only. After the archive is saved and in its transaction: the saved row has waited for a send
+    /// that held the record, so that send is seen here. (A work item: the inbox has ended what was open before.)
+    /// </summary>
+    public async Task OnRecordArchivedAsync(string kind, Guid recordId, string? reason, CancellationToken ct)
+    {
+        await db.SaveChangesAsync(ct);
         await EndAsync(await LockedAsync(OpenOf(kind, recordId), ct), RoutingCancelCauses.RecordArchived, reason, ct);
+        await db.SaveChangesAsync(ct);
+    }
 
     // ── helpers ──
 
@@ -148,10 +155,8 @@ internal sealed class DocumentSends(
         var loaded = await subjects.LoadManyAsync(open.Select(r => (r.SubjectKind, r.SubjectId)), ct);
         foreach (var r in open)
         {
-            if (!loaded.TryGetValue((r.SubjectKind, r.SubjectId), out var s)) continue;
-            // Someone who lost the document learns its reference, not the title it has now.
-            if (cause == RoutingCancelCauses.AccessRemoved) s = s with { Title = "" };
-            await effects.CancelByRecordAsync(r, s, cause, reason, ct);
+            if (loaded.TryGetValue((r.SubjectKind, r.SubjectId), out var s))
+                await effects.CancelByRecordAsync(r, s, cause, reason, ct);
         }
     }
 }

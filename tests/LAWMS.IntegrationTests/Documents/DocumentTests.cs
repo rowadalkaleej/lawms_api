@@ -237,13 +237,15 @@ public sealed class DocumentTests(LawmsApiFactory factory) : DocumentTestBase(fa
         d.AllowedActions.Should().NotContain(DocumentActions.Link);
         (await StatusAsync($"/api/documents/{doc.Reference}", reader)).Should().Be(HttpStatusCode.NotFound, "LK5: hidden from people who are not assigned");
         await RefusedAsync("Document.AlreadyLinked", doc, "link", who, v => new LinkDocumentRequest("work_item", item.Id, v, ForRecord), HttpStatusCode.Conflict);
-        (await DocActivityAsync(doc.Id)).Should().Equal(DocumentActivityKinds.Added, DocumentActivityKinds.Linked);
+        (await DocActivityAsync(doc.Id)).Should().Equal(DocumentActivityKinds.Added, DocumentActivityKinds.Linked, DocumentActivityKinds.LevelChanged);
         (await AuditsAsync(doc.Id, AuditAction.DocumentLinked)).Should().ContainSingle();
+        (await AuditsAsync(doc.Id, AuditAction.DocumentLevelRaised)).Should().ContainSingle("the link made it restricted").Which.NewValues.Should().Contain(doc.Reference);
 
         // a document for named people stays theirs, and the page of the record says nothing about it
         var named = await AddAsync(who, Draft(await CategoryAsync(), level: Restricted, audience: ForNamed, people: [reader.Id]));
         await DoAsync(named, "link", who, v => new LinkDocumentRequest("work_item", item.Id, v));
         (await DocAsync(named, who)).Audience.Should().Be(ForNamed);
+        (await AuditsAsync(named.Id, AuditAction.DocumentLevelRaised)).Should().BeEmpty("it was restricted already");
         (await StatusAsync($"/api/documents/{named.Reference}", colleague)).Should().Be(HttpStatusCode.NotFound);
         (await OkAsync<List<DocumentListItem>>(HttpMethod.Get, $"/api/work-items/{item.Id}/documents", colleague)).Should().ContainSingle(x => x.Id == doc.Id);
         (await Data.QueryAsync(db => db.WorkItemActivities.CountAsync(a => a.WorkItemId == item.Id && a.Kind == WorkItemActivityKinds.DocumentAdded))).Should().Be(1);
@@ -420,5 +422,29 @@ public sealed class DocumentTests(LawmsApiFactory factory) : DocumentTestBase(fa
             (await DocAsync(new Doc(made.Id, made.Reference), who)).Link!.Id.Should().Be(id, kind);
         }
         (await RowsWithAnotherWorkItemAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_record_section_says_how_many_documents_there_are_beyond_the_first_hundred()
+    {
+        var who = await PersonAsync(Employee);
+        var reader = await PersonAsync(Everyone);
+        var item = await WorkItemAsync(who);
+        var category = await CategoryAsync();
+        await Data.ExecuteAsync(async db =>   // straight into the table: uploads are limited per minute
+        {
+            for (var n = 1; n <= 101; n++)
+                db.Documents.Add(Document.Create(2020, n, new DocumentDraft("Lease agreement", category, null, Internal, ForRecord,
+                    new DocumentLink(DocumentLinkKinds.WorkItem, item.Id, item.Id), [who.Id]), who.Id, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        });
+        await AddAsync(who, Draft(category, level: Restricted, audience: ForNamed, onlyMe: true, link: ("work_item", item.Id)));
+
+        foreach (var (person, total) in new[] { (who, "102"), (reader, "101") })
+        {
+            var response = await SendAsync(HttpMethod.Get, $"/api/work-items/{item.Id}/documents", person);
+            JsonSerializer.Deserialize<List<DocumentListItem>>(await response.Content.ReadAsStringAsync(), AuthApi.Json).Should().HaveCount(100);
+            response.Headers.GetValues("X-Total-Count").Should().Equal([total], "only documents the person can open are counted");
+        }
     }
 }

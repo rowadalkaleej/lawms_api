@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Application.Abstractions.Pagination;
 using Application.DTOs.Documents;
 using Application.DTOs.WorkItems;
 using AwesomeAssertions;
@@ -453,5 +454,129 @@ public sealed class DocumentAccessTests(LawmsApiFactory factory) : DocumentTestB
             foreach (var (who, n) in all.Select((p, n) => (p, n)))
                 ((await StatusAsync($"/api/documents/{doc.Reference}", who)) == HttpStatusCode.OK).Should().Be(seers.Contains(who.Id), $"{draft.LinkKind} {draft.Confidentiality} {draft.Audience}, person {n}");
         }
+    }
+
+    // ── one active person remains, and "only me" includes me ──
+
+    [Fact]
+    public async Task One_active_person_remains_also_when_only_the_audience_or_the_level_changes()
+    {
+        var leaver = await PersonAsync(Employee);
+        var leader = await PersonAsync(Leader);
+        var item = await WorkItemAsync(leader, members: [leaver.Id]);
+        var category = await CategoryAsync();
+        var forRecord = await AddAsync(leaver, Draft(category, level: Restricted, audience: ForRecord, link: ("work_item", item.Id)));
+        var open = await AddAsync(leaver, Draft(category, link: ("work_item", item.Id)));
+        var alone = await AddAsync(leaver);
+        await Data.ExecuteAsync(db => db.Users.Where(u => u.Id == leaver.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.IsActive, false)));
+
+        await RefusedAsync("Document.LastPerson", forRecord, "people", leader, v => new SetDocumentPeopleRequest(ForNamed, [leaver.Id], null, v), HttpStatusCode.Conflict, HttpMethod.Put);
+        (await DocAsync(forRecord, leader)).Audience.Should().Be(ForRecord);
+        await RefusedAsync("Document.LastPerson", open, "confidentiality", leader, v => new ChangeDocumentLevelRequest(Restricted, v, ForNamed), HttpStatusCode.Conflict, HttpMethod.Put);
+        var strict = await WorkItemAsync(leader, Restricted);
+        await RefusedAsync("Document.LastPerson", alone, "link", leader, v => new LinkDocumentRequest("work_item", strict.Id, v, ForNamed), HttpStatusCode.Conflict);
+
+        // the record's people count when the document is for them
+        await DoAsync(open, "confidentiality", leader, v => new ChangeDocumentLevelRequest(Restricted, v, ForRecord), HttpMethod.Put);
+        await DoAsync(forRecord, "people", leader, v => new SetDocumentPeopleRequest(ForNamed, [leaver.Id, leader.Id], null, v), HttpMethod.Put);
+    }
+
+    [Fact]
+    public async Task Only_me_names_the_person_who_raises_the_document()
+    {
+        var owner = await PersonAsync(Employee);
+        var leader = await PersonAsync(Leader);
+        var doc = await AddAsync(owner);
+        await DoAsync(doc, "confidentiality", leader, v => new ChangeDocumentLevelRequest(Restricted, v, ForNamed, OnlyMe: true), HttpMethod.Put);
+        (await DocAsync(doc, leader)).People.Select(p => p.Id).Should().BeEquivalentTo([owner.Id, leader.Id]);
+
+        // a link to a restricted record raises it too
+        var strict = await WorkItemAsync(leader, Restricted);
+        doc = await AddAsync(owner);
+        await DoAsync(doc, "link", leader, v => new LinkDocumentRequest("work_item", strict.Id, v, ForNamed, OnlyMe: true));
+        (await DocAsync(doc, leader)).People.Select(p => p.Id).Should().BeEquivalentTo([owner.Id, leader.Id]);
+    }
+
+    // ── "document added" on the page of a record ──
+
+    private static string HistoryOf(string kind, Guid id) => Section(kind, id).Replace("/documents", "/activity");
+
+    /// <summary>The page says the document was added, or nothing: not in a row and not in the count.</summary>
+    private async Task PageSaysAsync(string kind, Guid record, Doc doc, Person who, bool shown, string label)
+    {
+        var url = HistoryOf(kind, record);
+        var page = await OkAsync<PagedResult<ActivityItem>>(HttpMethod.Get, url + "?pageSize=100", who);
+        page.Items.Count(a => a.Kind == "document_added" && a.Data.GetProperty("reference").GetString() == doc.Reference).Should().Be(shown ? 1 : 0, $"{kind}: {label}");
+        page.TotalCount.Should().Be(page.Items.Count, $"{kind}: {label}, the total tells nothing more");
+        var one = await OkAsync<PagedResult<ActivityItem>>(HttpMethod.Get, url + "?pageSize=1", who);
+        (one.Items.Count, one.TotalCount).Should().Be((1, page.TotalCount), $"{kind}: {label}");
+    }
+
+    /// <summary>A record with one more person on it who is not its owner.</summary>
+    private async Task<Guid> SharedRecordAsync(string kind, Person owner, Person other, string level)
+    {
+        switch (kind)
+        {
+            case "work_item": return (await WorkItemAsync(owner, level, viewers: [other.Id])).Id;
+            case "task": return (await TaskAsync(owner, (await WorkItemAsync(owner, level, viewers: [other.Id])).Id)).Id;
+            case "report": return (await ReportAsync(owner, level, readers: [other.Id])).Id;
+            default:
+                var letter = await RegisterAsync(owner, Incoming(await TodayAsync(owner)));
+                await ForwardAsync(owner, letter.Id, other, RoutingPurposes.Information);
+                return letter.Id;
+        }
+    }
+
+    [Theory]
+    [InlineData("work_item")]
+    [InlineData("task")]
+    [InlineData("report")]
+    [InlineData("correspondence")]
+    public async Task The_page_of_a_record_mentions_a_document_only_to_people_who_can_open_it_now(string kind)
+    {
+        var owner = await PersonAsync(Leader);
+        var (other, reader) = (await PersonAsync(Everyone), await PersonAsync(Everyone));
+        var category = await CategoryAsync();
+
+        if (kind != "correspondence")
+        {
+            // (a) an internal document that was raised
+            var open = await SharedRecordAsync(kind, owner, other, Internal);
+            var raised = await AddAsync(owner, Draft(category, link: (kind, open)));
+            await PageSaysAsync(kind, open, raised, reader, true, "internal");
+            await DoAsync(raised, "confidentiality", owner, v => new ChangeDocumentLevelRequest(Restricted, v, ForNamed, OnlyMe: true), HttpMethod.Put);
+            await PageSaysAsync(kind, open, raised, reader, false, "raised");
+            await PageSaysAsync(kind, open, raised, other, false, "raised, on the record");
+            await PageSaysAsync(kind, open, raised, owner, true, "raised, named");
+        }
+
+        // (c) no longer for the record's people
+        var closed = await SharedRecordAsync(kind, owner, other, Restricted);
+        var narrowed = await AddAsync(owner, Draft(category, level: Restricted, audience: ForRecord, link: (kind, closed)));
+        await PageSaysAsync(kind, closed, narrowed, other, true, "for the record's people");
+        await DoAsync(narrowed, "people", owner, v => new SetDocumentPeopleRequest(ForNamed, [owner.Id], null, v), HttpMethod.Put);
+        await PageSaysAsync(kind, closed, narrowed, other, false, "for named people");
+        await PageSaysAsync(kind, closed, narrowed, owner, true, "named");
+
+        // (d) denied documents, but on the record
+        var denied = await PersonAsync(Everyone);
+        var shared = await SharedRecordAsync(kind, owner, denied, kind == "correspondence" ? Restricted : Internal);
+        var doc = await AddAsync(owner, kind == "correspondence" ? Draft(category, level: Restricted, audience: ForRecord, link: (kind, shared)) : Draft(category, link: (kind, shared)));
+        await PageSaysAsync(kind, shared, doc, denied, true, "before the denial");
+        denied = await DenyAsync(denied, P.Documents.Read);
+        await PageSaysAsync(kind, shared, doc, denied, false, "denied");
+    }
+
+    [Fact]
+    public async Task A_lowered_work_item_does_not_reveal_its_restricted_documents()
+    {
+        var owner = await PersonAsync(Leader);
+        var (member, reader) = (await PersonAsync(Everyone), await PersonAsync(Everyone));
+        var item = await WorkItemAsync(owner, Restricted, members: [member.Id]);
+        var doc = await AddAsync(owner, Draft(await CategoryAsync(), level: Restricted, audience: ForRecord, link: ("work_item", item.Id)));
+        await OkAsync<VersionResponse>(HttpMethod.Put, $"/api/work-items/{item.Id}/confidentiality", owner, new ChangeConfidentialityRequest(Internal, "Published",
+            await Data.QueryAsync(db => db.WorkItems.Where(w => w.Id == item.Id).Select(w => w.Version).SingleAsync())));
+        await PageSaysAsync("work_item", item.Id, doc, reader, false, "a reader of the lowered item");
+        await PageSaysAsync("work_item", item.Id, doc, member, true, "on the item");
     }
 }

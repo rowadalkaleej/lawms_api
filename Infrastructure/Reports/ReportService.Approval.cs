@@ -487,9 +487,13 @@ internal sealed partial class ReportService
         var done = l.Report.Archive(Me, reason, Now);
         if (done.IsFailure) return done.Error;
         Activity(l.Report, ReportActivityKinds.Archived, new { reason });
-        await documentSends.OnRecordArchivedAsync(DocumentLinkKinds.Report, id, reason, ct);
-        return await SaveAsync(l, () => audit.LogAsync(AuditAction.ReportArchived, AuditOutcome.Success, ReportTexts.EntityName, id.ToString(),
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var saved = await SaveAsync(l, () => audit.LogAsync(AuditAction.ReportArchived, AuditOutcome.Success, ReportTexts.EntityName, id.ToString(),
             $"Archived report {l.Report.Reference}.", newValues: new { l.Report.Reference, l.Report.Status, Reason = reason }, ct: ct), ct: ct);
+        if (saved.IsFailure) return saved;
+        await documentSends.OnRecordArchivedAsync(DocumentLinkKinds.Report, id, reason, ct);
+        await tx.CommitAsync(ct);
+        return saved;
     }
 
     public async Task<Result<ReportVersionResponse>> UnarchiveAsync(Guid id, ReasonRequest r, CancellationToken ct = default)

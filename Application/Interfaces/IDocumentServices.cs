@@ -69,6 +69,6 @@ public interface IDocumentQueryService
     Task<Result<PagedResult<ActivityItem>>> ActivityAsync(Guid id, int page, int pageSize, CancellationToken ct = default);
     Task<Result<DocumentPeopleOptions>> PeopleAsync(string? q, string? linkKind, Guid? linkId, CancellationToken ct = default);
 
-    /// <summary>Documents of a work item, task, report or letter the caller can open. On a work item also those of its tasks, reports and letters.</summary>
-    Task<Result<IReadOnlyList<DocumentListItem>>> ForRecordAsync(string linkKind, Guid recordId, CancellationToken ct = default);
+    /// <summary>Documents of a work item, task, report or letter the caller can open, the first 100 and how many there are. On a work item also those of its tasks, reports and letters.</summary>
+    Task<Result<RecordDocuments>> ForRecordAsync(string linkKind, Guid recordId, CancellationToken ct = default);
 }

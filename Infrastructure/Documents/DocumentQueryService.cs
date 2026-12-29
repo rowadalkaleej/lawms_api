@@ -128,7 +128,7 @@ internal sealed class DocumentQueryService(
         return new DocumentCounts(await q.CountAsync(ct), await q.CountAsync(d => d.CreatedById == me, ct));
     }
 
-    public async Task<Result<IReadOnlyList<DocumentListItem>>> ForRecordAsync(string linkKind, Guid recordId, CancellationToken ct = default)
+    public async Task<Result<RecordDocuments>> ForRecordAsync(string linkKind, Guid recordId, CancellationToken ct = default)
     {
         if ((await records.LoadAsync(linkKind, recordId, Viewer, ct))?.Seen != true)
             return linkKind switch
@@ -141,7 +141,7 @@ internal sealed class DocumentQueryService(
         var q = Base().Where(DocumentTexts.OfRecord(linkKind, recordId));
         // Archived documents stay on the page of their record, after the others (03-design §9).
         var rows = await q.OrderBy(d => d.ArchivedAtUtc != null).ThenByDescending(d => d.UpdatedAtUtc).ThenByDescending(d => d.Id).Take(SectionMax).ToListAsync(ct);
-        return Result.Success(await ToItemsAsync(rows, ct));
+        return new RecordDocuments(await ToItemsAsync(rows, ct), rows.Count < SectionMax ? rows.Count : await q.CountAsync(ct));
     }
 
     private async Task<IReadOnlyList<DocumentListItem>> ToItemsAsync(IReadOnlyList<Document> rows, CancellationToken ct)

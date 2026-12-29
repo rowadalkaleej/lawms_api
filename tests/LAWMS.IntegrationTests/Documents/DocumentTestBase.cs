@@ -16,6 +16,7 @@ using LAWMS.Fixtures;
 using LAWMS.IntegrationTests.Correspondence;
 using LAWMS.IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using P = Domain.Constants.Permissions;
 
 namespace LAWMS.IntegrationTests.Documents;
@@ -186,4 +187,36 @@ public abstract class DocumentTestBase(LawmsApiFactory factory) : Correspondence
     /// <summary>Every file of the store, quarantine included. The classes of this collection run one after the other.</summary>
     protected static HashSet<string> StoredFiles() => Directory.Exists(LawmsApiFactory.AttachmentsPath)
         ? [.. Directory.EnumerateFiles(LawmsApiFactory.AttachmentsPath, "*", SearchOption.AllDirectories)] : [];
+
+    // ── two transactions at once ──
+
+    /// <summary>Until this request waits for a row lock that another transaction holds.</summary>
+    protected async Task WaitUntilBlockedAsync(Task request, string statement = "%lawms.documents%FOR UPDATE%")
+    {
+        for (var i = 0; i < 200; i++)
+        {
+            if (request.IsCompleted) break;
+            var waiting = await Data.QueryAsync(async db => (await db.Database.SqlQuery<int>($"""
+                SELECT count(*)::int AS "Value" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid() AND query LIKE {statement}
+                """).ToListAsync()).Single());
+            if (waiting > 0) return;
+            await Task.Delay(50);
+        }
+        request.IsCompleted.Should().BeFalse("the request must wait for the other transaction");
+        throw new TimeoutException("The request never reached the lock.");
+    }
+
+    /// <summary>An open connection of its own with a transaction, for what "someone else" has done but not committed.</summary>
+    protected async Task<(NpgsqlConnection Connection, NpgsqlTransaction Transaction)> OtherTransactionAsync(params string[] statements)
+    {
+        var connection = new NpgsqlConnection(Factory.ConnectionString);
+        await connection.OpenAsync();
+        var transaction = await connection.BeginTransactionAsync();
+        foreach (var sql in statements)
+        {
+            await using var command = new NpgsqlCommand(sql, connection, transaction);
+            await command.ExecuteNonQueryAsync();
+        }
+        return (connection, transaction);
+    }
 }

@@ -269,13 +269,34 @@ internal sealed class DocumentReferenceGenerator(ApplicationDbContext db)
             """).ToListAsync(ct)).Single();
 }
 
-/// <summary>Row locks. A command locks its document first and the record it links to second.</summary>
+/// <summary>
+/// Row locks. A command locks its document first and the record it links to second, a task or report before its work item. A letter comes
+/// before the documents that are on it already, because linking a letter to a work item locks the letter and then moves its documents (C5).
+/// </summary>
 internal static class DocumentLocks
 {
     public static Task LockAsync(ApplicationDbContext db, IReadOnlyCollection<Guid> ids, CancellationToken ct)
     {
         var list = ids.Distinct().ToArray();
         return db.Database.ExecuteSqlAsync($"SELECT id FROM lawms.documents WHERE id = ANY({list}) ORDER BY id FOR UPDATE", ct);
+    }
+
+    /// <summary>
+    /// Locks a document and holds its record and that record's work item, so that neither its level, its people nor its archive state changes
+    /// before the caller commits. False when the document was linked to a letter a moment ago: the letter had to be held first.
+    /// </summary>
+    public static async Task<bool> LockWithRecordAsync(ApplicationDbContext db, Guid id, CancellationToken ct)
+    {
+        var letter = await db.Documents.Where(d => d.Id == id).Select(d => d.CorrespondenceId).FirstOrDefaultAsync(ct);
+        if (letter is { } letterId) await HoldRecordAsync(db, DocumentLinkKinds.Correspondence, letterId, ct);
+        await LockAsync(db, [id], ct);
+        var links = await db.Documents.Where(d => d.Id == id).Select(d => new { d.WorkItemId, d.TaskId, d.ReportId, d.CorrespondenceId }).FirstOrDefaultAsync(ct);
+        if (links is null) return true;   // deleted: the caller finds nothing to work on
+        if (links.CorrespondenceId != letter) return false;
+        if (links.TaskId is { } taskId) await HoldRecordAsync(db, DocumentLinkKinds.Task, taskId, ct);
+        if (links.ReportId is { } reportId) await HoldRecordAsync(db, DocumentLinkKinds.Report, reportId, ct);
+        if (links.WorkItemId is { } itemId) await HoldRecordAsync(db, DocumentLinkKinds.WorkItem, itemId, ct);
+        return true;
     }
 
     /// <summary>
