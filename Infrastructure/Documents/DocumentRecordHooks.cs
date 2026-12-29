@@ -2,8 +2,11 @@ using System.Text.Json;
 using Application.Abstractions.Authentication;
 using Application.Abstractions.Files;
 using Application.Interfaces;
+using Domain.Errors;
 using Infrastructure.Notifications;
 using Infrastructure.Persistence;
+using Infrastructure.Reports;
+using Infrastructure.Tasks;
 using Infrastructure.WorkItems;
 using Npgsql;
 
@@ -133,11 +136,15 @@ internal sealed record DocumentAddedRow(Guid Id, string Data)
 /// tombstone; one under legal hold, or one the caller can't open, stops everything. The state and level of a record are asked live (A2), so
 /// changing it only matters for what was sent (<see cref="DocumentSends"/>).
 /// </summary>
-internal sealed class DocumentRecordHooks(ApplicationDbContext db, IWorkItemAccess itemAccess, IDocumentAccess access, DocumentRemoval removal, DocumentSends sends)
+internal sealed class DocumentRecordHooks(
+    ApplicationDbContext db, IWorkItemAccess itemAccess, IDocumentAccess access, DocumentRemoval removal, DocumentSends sends, IAuditService audit)
     : IWorkItemLifecycleHook, ITaskLifecycleHook
 {
     /// <summary>Reason code when a document was added while the record was being deleted, and it isn't held.</summary>
     private const string HasDocuments = "has_documents";
+
+    private const string OnHold = "on_hold";
+    private const string HiddenDocuments = "hidden_documents";
 
     /// <summary>All documents that go with the record: a work item's include those on its tasks, reports and letters, a task's those on its subtasks.</summary>
     private IQueryable<Document> Of(string kind, Guid recordId) => kind == DocumentLinkKinds.Task
@@ -177,23 +184,52 @@ internal sealed class DocumentRecordHooks(ApplicationDbContext db, IWorkItemAcce
     /// <summary>
     /// Runs the delete of a record. When the database refuses it because of a document (the foreign keys, or the legal hold trigger), the
     /// transaction has rolled back and the answer is the module's "delete blocked" with the held documents (C3). After a successful
-    /// delete the files of its documents go.
+    /// delete the files of its documents go. A refusal because of documents is audited here, after the rollback.
     /// </summary>
     public async Task<Result> GuardedAsync(string kind, Guid recordId, Func<Task<Result>> delete, Func<IReadOnlyList<string>, Error> blocked, CancellationToken ct)
     {
         try
         {
             var result = await delete();
-            if (result.IsSuccess) await removal.RemoveFilesAsync(ct);
-            else removal.Forget();
+            if (result.IsSuccess)
+            {
+                await removal.RemoveFilesAsync(ct);
+                return result;
+            }
+            removal.Forget();
+            if (result.Error.Code == DocumentErrors.HasHiddenDocuments.Code) await LogRefusalAsync(kind, recordId, HiddenDocuments, [], ct);
+            else if (HeldIn(result.Error) is { Count: > 0 } blocking) await LogRefusalAsync(kind, recordId, OnHold, blocking, ct);
             return result;
         }
         catch (Exception e) when (IsRefusal(e))
         {
             removal.Forget();
             var held = await HeldAsync(kind, recordId, ct);
+            await LogRefusalAsync(kind, recordId, held.Count > 0 ? OnHold : HasDocuments, held, ct);
             return blocked(held.Count > 0 ? held : [HasDocuments]);
         }
+    }
+
+    /// <summary>The held documents a guard named in "delete blocked". Other modules add reason codes of their own to the same list.</summary>
+    private static List<string> HeldIn(Error error) => error.Metadata?.GetValueOrDefault("reasons") is IEnumerable<string> reasons
+        ? [.. reasons.Where(r => r.StartsWith(Document.ReferencePrefix, StringComparison.Ordinal))] : [];
+
+    /// <summary>
+    /// One row about the record, by its reference. Held documents are named by reference; about hidden ones the row says nothing more,
+    /// because its reader may not be allowed to know them either.
+    /// </summary>
+    private async Task LogRefusalAsync(string kind, Guid recordId, string why, IReadOnlyList<string> held, CancellationToken ct)
+    {
+        var (entity, name, references) = kind switch
+        {
+            DocumentLinkKinds.WorkItem => (WorkItemTexts.EntityName, "work item", db.WorkItems.Where(w => w.Id == recordId).Select(w => w.Reference)),
+            DocumentLinkKinds.Task => (TaskTexts.EntityName, "task", db.Tasks.Where(t => t.Id == recordId).Select(t => t.Reference)),
+            _ => (ReportTexts.EntityName, "report", db.Reports.Where(r => r.Id == recordId).Select(r => r.Reference)),
+        };
+        var reference = await references.FirstOrDefaultAsync(ct);
+        await audit.LogAsync(AuditAction.DocumentDeleteRejected, AuditOutcome.Failure, entity, recordId.ToString(),
+            $"Refused to delete {name} {reference} because of its documents.",
+            newValues: held.Count > 0 ? new { Reference = reference, Held = held } : (object)new { Reference = reference }, failureReason: why, ct: ct);
     }
 
     private static readonly string[] ForeignKeys = ["fk_documents_work_items", "fk_documents_tasks", "fk_documents_reports", "fk_documents_correspondence"];

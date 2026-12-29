@@ -435,6 +435,7 @@ public static class DependencyInjection
     {
         services.AddSingleton<IAuthorizationHandler, PermissionAuthorizationHandler>();
         services.AddSingleton<IAuthorizationHandler, AssignedRecordHandler>();
+        services.AddSingleton<IAuthorizationHandler, DocumentPeoplePickerHandler>();
         services.AddSingleton<IAuthorizationHandler, AnyPermissionAuthorizationHandler>();
         services.AddSingleton<IAuthorizationHandler, PasswordChangeRequiredHandler>();
 

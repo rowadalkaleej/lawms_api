@@ -1,4 +1,5 @@
 using Application.Interfaces;
+using Infrastructure.Documents;
 using Infrastructure.Persistence;
 using Infrastructure.WorkItems;
 using Microsoft.AspNetCore.Authorization;
@@ -64,5 +65,26 @@ internal sealed class AssignedRecordHandler : AuthorizationHandler<HasPermission
     {
         var parts = route.Split('/', StringSplitOptions.RemoveEmptyEntries);
         return parts.Length >= 3 && parts[0] == "api" && parts[2].StartsWith('{') ? parts[1] : null;
+    }
+}
+
+/// <summary>
+/// The people picker of documents asks for <c>documents.create</c> or <c>documents.manage</c>. Someone without them may use it for one
+/// document they can see and whose people they may change, named in <c>?documentId=</c>: who added a document keeps that right without
+/// <c>documents.create</c> (feature 11, 03-design §3). In every other case the answer stays 403, whether the document exists or not.
+/// </summary>
+internal sealed class DocumentPeoplePickerHandler : AuthorizationHandler<HasAnyPermissionAttribute>
+{
+    private const string Route = "/api/documents/people";
+
+    protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, HasAnyPermissionAttribute requirement)
+    {
+        if (context.User.Identity is not { IsAuthenticated: true }
+            || requirement.Permissions.Any(p => context.User.HasClaim(Permissions.ClaimType, p))
+            || context.Resource is not HttpContext http || !HttpMethods.IsGet(http.Request.Method)
+            || (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText != Route
+            || !Guid.TryParse(http.Request.Query["documentId"], out var id))
+            return;
+        if (await http.RequestServices.GetRequiredService<DocumentSends>().MayAddReadersAsync(id, http.RequestAborted)) context.Succeed(requirement);
     }
 }

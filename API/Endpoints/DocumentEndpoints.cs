@@ -59,10 +59,12 @@ internal sealed class DocumentEndpoints : IEndpoint
             .WithSummary("Download a version, or ?disposition=inline to preview a PDF or image.").Produces(200).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);
 
         g.MapGet("/people", async (IQueryHandler<GetDocumentPeopleQuery, DocumentPeopleOptions> h, CancellationToken ct, string? q = null, string? linkKind = null,
-                Guid? linkId = null) => Ok(await h.HandleAsync(new GetDocumentPeopleQuery(q, linkKind, linkId), ct)))
+                Guid? linkId = null, Guid? documentId = null) => Ok(await h.HandleAsync(new GetDocumentPeopleQuery(q, linkKind, linkId), ct)))
             .WithMetadata(new HasAnyPermissionAttribute(Permissions.Documents.Create, Permissions.Documents.Manage))
             .WithSummary("People who can be named on a document; someone who can't is marked, without the reason.")
-            .Produces<DocumentPeopleOptions>().ProducesProblem(400);
+            // documentId only decides about access, before the handler runs: DocumentPeoplePickerHandler.
+            .WithDescription("Without documents.create or documents.manage, documentId must name a document whose people the caller may change.")
+            .Produces<DocumentPeopleOptions>().ProducesProblem(400).ProducesProblem(403);
 
         // files
         g.MapPost("/", CreateAsync).WithMetadata(create).RequireRateLimiting(RateLimitPolicies.AttachmentUpload).DisableAntiforgery()

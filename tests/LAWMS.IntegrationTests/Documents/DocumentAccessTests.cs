@@ -325,6 +325,47 @@ public sealed class DocumentAccessTests(LawmsApiFactory factory) : DocumentTestB
         await RefusedAsync("Document.PeopleRequired", doc, "people", leader, v => new SetDocumentPeopleRequest(ForRecord, [leader.Id], null, v), HttpStatusCode.BadRequest, HttpMethod.Put);
     }
 
+    /// <summary>Whoever added a document changes its people without <c>documents.create</c>, so the picker opens for that document only.</summary>
+    [Fact]
+    public async Task The_picker_opens_for_a_document_whose_people_the_person_may_change()
+    {
+        var owner = await PersonAsync(Employee);
+        var category = await CategoryAsync();
+        var item = await WorkItemAsync(owner);
+        var mine = await AddAsync(owner, Draft(category, level: Restricted, audience: ForNamed, onlyMe: true));
+        var archived = await AddAsync(owner, Draft(category, link: ("work_item", item.Id)));
+        await ArchiveRecordAsync("work_item", item.Id, owner.Id);
+        var colleague = await PersonAsync(Employee);
+        var readable = await AddAsync(colleague);   // the owner sees it and may not change it
+        var hidden = await AddAsync(colleague, Draft(category, level: Restricted, audience: ForNamed, onlyMe: true));
+        owner = await DenyAsync(owner, P.Documents.Create);
+
+        Task<HttpResponseMessage> Pick(Person who, string query) => SendAsync(HttpMethod.Get, "/api/documents/people" + query, who);
+        var options = await OkAsync<DocumentPeopleOptions>(HttpMethod.Get, $"/api/documents/people?documentId={mine.Id}", owner);
+        options.People.Should().NotBeEmpty();
+        await DoAsync(mine, "people", owner, v => new SetDocumentPeopleRequest(ForNamed, [owner.Id, colleague.Id], null, v), HttpMethod.Put);
+
+        var answers = new List<string>();
+        foreach (var query in new[] { "", $"?documentId={readable.Id}", $"?documentId={hidden.Id}", $"?documentId={archived.Id}", $"?documentId={Guid.NewGuid()}", "?documentId=x" })
+        {
+            var response = await Pick(owner, query);
+            (response.StatusCode, await response.ErrorCodeAsync()).Should().Be((HttpStatusCode.Forbidden, "Permission.Missing"), query);
+            var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+            answers.Add(string.Join('|', body.EnumerateObject().Where(p => p.Name != "traceId").Select(p => $"{p.Name}={p.Value}")));
+        }
+        answers.Distinct().Should().ContainSingle("the answer doesn't say whether the document exists");
+
+        // being named on it is not enough, and a denial of documents wins
+        (await Pick(await PersonAsync(Everyone), $"?documentId={mine.Id}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var named = await DenyAsync(colleague, P.Documents.Create);
+        (await StatusAsync($"/api/documents/{mine.Reference}", named)).Should().Be(HttpStatusCode.OK);
+        (await Pick(named, $"?documentId={mine.Id}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await Pick(await DenyAsync(owner, P.Documents.Read), $"?documentId={mine.Id}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // with the permission nothing changes, whatever the document
+        (await Pick(await PersonAsync(Employee), $"?documentId={hidden.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     [Fact]
     public async Task A_denied_person_can_not_be_named_and_the_picker_only_says_that()
     {

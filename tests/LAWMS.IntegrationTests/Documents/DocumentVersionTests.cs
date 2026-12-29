@@ -5,10 +5,12 @@ using AwesomeAssertions;
 using Domain.Constants;
 using Domain.Entities;
 using Domain.Enums;
+using global::Infrastructure.Files;
 using LAWMS.Fixtures;
 using LAWMS.IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using P = Domain.Constants.Permissions;
 
 namespace LAWMS.IntegrationTests.Documents;
@@ -281,6 +283,51 @@ public sealed class DocumentVersionTests(LawmsApiFactory factory) : DocumentTest
             keys.Should().HaveCount(2);
             StoredFiles().Except(files).Should().Equal(PathOf(keys[1]));
         }
+    }
+
+    /// <summary>LH7: with the scanner down in "keep and scan later" mode a file could be found infected later and be deleted, although the document is held.</summary>
+    [Fact]
+    public async Task A_file_that_waits_for_the_scan_is_refused_on_a_held_document_and_leaves_nothing_behind()
+    {
+        var who = await PersonAsync(Employee);
+        var officer = await PersonAsync([.. Everyone, P.Documents.LegalHold]);
+        var (held, free) = (await AddAsync(who), await AddAsync(who));
+        await DoAsync(held, "hold", officer, v => new DocumentReasonRequest("Claim expected", v));
+        (await AddVersionAsync(who, held.Id, 1)).Should().Be(2, "a file that was scanned at once is still welcome (LH5)");
+        var files = StoredFiles();
+        var activity = await DocActivityAsync(held.Id);
+
+        var antivirus = Factory.Services.GetRequiredService<IOptions<AntivirusOptions>>().Value;
+        var mode = antivirus.Mode;
+        antivirus.Mode = AntivirusOptions.ModeOptional;
+        Factory.Scanner.Down = true;
+        try
+        {
+            await ShouldFailAsync(await PostVersionAsync(who, held.Id, 2), "Document.ScanPending", HttpStatusCode.Conflict);
+            StoredFiles().Should().BeEquivalentTo(files);
+            (await KeysAsync(held.Id)).Should().HaveCount(2);
+            (await DocActivityAsync(held.Id)).Should().Equal(activity);
+            (await AuditsAsync(held.Id, AuditAction.DocumentVersionAdded)).Should().ContainSingle();
+
+            (await AddVersionAsync(who, free.Id, 1)).Should().Be(2, "without a hold the file is kept and scanned later");
+            var late = await AddAsync(who);   // a new document has no hold
+
+            // the hold is placed while the file is on its way
+            await Data.ExecuteAsync(db => db.DocumentVersions.Where(v => v.DocumentId == late.Id).ExecuteUpdateAsync(s => s.SetProperty(v => v.ScanStatus, WorkItemAttachment.ScanClean)));
+            files = StoredFiles();
+            Factory.Scanner.DuringScan = () => DoAsync(late, "hold", officer, v => new DocumentReasonRequest("Claim expected", v));
+            await ShouldFailAsync(await PostVersionAsync(who, late.Id, 1), "Document.ScanPending", HttpStatusCode.Conflict);
+            StoredFiles().Should().BeEquivalentTo(files);
+        }
+        finally
+        {
+            Factory.Scanner.DuringScan = null;
+            Factory.Scanner.Down = false;
+            antivirus.Mode = mode;
+        }
+        (await Data.QueryAsync(db => db.DocumentVersions.Where(v => v.DocumentId == free.Id && v.Number == 2).Select(v => v.ScanStatus).SingleAsync()))
+            .Should().Be(WorkItemAttachment.ScanPending);
+        (await AddVersionAsync(who, held.Id, 2)).Should().Be(3, "the refused upload used no number");
     }
 
     // ── the approved mark (03-design §6) ──

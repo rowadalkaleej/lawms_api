@@ -94,8 +94,10 @@ public sealed class Document
         return document;
     }
 
+    public const string ReferencePrefix = "DOC-";
+
     public static string FormatReference(int year, int number) =>
-        $"DOC-{year}-{number.ToString("0000", System.Globalization.CultureInfo.InvariantCulture)}";
+        $"{ReferencePrefix}{year}-{number.ToString("0000", System.Globalization.CultureInfo.InvariantCulture)}";
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 

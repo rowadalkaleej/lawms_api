@@ -77,6 +77,20 @@ public sealed class DocumentLifecycleTests(LawmsApiFactory factory) : DocumentTe
         }
     }
 
+    /// <summary>One row in the audit log says that the record could not go because of its documents; never a title.</summary>
+    private async Task RefusalIsAuditedAsync(RecordRow record, Person by, string reason, params string[] held)
+    {
+        var row = (await AuditsAsync(record.Id, AuditAction.DocumentDeleteRejected)).Should().ContainSingle("the refusal is written after the rollback").Subject;
+        var entity = record.Kind switch { "work_item" => "WorkItem", "task" => "Task", _ => "Report" };
+        (row.EntityName, row.Module, row.Outcome, row.FailureReason, row.UserId).Should().Be((entity, AuditModules.Documents, AuditOutcome.Failure, reason, by.Id));
+        row.Description.Should().Contain(record.Reference).And.NotContain("DOC-");
+        var values = JsonDocument.Parse(row.NewValues!).RootElement;
+        values.GetProperty("reference").GetString().Should().Be(record.Reference);
+        if (held.Length > 0) values.GetProperty("held").EnumerateArray().Select(h => h.GetString()).Should().Equal(held);
+        else values.EnumerateObject().Select(p => p.Name).Should().Equal("reference");
+        (row.Description + row.NewValues).Should().NotContainAny("rivate title", "Lease agreement");
+    }
+
     // ── every action, for each actor, in each state (03 §3) ──
 
     private static readonly string[] Steps = ["edit", "version", "withdraw", "approve", "unapprove", "people", "level", "hold", "release", "archive", "unarchive", "delete"];
@@ -398,6 +412,7 @@ public sealed class DocumentLifecycleTests(LawmsApiFactory factory) : DocumentTe
         (refused.StatusCode, await refused.ErrorCodeAsync()).Should().Be((HttpStatusCode.Conflict, BlockedCode(record.Kind)));
         JsonDocument.Parse(text).RootElement.GetProperty("reasons").EnumerateArray().Select(r => r.GetString()).Should().Equal(doc.Reference);
         text.Should().NotContain("private title");
+        await RefusalIsAuditedAsync(record, manager, "on_hold", doc.Reference);
         (await ExistsAsync(doc.Id), await ExistsAsync(other.Id)).Should().Be((true, true));
 
         // the dialogs say how many go
@@ -486,6 +501,7 @@ public sealed class DocumentLifecycleTests(LawmsApiFactory factory) : DocumentTe
         keys.Should().HaveCount(2).And.OnlyContain(k => File.Exists(PathOf(k)));
         foreach (var id in new[] { doc.Id, free.Id, record.Id }) (await TombstonesAsync(id)).Should().BeEmpty();
         (await AuditsAsync(free.Id, AuditAction.DocumentDeleted)).Should().BeEmpty();
+        await RefusalIsAuditedAsync(record, manager, "on_hold", doc.Reference);
         if (!trigger) return;
         var raw = async () => await Data.ExecuteAsync(db => db.Database.ExecuteSqlAsync($"DELETE FROM lawms.documents WHERE id = {doc.Id}"));
         (await raw.Should().ThrowAsync<PostgresException>()).Which.MessageText.Should().Be("document is under legal hold");
@@ -513,6 +529,7 @@ public sealed class DocumentLifecycleTests(LawmsApiFactory factory) : DocumentTe
         var refused = await DeleteRecordAsync(supervisor, record.Kind, record.Id, record.Reference);
         await ShouldFailAsync(refused, "Document.HasHiddenDocuments", HttpStatusCode.Conflict);
         (await refused.Content.ReadAsStringAsync()).Should().NotContain(hidden.Reference);
+        await RefusalIsAuditedAsync(record, supervisor, "hidden_documents");
 
         // the department manager can open it, so for them the record goes
         var deleted = await DeleteRecordAsync(await DepartmentManagerAsync(), record.Kind, record.Id, record.Reference);
@@ -548,6 +565,7 @@ public sealed class DocumentLifecycleTests(LawmsApiFactory factory) : DocumentTe
         JsonDocument.Parse(text).RootElement.GetProperty("reasons").EnumerateArray().Select(r => r.GetString()).Should().Equal("has_documents");
         (await ExistsAsync(id)).Should().BeTrue();
         (await TombstonesAsync(item.Id)).Should().BeEmpty();
+        await RefusalIsAuditedAsync(new RecordRow("work_item", item.Id, item.Reference, item.Id, "work_item"), manager, "has_documents");
         await Data.ExecuteAsync(db => db.Documents.Where(d => d.Id == id).ExecuteDeleteAsync());
     }
 }

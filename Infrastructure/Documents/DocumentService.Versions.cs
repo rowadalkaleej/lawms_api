@@ -184,6 +184,8 @@ internal sealed partial class DocumentService
             if (l is null) return Hidden();
             if (!DocumentPolicy.CanAddVersion(l.Facts, Viewer)) return Refused(l.Facts, DocumentPolicy.CanAddVersion, DocumentErrors.NotAllowed);
             var d = l.Document;
+            // LH7: a later scan could find this file infected and delete it. Asked under the lock, so a hold placed during the upload counts.
+            if (d.IsOnHold && file.Value.ScanStatus == WorkItemAttachment.ScanPending) return DocumentErrors.ScanPending;
             var current = await db.DocumentVersions.Where(v => v.DocumentId == id && v.Number == d.CurrentVersion).Select(v => v.Sha256).FirstOrDefaultAsync(ct);
             var number = d.TakeNextVersion(basedOn, file.Value.Sha256, current, basedOn == d.LastVersion ? null : await LastAddedByAsync(d, ct), Now);
             if (number.IsFailure)
