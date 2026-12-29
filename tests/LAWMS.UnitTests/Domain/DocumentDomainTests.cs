@@ -589,6 +589,20 @@ public class DocumentDomainTests
     }
 
     [Fact]
+    public void A_version_whose_file_was_infected_is_never_the_current_one()
+    {
+        var d = New();
+        d.TakeNextVersion(1, "b", "a", null, Now);
+        DocumentVersion one = Version(1, Uploader), two = Version(2, Uploader);
+        two.MarkPurged(Now);
+        d.PickCurrentVersion([one, two]);
+        Assert.Equal((2, 1), (d.LastVersion, d.CurrentVersion));
+        one.MarkPurged(Now);
+        d.PickCurrentVersion([one, two]);
+        Assert.Null(d.CurrentVersion);
+    }
+
+    [Fact]
     public void The_department_managers_upload_is_approved_at_once_and_nobody_elses()
     {
         var own = Version(1, Me, manager: true);

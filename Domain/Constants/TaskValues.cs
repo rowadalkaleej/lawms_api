@@ -182,6 +182,7 @@ public static class TaskActivityKinds
     public const string AttachmentRenamed = "attachment_renamed";
     public const string AttachmentRemoved = "attachment_removed";
     public const string AttachmentRestored = "attachment_restored";
+    public const string DocumentAdded = "document_added";   // feature 11
     public const string Archived = "archived";
     public const string Unarchived = "unarchived";
 

@@ -144,6 +144,7 @@ public static class CorrespondenceActivityKinds
     public const string AttachmentRenamed = "attachment_renamed";
     public const string AttachmentRemoved = "attachment_removed";
     public const string AttachmentRestored = "attachment_restored";
+    public const string DocumentAdded = "document_added";   // feature 11
     public const string FollowUpCreated = "follow_up_created";
     public const string Archived = "archived";
     public const string Unarchived = "unarchived";

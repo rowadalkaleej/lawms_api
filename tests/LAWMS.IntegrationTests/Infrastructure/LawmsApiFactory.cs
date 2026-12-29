@@ -90,6 +90,7 @@ public class LawmsApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         ("RateLimits:KpiWritesPerUserPerMinute", "10000"),
         ("RateLimits:ReportWritesPerUserPerMinute", "10000"),
         ("RateLimits:CorrespondenceWritesPerUserPerMinute", "10000"),
+        ("RateLimits:DocumentWritesPerUserPerMinute", "10000"),
         ("RateLimits:KpiExportsPerUserPerMinute", "10000"),
         ("RateLimits:WorkItemDeletesPerUserPerHour", "10000"),
         // Tests build their own roles; DefaultRoleSeederTests cover the startup seed.

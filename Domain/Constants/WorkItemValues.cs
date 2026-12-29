@@ -150,6 +150,7 @@ public static class WorkItemActivityKinds
     public const string Unarchived = "unarchived";
     public const string AddedAsMemberForTask = "added_to_item_as_member";
     public const string TasksCancelled = "tasks_cancelled";
+    public const string DocumentAdded = "document_added";   // feature 11
 }
 
 /// <summary>Pending action kinds opened by work items (03-design §9).</summary>

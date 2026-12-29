@@ -40,7 +40,7 @@ public sealed class Document
     /// <summary>The highest number ever used, withdrawn versions included. Never goes down.</summary>
     public int LastVersion { get; private set; } = 1;
 
-    /// <summary>The newest version that is not withdrawn, or null when all are (DR2).</summary>
+    /// <summary>The newest version that is not withdrawn and whose file still exists, or null when there is none (DR2).</summary>
     public int? CurrentVersion { get; private set; } = 1;
 
     /// <summary>Its own level. The level that counts also takes the record's: <see cref="DocumentPolicy.EffectiveLevel"/>.</summary>
@@ -179,9 +179,11 @@ public sealed class Document
         return LastVersion;
     }
 
-    /// <summary>After a withdrawal: the newest version that is not withdrawn becomes the current one (DR2).</summary>
+    /// <summary>
+    /// After a withdrawal, or when a later virus scan removed a file: the newest version left becomes the current one (DR2).
+    /// </summary>
     public void PickCurrentVersion(IEnumerable<DocumentVersion> versions) =>
-        CurrentVersion = versions.Where(v => !v.IsWithdrawn).Select(v => (int?)v.Number).Max();
+        CurrentVersion = versions.Where(v => !v.IsWithdrawn && v.PurgedAtUtc is null).Select(v => (int?)v.Number).Max();
 
     // ── legal hold (03-design §8): also on an archived document ──
 

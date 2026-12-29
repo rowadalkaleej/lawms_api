@@ -142,6 +142,7 @@ public static class DependencyInjection
         services.AddKpis();
         services.AddReports();
         services.AddCorrespondence();
+        services.AddDocuments();
 
         services.AddHostedService<SessionCleanupService>();
         services.AddHostedService<DailyMaintenanceService>();
@@ -264,6 +265,19 @@ public static class DependencyInjection
         services.AddScoped<ICalendarSource, Correspondence.CorrespondenceCalendarSource>();
         services.AddScoped<ICorrespondenceJobRunner, Correspondence.CorrespondenceJobRunner>();
         services.AddHostedService<Correspondence.CorrespondenceDeadlineJob>();
+        return services;
+    }
+
+    /// <summary>Feature 11: documents and their versions.</summary>
+    private static IServiceCollection AddDocuments(this IServiceCollection services)
+    {
+        services.AddScoped<IDocumentAccess, Documents.DocumentVisibility>();
+        services.AddScoped<Documents.DocumentRecords>();
+        services.AddScoped<Documents.DocumentReferenceGenerator>();
+        services.AddScoped<Documents.DocumentSends>();
+        services.AddScoped<Application.Abstractions.Notifications.INotificationSubjectAccess, Documents.DocumentNotificationSubjectAccess>();
+        services.AddScoped<IDocumentService, Documents.DocumentService>();
+        services.AddScoped<IDocumentQueryService, Documents.DocumentQueryService>();
         return services;
     }
 

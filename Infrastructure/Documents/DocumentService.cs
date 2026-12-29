@@ -1,0 +1,354 @@
+using Application.Abstractions.Authentication;
+using Application.Abstractions.Files;
+using Application.Abstractions.Notifications;
+using Application.DTOs.Documents;
+using Application.Interfaces;
+using Domain.Errors;
+using Infrastructure.Notifications;
+using Infrastructure.Persistence;
+using Infrastructure.WorkItems;
+
+namespace Infrastructure.Documents;
+
+/// <summary>
+/// Document writes (feature 11, 03-design §3–§9). Every command runs in one transaction under the document's row lock: load what the
+/// caller sees → policy → row version → change → activity → publish → audit last (<see cref="IAuditService.LogAsync"/> saves). Audit rows
+/// hold the reference, never the title, a file name or a note. This file: details, link, people, level and the approved mark.
+/// </summary>
+internal sealed partial class DocumentService(
+    ApplicationDbContext db,
+    ICurrentUser currentUser,
+    IWorkItemAccess itemAccess,
+    IDocumentAccess access,
+    DocumentRecords records,
+    DocumentReferenceGenerator references,
+    DocumentSends sends,
+    IFileValidationPipeline pipeline,
+    IAttachmentFileStore files,
+    IWorkItemAttachmentService itemFiles,
+    ITaskAttachmentService taskFiles,
+    IReportAttachmentService reportFiles,
+    ICorrespondenceAttachmentService letterFiles,
+    WorkItemSettingsStore settingsStore,
+    AppCalendar calendar,
+    INotificationPublisher publisher,
+    IAuditService audit,
+    TimeProvider time,
+    ILogger<DocumentService> logger) : IDocumentService
+{
+    private Guid Me => currentUser.UserId;
+    private DateTime Now => time.GetUtcNow().UtcDateTime;
+    private WorkItemViewer Viewer => itemAccess.CurrentViewer;
+
+    /// <summary>A document loaded for a write (tracked, with its people), its record and what the policy needs.</summary>
+    private sealed record Loaded(Document Document, DocumentRecord? Record, DocumentFacts Facts)
+    {
+        public string Level => DocumentTexts.Level(Document, Record);
+        public string Reference => Document.Reference;
+    }
+
+    // ── details ──
+
+    public Task<Result<DocumentSavedResponse>> UpdateAsync(Guid id, UpdateDocumentRequest r, CancellationToken ct = default) =>
+        ChangeAsync(id, r.Version, DocumentPolicy.CanEdit, DocumentErrors.NotAllowed, async l =>
+        {
+            var d = l.Document;
+            if (r.CategoryId != d.CategoryId && !await CategoryIsActiveAsync(r.CategoryId, ct)) return DocumentErrors.CategoryInvalid;
+            var before = (d.Title, d.CategoryId, d.Description);
+            var updated = d.UpdateDetails(r.Title!, r.CategoryId, r.Description, Now);
+            if (updated.IsFailure) return updated;
+            var fields = new List<string>();
+            if (before.Title != d.Title) fields.Add("title");
+            if (before.CategoryId != d.CategoryId) fields.Add("category");
+            if (before.Description != d.Description) fields.Add("description");
+            Activity(d, DocumentActivityKinds.DetailsChanged, new { fields });
+            await LogAsync(AuditAction.DocumentDetailsChanged, d, $"Changed document {d.Reference}.", new { d.Reference, Fields = fields }, ct);
+            return Result.Success();
+        }, ct);
+
+    // ── link (03-design §7) ──
+
+    public Task<Result<DocumentSavedResponse>> LinkAsync(Guid id, LinkDocumentRequest r, CancellationToken ct = default) =>
+        ChangeAsync(id, r.Version, (f, v) => DocumentPolicy.CanLink(f, v) || (f.HasLink && DocumentPolicy.CanEdit(f, v)), DocumentErrors.NotAllowed, async l =>
+        {
+            var d = l.Document;
+            if (l.Facts.HasLink) return DocumentErrors.AlreadyLinked;
+            var record = await RecordAsync(r.LinkKind, r.LinkId, ct);
+            if (record.IsFailure) return record.Error;
+            if (record.Value is not { } target) return DocumentErrors.LinkInvalid;
+
+            // LK5: a restricted record makes the document restricted, and then someone says who it is for. A document that is restricted
+            // already stays for its named people unless the record's people are chosen.
+            var level = DocumentPolicy.EffectiveLevel(d.Confidentiality, target.Level);
+            var asked = r.Audience ?? (d.Confidentiality == Confidentiality.Restricted ? d.Audience : null);
+            var people = Named(d, r.People);
+            var audience = DocumentPolicy.ResolveAudience(level, asked, target.Level, target.Link.RecordHasPeople, people.Any(u => u != Me),
+                r.OnlyMe || (r.Audience is null && asked is not null));
+            if (audience.IsFailure) return audience.Error;
+            var linked = d.LinkTo(target.Link, level, audience.Value);
+            if (linked.IsFailure) return linked;
+            var moved = await SetNamedAsync(l with { Record = target }, people, null, ct);
+            if (moved.IsFailure) return moved.Error;
+
+            Activity(d, DocumentActivityKinds.Linked, new { kind = target.Kind });   // no reference: a named person may not know the record (LK8)
+            RecordActivity(d, target);
+            await sends.OnAccessChangedAsync(d, ct);
+            await LogAsync(AuditAction.DocumentLinked, d, $"Linked document {d.Reference} to {target.Reference}.",
+                new { d.Reference, Record = target.Reference, d.Confidentiality, d.Audience }, ct);
+            return Result.Success();
+        }, ct);
+
+    // ── people and level (03-design §4) ──
+
+    public Task<Result<DocumentSavedResponse>> SetPeopleAsync(Guid id, SetDocumentPeopleRequest r, CancellationToken ct = default) =>
+        ChangeAsync(id, r.Version, DocumentPolicy.CanChangePeople, DocumentErrors.NotAllowed, async l =>
+        {
+            var d = l.Document;
+            var audience = r.Audience!;
+            if (audience == DocumentAudiences.Named && d.Confidentiality == Confidentiality.Internal) return DocumentErrors.LevelRequired;
+            // On an internal document "record" only means that nobody is singled out; a restricted one needs a record that has people.
+            if (audience == DocumentAudiences.Record && d.Confidentiality == Confidentiality.Restricted && l.Record?.Link.RecordHasPeople != true)
+                return DocumentErrors.PeopleRequired;
+            var before = d.Audience;
+            d.ChangeLevel(d.Confidentiality, audience);
+            var moved = await SetNamedAsync(l, [.. r.People!.Distinct()], r.Reason, ct);
+            if (moved.IsFailure) return moved.Error;
+            if (moved.Value.Added.Count == 0 && moved.Value.Removed.Count == 0 && before != audience)
+                await PeopleChangedAsync(l, [], [], r.Reason, ct);
+            await sends.OnAccessChangedAsync(d, ct);
+            return Result.Success();
+        }, ct);
+
+    public Task<Result<DocumentSavedResponse>> ChangeLevelAsync(Guid id, ChangeDocumentLevelRequest r, CancellationToken ct = default) =>
+        ChangeAsync(id, r.Version, DocumentPolicy.CanChangeLevel, DocumentErrors.NotAllowed, async l =>
+        {
+            var d = l.Document;
+            var from = d.Confidentiality;
+            var allowed = DocumentPolicy.CheckLevelChange(from, r.Confidentiality ?? "", l.Record?.Level, r.Reason);
+            if (allowed.IsFailure) return allowed;
+            var to = r.Confidentiality!;
+            if (to == from) return Result.Success();
+            var people = Named(d, r.People);
+            var audience = DocumentPolicy.ResolveAudience(to, r.Audience, l.Record?.Level, l.Record?.Link.RecordHasPeople == true,
+                people.Any(u => u != Me), r.OnlyMe);
+            if (audience.IsFailure) return audience.Error;
+            var changed = d.ChangeLevel(to, audience.Value);
+            if (changed.IsFailure) return changed;
+            var moved = await SetNamedAsync(l, people, r.Reason, ct);
+            if (moved.IsFailure) return moved.Error;
+
+            var reason = Clean(r.Reason);
+            Activity(d, DocumentActivityKinds.LevelChanged, new { from, to, audience = d.Audience, reason });
+            await sends.OnAccessChangedAsync(d, ct);
+            await audit.LogAsync(DocumentPolicy.IsLowering(from, to) ? AuditAction.DocumentLevelLowered : AuditAction.DocumentLevelRaised,
+                AuditOutcome.Success, DocumentTexts.EntityName, d.Id.ToString(), $"Level of document {d.Reference}: {from} → {to}.",
+                oldValues: new { Confidentiality = from }, newValues: new { d.Reference, d.Confidentiality, d.Audience, Reason = reason }, ct: ct);
+            return Result.Success();
+        }, ct);
+
+    /// <summary>The people who were sent, plus the person who added the document when they are still named; or the people named already.</summary>
+    private static List<Guid> Named(Document d, IReadOnlyList<Guid>? sent) =>
+        sent is null ? [.. d.People.Select(p => p.UserId)]
+        : [.. sent.Concat(d.IsNamed(d.CreatedById) ? [d.CreatedById] : []).Distinct()];
+
+    /// <summary>
+    /// Replaces the named people: new ones must be active and not denied, the person who added the document stays unless the
+    /// department manager removes them with a reason, and one active person always remains. New people get a notice (09 RR6).
+    /// </summary>
+    private async Task<Result<(IReadOnlyList<Guid> Added, IReadOnlyList<Guid> Removed)>> SetNamedAsync(Loaded l, List<Guid> people, string? reason,
+        CancellationToken ct)
+    {
+        var d = l.Document;
+        var added = people.Where(u => !d.IsNamed(u)).ToList();
+        var removed = d.People.Select(p => p.UserId).Except(people).ToList();
+        if (added.Count == 0 && removed.Count == 0) return Result.Success<(IReadOnlyList<Guid>, IReadOnlyList<Guid>)>(([], []));
+        if (people.Count > DocumentLimits.MaxPeople || (await access.WhoCanBeNamedAsync(added, ct)).Count != added.Count)
+            return DocumentErrors.PersonNotAllowed;
+        var left = new HashSet<Guid>(await access.WhoCanBeNamedAsync(people, ct));
+        if (d.Audience == DocumentAudiences.Record && l.Record is { } record)
+            left.UnionWith(await access.WhoCanBeNamedAsync(await access.RecordPeopleAsync(record.Link, ct), ct));
+        var allowed = DocumentPolicy.CheckPeopleChange(removed.Contains(d.CreatedById), left.Count, reason, Viewer);
+        if (allowed.IsFailure) return allowed.Error;
+        var changed = d.SetPeople(people, Me, Now);
+        if (changed.IsFailure) return changed;
+        Notify(d, l.Level, NotificationTypes.DocumentPersonAdded, added);
+        await PeopleChangedAsync(l, added, removed, reason, ct);
+        return changed;
+    }
+
+    private async Task PeopleChangedAsync(Loaded l, IReadOnlyList<Guid> added, IReadOnlyList<Guid> removed, string? reason, CancellationToken ct)
+    {
+        var d = l.Document;
+        var why = Clean(reason);
+        // Names travel with the row: someone who was removed is no longer in the people list of the page.
+        var refs = await People.RefsAsync(db, [.. added, .. removed], ct);
+        object[] Names(IReadOnlyList<Guid> ids) =>
+            [.. ids.Where(refs.ContainsKey).Select(u => new { userId = u, nameEn = refs[u].FullNameEn, nameAr = refs[u].FullNameAr })];
+        Activity(d, DocumentActivityKinds.PeopleChanged, new { added = Names(added), removed = Names(removed), audience = d.Audience, reason = why });
+        await LogAsync(AuditAction.DocumentPeopleChanged, d, $"Changed the people of document {d.Reference}.",
+            new { d.Reference, d.Audience, Added = added, Removed = removed, Reason = why }, ct);
+    }
+
+    // ── approved mark (03-design §6) ──
+
+    public Task<Result<DocumentSavedResponse>> ApproveAsync(Guid id, int number, uint version, CancellationToken ct = default) =>
+        ChangeVersionAsync(id, number, version, DocumentPolicy.CanApprove, x => WhyNotApproved(x), async (l, x) =>
+        {
+            var done = x.Approve(Me, Viewer.FullAccess, Now);
+            if (done.IsFailure) return done;
+            Activity(l.Document, DocumentActivityKinds.Approved, new { number, byDefault = x.ApprovedByDefault });
+            Notify(l.Document, l.Level, NotificationTypes.DocumentApproved, [x.UploadedById], ("number", Number(number)));
+            await LogAsync(AuditAction.DocumentVersionApproved, l.Document, $"Approved version {number} of document {l.Reference}.",
+                new { l.Reference, Number = number, x.Sha256, ByDefault = x.ApprovedByDefault }, ct);
+            return Result.Success();
+        }, ct);
+
+    private Error WhyNotApproved(DocumentVersion x) =>
+        x.IsWithdrawn ? DocumentErrors.VersionWithdrawn
+        : x.PurgedAtUtc is not null ? AttachmentErrors.Infected
+        : x.IsApproved ? DocumentErrors.VersionApproved
+        : !Viewer.Has(Permissions.Approvals.Perform) ? DocumentErrors.NotAllowed
+        : x.UploadedById == Me && !Viewer.FullAccess ? DocumentErrors.OwnVersion
+        : x.ScanStatus == WorkItemAttachment.ScanPending ? DocumentErrors.ScanPending
+        : DocumentErrors.NotAllowed;
+
+    public Task<Result<DocumentSavedResponse>> UnapproveAsync(Guid id, int number, DocumentReasonRequest r, CancellationToken ct = default) =>
+        ChangeVersionAsync(id, number, r.Version, DocumentPolicy.CanUnapprove,
+            x => !x.IsApproved ? DocumentErrors.Concurrency
+                : x.UploadedById == Me && Viewer.Has(Permissions.Approvals.Perform) ? DocumentErrors.OwnVersion : DocumentErrors.NotAllowed,
+            async (l, x) =>
+            {
+                var done = x.RemoveApproval(r.Reason ?? "");
+                if (done.IsFailure) return done;
+                var reason = r.Reason!.Trim();
+                Activity(l.Document, DocumentActivityKinds.ApprovalRemoved, new { number, reason });
+                await LogAsync(AuditAction.DocumentApprovalRemoved, l.Document, $"Removed the approval of version {number} of document {l.Reference}.",
+                    new { l.Reference, Number = number, x.Sha256, Reason = reason }, ct);
+                return Result.Success();
+            }, ct);
+
+    // ── the frame of every write ──
+
+    /// <summary>
+    /// Locks the document, checks the policy and then the row version, runs <paramref name="change"/> and commits. The row is always
+    /// written, so its version moves also when only people or a file version changed (OD19).
+    /// </summary>
+    private async Task<Result<DocumentSavedResponse>> ChangeAsync(Guid id, uint version, Func<DocumentFacts, WorkItemViewer, bool> allowed, Error refusal,
+        Func<Loaded, Task<Result>> change, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var l = await LoadAsync(id, ct);
+        if (l is null) return Hidden();
+        if (!allowed(l.Facts, Viewer)) return Refused(l.Facts, allowed, refusal);
+        if (version != l.Document.Version) return DocumentErrors.Concurrency;
+        db.Entry(l.Document).Property(x => x.LastVersion).IsModified = true;
+        var done = await change(l);
+        if (done.IsFailure)
+        {
+            db.ChangeTracker.Clear();   // the transaction rolls back
+            return done.Error;
+        }
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return new DocumentSavedResponse(l.Document.Version);
+    }
+
+    /// <summary>The same for one version of the file.</summary>
+    private Task<Result<DocumentSavedResponse>> ChangeVersionAsync(Guid id, int number, uint version,
+        Func<DocumentFacts, DocumentVersionFacts, WorkItemViewer, bool> allowed, Func<DocumentVersion, Error> refusal,
+        Func<Loaded, DocumentVersion, Task<Result>> change, CancellationToken ct) =>
+        ChangeAsync(id, version, (_, _) => true, DocumentErrors.NotAllowed, async l =>
+        {
+            var x = await db.DocumentVersions.FirstOrDefaultAsync(v => v.DocumentId == id && v.Number == number, ct);
+            if (x is null) return AttachmentErrors.NotFound;
+            var facts = DocumentTexts.Facts(x, Me);
+            if (!allowed(l.Facts, facts, Viewer)) return Refused(l.Facts, (f, v) => allowed(f, facts, v), refusal(x));
+            return await change(l, x);
+        }, ct);
+
+    /// <summary>Locks the document, then loads it when the caller sees it.</summary>
+    private async Task<Loaded?> LoadAsync(Guid id, CancellationToken ct)
+    {
+        await DocumentLocks.LockAsync(db, [id], ct);
+        var d = await access.Visible(db.Documents, Viewer).Include(x => x.People).FirstOrDefaultAsync(x => x.Id == id, ct);
+        return d is null ? null : await WithFactsAsync(d, ct);
+    }
+
+    private async Task<Loaded> WithFactsAsync(Document d, CancellationToken ct)
+    {
+        var record = d.Link is { } link ? await records.LoadAsync(link.Kind, link.RecordId, Viewer, ct) : null;
+        return new Loaded(d, record, await DocumentTexts.FactsAsync(db, d, record, Viewer, ct));
+    }
+
+    /// <summary>
+    /// The answer for a document the caller can't open, the same whether or not it exists (09 RC5): 404 with <c>documents.read</c>,
+    /// 403 without it.
+    /// </summary>
+    private Error Hidden() => Viewer.Has(Permissions.Documents.Read) ? DocumentErrors.NotFound : DocumentErrors.NotAllowed;
+
+    /// <summary>Someone who may do this, but not on a read-only document, is told that it is archived.</summary>
+    private Error Refused(DocumentFacts f, Func<DocumentFacts, WorkItemViewer, bool> allowed, Error otherwise) =>
+        !f.ReadOnly || !allowed(f with { IsArchived = false, RecordArchived = false }, Viewer) ? otherwise
+        : f.IsArchived ? DocumentErrors.Archived : DocumentErrors.RecordArchived;
+
+    // ── helpers ──
+
+    /// <summary>LK1–LK3: the record someone chose, held until the document is saved. Success without a value when nothing was chosen.</summary>
+    private async Task<Result<DocumentRecord?>> RecordAsync(string? kind, Guid? id, CancellationToken ct)
+    {
+        if (kind is null && id is null) return Result.Success<DocumentRecord?>(null);
+        if (!DocumentLinkKinds.IsValid(kind) || id is not { } recordId) return DocumentErrors.LinkInvalid;
+        await DocumentLocks.HoldRecordAsync(db, kind!, recordId, ct);
+        var record = await records.LoadAsync(kind!, recordId, Viewer, ct);
+        var ok = DocumentPolicy.CheckLink(false, record?.Seen == true, record?.Open == true);
+        return ok.IsFailure ? ok.Error : Result.Success(record);
+    }
+
+    private Task<bool> CategoryIsActiveAsync(Guid categoryId, CancellationToken ct) =>
+        db.LookupItems.AnyAsync(l => l.Id == categoryId && l.ListKey == LookupLists.DocumentCategories && l.IsActive, ct);
+
+    private void Activity(Document d, string kind, object data) =>
+        db.DocumentActivities.Add(DocumentActivity.Create(d.Id, kind, Me, DocumentTexts.Data(data), Now));
+
+    /// <summary>
+    /// "Document added" on the record's page. Left out when people who read that page can't open the document: named people only, and a
+    /// restricted document on an internal record.
+    /// </summary>
+    private void RecordActivity(Document d, DocumentRecord record)
+    {
+        if (d.Audience == DocumentAudiences.Named || (d.Confidentiality == Confidentiality.Restricted && record.Level == Confidentiality.Internal)) return;
+        var data = DocumentTexts.Data(new { reference = d.Reference });
+        switch (record.Kind)
+        {
+            case DocumentLinkKinds.WorkItem:
+                db.WorkItemActivities.Add(WorkItemActivity.Create(record.Id, WorkItemActivityKinds.DocumentAdded, Me, data, Now));
+                break;
+            case DocumentLinkKinds.Task:
+                db.TaskActivities.Add(TaskActivity.Create(record.Id, TaskActivityKinds.DocumentAdded, Me, data, Now));
+                break;
+            case DocumentLinkKinds.Report:
+                db.ReportActivities.Add(ReportActivity.Create(record.Id, ReportActivityKinds.DocumentAdded, Me, data, Now));
+                break;
+            default:
+                db.LetterActivities.Add(LetterActivity.Create(record.Id, CorrespondenceActivityKinds.DocumentAdded, Me, data, Now));
+                break;
+        }
+    }
+
+    /// <summary>Nobody is told about their own action. "You were given access" carries the reference only (09 RR6).</summary>
+    private void Notify(Document d, string level, string type, IReadOnlyCollection<Guid> userIds, params (string Key, string Value)[] extra)
+    {
+        var to = userIds.Where(u => u != Me).Distinct().ToList();
+        if (to.Count == 0) return;
+        var parameters = DocumentTexts.Params(d, level, extra);
+        if (type == NotificationTypes.DocumentPersonAdded) parameters.Remove("title");
+        publisher.Publish(new NotificationRequest(type, RecipientSpec.Users(to), Me, DocumentTexts.Subject(d), parameters));
+    }
+
+    private Task LogAsync(AuditAction action, Document d, string text, object values, CancellationToken ct) =>
+        audit.LogAsync(action, AuditOutcome.Success, DocumentTexts.EntityName, d.Id.ToString(), text, newValues: values, ct: ct);
+
+    private static string Number(int number) => number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}
