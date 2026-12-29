@@ -35,6 +35,8 @@ jobs:
           LAWMS_REPORT_PLANS_PATH: ${{ github.workspace }}/perf/report-plans.txt
           # Correspondence load test (feature 10, 20k letters): lists, counts, detail and writes.
           LAWMS_CORRESPONDENCE_PLANS_PATH: ${{ github.workspace }}/perf/correspondence-plans.txt
+          # Document load test (feature 11, 20k documents): lists, search, detail, new versions and the inbox.
+          LAWMS_DOCUMENT_PLANS_PATH: ${{ github.workspace }}/perf/document-plans.txt
           # Shared runners are slower and noisier: allow 30% over the p95 budgets here only.
           LAWMS_PERF_TOLERANCE: "1.3"
           # The task load test scans far more rows; on the shared runner it gets 2.5x (owner decisions 2026-12-16, 2026-12-17; strict elsewhere).
@@ -43,6 +45,8 @@ jobs:
           LAWMS_KPI_PERF_TOLERANCE: "2.5"
           # Same CI-only margin for the correspondence load test (feature 10 plan, 03-design §15).
           LAWMS_CORRESPONDENCE_PERF_TOLERANCE: "2.5"
+          # Same CI-only margin for the document load test (feature 11 plan, 03-design §14).
+          LAWMS_DOCUMENT_PERF_TOLERANCE: "2.5"
       - name: Upload query plans
         if: always()
         uses: actions/upload-artifact@v4
@@ -54,4 +58,5 @@ jobs:
             perf/kpi-plans.txt
             perf/report-plans.txt
             perf/correspondence-plans.txt
+            perf/document-plans.txt
           if-no-files-found: ignore

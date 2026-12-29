@@ -84,7 +84,8 @@ internal sealed class DocumentQueryService(
             var inPeriod = versions;
             if (query.From is { } from) { var start = Start(from); inPeriod = inPeriod.Where(v => v.UploadedAtUtc >= start); }
             if (query.To is { } to) { var end = Start(to.AddDays(1)); inPeriod = inPeriod.Where(v => v.UploadedAtUtc < end); }
-            q = q.Where(d => inPeriod.Any(v => v.DocumentId == d.Id && v.Number == d.CurrentVersion));
+            var current = CurrentIds(inPeriod);
+            q = q.Where(d => current.Contains(d.Id));
         }
         if (!string.IsNullOrWhiteSpace(query.Q))
         {
@@ -92,22 +93,33 @@ internal sealed class DocumentQueryService(
             if (term.Length > 100) term = term[..100];
             const string Escape = "\\";   // without it Npgsql takes % and _ in the term as wildcards
             var like = "%" + term.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+            var byFileName = CurrentIds(versions.Where(v => EF.Functions.ILike(v.OriginalName, like, Escape)));
             q = q.Where(d => EF.Functions.ILike(d.Reference, like, Escape) || EF.Functions.ILike(d.Title, like, Escape)
-                || (d.Description != null && EF.Functions.ILike(d.Description, like, Escape))
-                || versions.Any(v => v.DocumentId == d.Id && v.Number == d.CurrentVersion && EF.Functions.ILike(v.OriginalName, like, Escape)));
+                || (d.Description != null && EF.Functions.ILike(d.Description, like, Escape)) || byFileName.Contains(d.Id));
         }
         var page = Math.Max(1, query.Page);
         var size = Math.Clamp(query.PageSize, 1, 100);
-        var total = await q.CountAsync(ct);
         IOrderedQueryable<Document> sorted = query.Sort switch
         {
             "title" => q.OrderBy(d => d.Title).ThenBy(d => d.Id),
             "reference" => q.OrderByDescending(d => d.ReferenceYear).ThenByDescending(d => d.ReferenceNumber),
             _ => q.OrderByDescending(d => d.UpdatedAtUtc).ThenByDescending(d => d.Id),
         };
-        var rows = await sorted.Skip((page - 1) * size).Take(size).ToListAsync(ct);
-        return new PagedResult<DocumentListItem>(await ToItemsAsync(rows, ct), page, size, total);
+        // One pass for the total and the page: counting first ran the visibility sets and the search twice, most of the time of a list
+        // (load test). The ids are 16 bytes each, and the page itself is then read by key.
+        var ids = await sorted.Select(d => d.Id).ToListAsync(ct);
+        var onPage = ids.Skip((int)Math.Min((page - 1L) * size, int.MaxValue)).Take(size).ToList();
+        var found = await db.Documents.AsNoTracking().Where(d => onPage.Contains(d.Id)).ToDictionaryAsync(d => d.Id, ct);
+        List<Document> rows = [.. onPage.Where(found.ContainsKey).Select(id => found[id])];
+        return new PagedResult<DocumentListItem>(await ToItemsAsync(rows, ct), page, size, ids.Count);
     }
+
+    /// <summary>
+    /// Documents whose current version is one of <paramref name="versions"/>. A set and not a lookup per document: the lookup made
+    /// PostgreSQL overestimate and compile (JIT) every search, 100 ms each (load test).
+    /// </summary>
+    private IQueryable<Guid> CurrentIds(IQueryable<DocumentVersion> versions) =>
+        versions.Join(db.Documents, v => new { Id = v.DocumentId, Number = (int?)v.Number }, d => new { d.Id, Number = d.CurrentVersion }, (_, d) => d.Id);
 
     public async Task<DocumentCounts> CountsAsync(CancellationToken ct = default)
     {

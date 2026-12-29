@@ -43,13 +43,19 @@ internal sealed class DocumentVisibility(
         var readsItems = viewer.Has(Permissions.WorkItems.Read);
         var readsTasks = viewer.Has(Permissions.Tasks.Read);
         var readsReports = viewer.Has(Permissions.Reports.Read);
+        // Someone who reads work items sees every item they are on, so "on the item" already says that it is not hidden from them, and a
+        // report they are on is only blocked by a restricted item they are not on. One set less to build in every query (load test).
+        var blockingItems = readsItems ? strictItems : hiddenItems;
 
         return documents.Where(d => named.Contains(d.Id)
             || (d.Audience == DocumentAudiences.Record
                 && ((d.WorkItemId != null && d.TaskId == null && d.ReportId == null && d.CorrespondenceId == null && onItems.Contains(d.WorkItemId.Value))
-                    || (d.TaskId != null && d.WorkItemId != null && onItemsOfTasks.Contains(d.WorkItemId.Value) && !hiddenItems.Contains(d.WorkItemId.Value))
-                    || (d.ReportId != null && (d.WorkItemId == null || !hiddenItems.Contains(d.WorkItemId.Value))
-                        && (onReports.Contains(d.ReportId.Value) || (d.WorkItemId != null && onItemsOfReports.Contains(d.WorkItemId.Value))))
+                    || (d.TaskId != null && d.WorkItemId != null && onItemsOfTasks.Contains(d.WorkItemId.Value)
+                        && (readsItems || !hiddenItems.Contains(d.WorkItemId.Value)))
+                    || (d.ReportId != null && onReports.Contains(d.ReportId.Value)
+                        && (d.WorkItemId == null || !blockingItems.Contains(d.WorkItemId.Value)))
+                    || (d.ReportId != null && d.WorkItemId != null && onItemsOfReports.Contains(d.WorkItemId.Value)
+                        && (readsItems || !hiddenItems.Contains(d.WorkItemId.Value)))
                     || (d.CorrespondenceId != null && myLetters.Contains(d.CorrespondenceId.Value))))
             || (reads && d.Confidentiality == Confidentiality.Internal && d.CorrespondenceId == null
                 && (d.WorkItemId == null || !strictItems.Contains(d.WorkItemId.Value))

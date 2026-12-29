@@ -119,9 +119,13 @@ internal sealed class RoutingQueryService(
                 .ThenByDescending(r => r.CreatedAtUtc),
             _ => q.OrderByDescending(r => r.CreatedAtUtc),
         };
-        var total = await q.CountAsync(ct);
-        var rows = await q.Skip((page - 1) * size).Take(size).ToListAsync(ct);
-        return new PagedResult<InboxRow>(await ToRowsAsync(rows, settings, today, ct), page, size, total);
+        // One pass for the total and the page: what the caller may see is the expensive part (records of five kinds, documents included),
+        // and counting first worked it out twice. These are only the caller's own routings.
+        var ids = await q.Select(r => r.Id).ToListAsync(ct);
+        var onPage = ids.Skip((int)Math.Min((page - 1L) * size, int.MaxValue)).Take(size).ToList();
+        var found = await db.Routings.AsNoTracking().Where(r => onPage.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
+        List<Routing> rows = [.. onPage.Where(found.ContainsKey).Select(id => found[id])];
+        return new PagedResult<InboxRow>(await ToRowsAsync(rows, settings, today, ct), page, size, ids.Count);
     }
 
     private IQueryable<Routing> Search(IQueryable<Routing> q, string text)
@@ -207,22 +211,24 @@ internal sealed class RoutingQueryService(
         if (countsCache.TryGet(Me, out var cached) && cached is not null) return cached;
         var me = Me;
         var today = await calendar.TodayAsync(ct);
-        var open = Mine().Where(r => r.Status == RoutingStatuses.Received || r.Status == RoutingStatuses.InAction);
-        var c = await open.GroupBy(_ => 1).Select(g => new
-        {
-            Pending = g.Count(r => r.ToUserId == me && r.Purpose != RoutingPurposes.Information),
-            Info = g.Count(r => r.ToUserId == me && r.Purpose == RoutingPurposes.Information),
-            Awaiting = g.Count(r => r.FromUserId == me),
-            Overdue = g.Count(r => r.ToUserId == me && r.DueDate != null && r.DueDate < today),
-        }).FirstOrDefaultAsync(ct);
+        var since = time.GetUtcNow().UtcDateTime.AddDays(-(await settingsStore.GetAsync(ct)).CompletedTabDays);
+        // Open and recently returned routings in one query, so what the caller may see is worked out once.
+        var c = await Mine().Where(r => r.Status == RoutingStatuses.Received || r.Status == RoutingStatuses.InAction
+                || (r.FromUserId == me && r.Status == RoutingStatuses.Returned && r.FinishedAtUtc >= since))
+            .GroupBy(_ => 1).Select(g => new
+            {
+                Pending = g.Count(r => r.Status != RoutingStatuses.Returned && r.ToUserId == me && r.Purpose != RoutingPurposes.Information),
+                Info = g.Count(r => r.Status != RoutingStatuses.Returned && r.ToUserId == me && r.Purpose == RoutingPurposes.Information),
+                Awaiting = g.Count(r => r.Status != RoutingStatuses.Returned && r.FromUserId == me),
+                Overdue = g.Count(r => r.Status != RoutingStatuses.Returned && r.ToUserId == me && r.DueDate != null && r.DueDate < today),
+                Returned = g.Count(r => r.Status == RoutingStatuses.Returned),
+            }).FirstOrDefaultAsync(ct);
         var kinds = ReviewKinds.ToList();
         var reviews = await db.PendingActions.AsNoTracking()
             .CountAsync(p => p.AssigneeUserId == me && p.ResolvedAtUtc == null && kinds.Contains(p.Kind), ct);
-        var since = time.GetUtcNow().UtcDateTime.AddDays(-(await settingsStore.GetAsync(ct)).CompletedTabDays);
-        var returned = await Mine().CountAsync(r => r.FromUserId == me && r.Status == RoutingStatuses.Returned && r.FinishedAtUtc >= since, ct);
         var pending = c?.Pending ?? 0;
         var info = c?.Info ?? 0;
-        var result = new InboxCounts(pending, info, reviews, c?.Awaiting ?? 0, returned, c?.Overdue ?? 0, pending + info + reviews);
+        var result = new InboxCounts(pending, info, reviews, c?.Awaiting ?? 0, c?.Returned ?? 0, c?.Overdue ?? 0, pending + info + reviews);
         countsCache.Set(me, result);
         return result;
     }
