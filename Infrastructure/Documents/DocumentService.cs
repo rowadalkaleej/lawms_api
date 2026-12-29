@@ -143,7 +143,8 @@ internal sealed partial class DocumentService(
             if (r.OnlyMe) IncludeMe(people, audience.Value);
             var changed = d.ChangeLevel(to, audience.Value);
             if (changed.IsFailure) return changed;
-            var moved = await SetNamedAsync(l, people, r.Reason, true, ct);
+            // Once internal, the people no longer decide who opens it: nobody has to be named first (owner's decision 2026-12-29).
+            var moved = await SetNamedAsync(l, people, r.Reason, to != Confidentiality.Internal, ct);
             if (moved.IsFailure) return moved.Error;
 
             var reason = Clean(r.Reason);

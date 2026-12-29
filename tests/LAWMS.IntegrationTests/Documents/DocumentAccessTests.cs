@@ -482,6 +482,26 @@ public sealed class DocumentAccessTests(LawmsApiFactory factory) : DocumentTestB
     }
 
     [Fact]
+    public async Task A_document_nobody_active_is_on_can_be_made_internal_with_a_reason_alone()
+    {
+        // Owner's decision 2026-12-29: once internal, the people no longer decide who opens it, so nobody has to be named first.
+        var leaver = await PersonAsync(Employee);
+        var manager = await DepartmentManagerAsync();
+        var doc = await AddAsync(leaver, Draft(await CategoryAsync(), level: Restricted, audience: ForNamed, onlyMe: true));
+        await Data.ExecuteAsync(db => db.Users.Where(u => u.Id == leaver.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.IsActive, false)));
+
+        await RefusedAsync("Document.ReasonRequired", doc, "confidentiality", manager, v => new ChangeDocumentLevelRequest(Internal, v), HttpStatusCode.BadRequest, HttpMethod.Put);
+        await DoAsync(doc, "confidentiality", manager, v => new ChangeDocumentLevelRequest(Internal, v, Reason: "No longer sensitive"), HttpMethod.Put);
+
+        var after = await DocAsync(doc, manager);
+        after.OwnConfidentiality.Should().Be(Internal);
+        after.People.Select(p => p.Id).Should().Equal(leaver.Id);
+        (await AuditsAsync(doc.Id, AuditAction.DocumentLevelLowered)).Should().ContainSingle();
+        // any reader opens it now
+        (await DocAsync(doc, await PersonAsync(Employee))).Reference.Should().Be(after.Reference);
+    }
+
+    [Fact]
     public async Task Only_me_names_the_person_who_raises_the_document()
     {
         var owner = await PersonAsync(Employee);
