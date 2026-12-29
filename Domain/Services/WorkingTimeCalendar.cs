@@ -36,6 +36,9 @@ public sealed class WorkingTimeCalendar
 
     public DateOnly LocalDate(DateTime utc) => DateOnly.FromDateTime(ToLocal(utc));
 
+    /// <summary>Midnight that starts a local day.</summary>
+    public DateTime StartOfDayUtc(DateOnly date) => ToUtc(date.ToDateTime(TimeOnly.MinValue));
+
     public bool IsWorkingDate(DateOnly date) => IsWorkingWeekday((int)date.DayOfWeek) && !_closed.Contains(date);
 
     public bool IsOpen(DateTime utc)

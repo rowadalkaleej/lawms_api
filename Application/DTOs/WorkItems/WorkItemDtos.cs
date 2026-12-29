@@ -92,10 +92,13 @@ public sealed record WorkItemMeta(
 
 public sealed record WorkItemCounts(int Active, int Mine, int InReview, int OnHold, int Closed, int All, int Archived);
 
+/// <param name="ClosedFrom">First closing day, in the working time zone, like the dashboard's period; items never closed do not match.</param>
+/// <param name="ClosedTo">Last closing day (included).</param>
 public sealed record WorkItemListQuery(
     string? Tab = null, string? Q = null, IReadOnlyList<Guid>? CategoryId = null, IReadOnlyList<string>? Status = null,
     IReadOnlyList<string>? Priority = null, IReadOnlyList<string>? Confidentiality = null, Guid? OwnerId = null,
-    DateOnly? DueFrom = null, DateOnly? DueTo = null, bool? Overdue = null, string? Sort = null, int Page = 1, int PageSize = 25);
+    DateOnly? DueFrom = null, DateOnly? DueTo = null, DateOnly? ClosedFrom = null, DateOnly? ClosedTo = null, bool? Overdue = null,
+    string? Sort = null, int Page = 1, int PageSize = 25);
 
 public sealed record MyClosureRequestItem(
     Guid Id, Guid WorkItemId, string Reference, string? Title, string Confidentiality, UserReference RequestedBy, DateTime RequestedAt,

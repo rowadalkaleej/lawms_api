@@ -27,8 +27,8 @@ internal sealed class DashboardService(ApplicationDbContext db, KpiScope scope) 
         var s = await scope.SettingsAsync(ct);
         var today = await scope.TodayAsync(ct);
         var cal = await scope.CalendarAsync(ct);
-        var fromUtc = TimeZoneInfo.ConvertTimeToUtc(period.From.ToDateTime(TimeOnly.MinValue), cal.Zone);
-        var toUtc = TimeZoneInfo.ConvertTimeToUtc(period.To.AddDays(1).ToDateTime(TimeOnly.MinValue), cal.Zone);
+        var fromUtc = cal.StartOfDayUtc(period.From);
+        var toUtc = cal.StartOfDayUtc(period.To.AddDays(1));
 
         var items = scope.CountableItems(null).Where(w => w.ArchivedAtUtc == null);
         var tasks = scope.CountableTasks(null).Where(t => t.ArchivedAtUtc == null);
@@ -71,10 +71,12 @@ internal sealed class DashboardService(ApplicationDbContext db, KpiScope scope) 
         var onTimeRate = KpiMath.Rate(onTime?.On ?? 0, onTime?.N ?? 0, s.MinRecords);
 
         string RateTone(int? v) => v is { } x ? KpiMath.Tone(x, s, null, KpiDirections.Higher) : "neutral";
+        // The work item list opens with the dashboard's category and person. Names are the web list's URL parameters, not the API's.
+        var sameItems = (categoryId is { } c ? $"&category={c}" : "") + (userId is { } u ? $"&owner={u}" : "");
         var tiles = new List<DashboardTile>
         {
-            new("active_items", active, "neutral", "/work-items?status=active"),
-            new("items_closed", closed, "neutral", $"/work-items?status=closed&closedFrom={period.From:yyyy-MM-dd}&closedTo={period.To:yyyy-MM-dd}"),
+            new("active_items", active, "neutral", "/work-items?tab=active" + sameItems),
+            new("items_closed", closed, "neutral", $"/work-items?tab=closed&status=closed&closedFrom={period.From:yyyy-MM-dd}&closedTo={period.To:yyyy-MM-dd}{sameItems}"),
             new("open_tasks", open, "neutral", "/tasks?status=open"),
             new("tasks_completed", completed, "neutral", $"/tasks?status=done&completedFrom={period.From:yyyy-MM-dd}&completedTo={period.To:yyyy-MM-dd}"),
             new("overdue_tasks", overdue, overdue > 0 ? "alert" : "neutral", "/tasks?overdue=true"),

@@ -19,6 +19,7 @@ internal sealed class WorkItemQueryService(
     PermissionHolders holders,
     WorkItemSettingsStore settingsStore,
     AppCalendar calendar,
+    WorkingTimeStore workingTime,
     IAvailabilityReader availability,
     IPeopleQueryService people,
     IAuditService audit,
@@ -50,7 +51,7 @@ internal sealed class WorkItemQueryService(
 
     // ── list and counts ──
 
-    private IQueryable<WorkItem> Filtered(WorkItemListQuery query, DateOnly today)
+    private async Task<IQueryable<WorkItem>> FilteredAsync(WorkItemListQuery query, DateOnly today, CancellationToken ct)
     {
         var q = access.Visible(db.WorkItems.AsNoTracking(), Viewer);
         if (!string.IsNullOrWhiteSpace(query.Q))
@@ -75,6 +76,20 @@ internal sealed class WorkItemQueryService(
             q = q.Where(w => w.DueDate >= from);
         if (query.DueTo is { } to)
             q = q.Where(w => w.DueDate <= to);
+        if (query.ClosedFrom is not null || query.ClosedTo is not null)
+        {
+            var cal = await workingTime.CalendarAsync(ct);   // whole local days, cut like the dashboard's period
+            if (query.ClosedFrom is { } first)
+            {
+                var start = cal.StartOfDayUtc(first);
+                q = q.Where(w => w.ClosedAtUtc >= start);
+            }
+            if (query.ClosedTo is { } last)
+            {
+                var end = cal.StartOfDayUtc(last == DateOnly.MaxValue ? last : last.AddDays(1));
+                q = q.Where(w => w.ClosedAtUtc < end);
+            }
+        }
         if (query.Overdue is true)
             q = q.Where(w => w.DueDate < today && !FinishedStatuses.Contains(w.Status));
         return q;
@@ -103,7 +118,7 @@ internal sealed class WorkItemQueryService(
         var today = await calendar.TodayAsync(ct);
         var page = Math.Max(1, query.Page);
         var size = Math.Clamp(query.PageSize, 1, 100);
-        var q = Tab(Filtered(query, today), query.Tab);
+        var q = Tab(await FilteredAsync(query, today, ct), query.Tab);
 
         var total = await q.CountAsync(ct);
         var sorted = query.Sort switch
@@ -137,7 +152,7 @@ internal sealed class WorkItemQueryService(
         ReadTimeout();
         var today = await calendar.TodayAsync(ct);
         var me = Me;
-        var q = Filtered(query, today);
+        var q = await FilteredAsync(query, today, ct);
         // "Mine" as IN (set) so PostgreSQL builds the set once (hashed sub-plan), not one lookup per row.
         var mine = db.WorkItemPeople.Where(p => p.UserId == me && (p.Role == WorkItemRoles.Owner || p.Role == WorkItemRoles.Member))
             .Select(p => p.WorkItemId);

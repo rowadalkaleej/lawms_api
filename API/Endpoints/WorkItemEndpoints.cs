@@ -100,22 +100,25 @@ internal sealed class WorkItemEndpoints : IEndpoint
         Ok(await h.HandleAsync(new GetWorkItemMetaQuery(), ct));
 
     private static WorkItemListQuery Query(string? tab, string? q, Guid[]? categoryId, string[]? status, string[]? priority,
-        string[]? confidentiality, Guid? ownerId, DateOnly? dueFrom, DateOnly? dueTo, bool? overdue, string? sort, int? page, int? pageSize) =>
-        new(tab, q, categoryId, status, priority, confidentiality, ownerId, dueFrom, dueTo, overdue, sort, page ?? 1, pageSize ?? 25);
+        string[]? confidentiality, Guid? ownerId, DateOnly? dueFrom, DateOnly? dueTo, DateOnly? closedFrom, DateOnly? closedTo, bool? overdue,
+        string? sort, int? page, int? pageSize) =>
+        new(tab, q, categoryId, status, priority, confidentiality, ownerId, dueFrom, dueTo, closedFrom, closedTo, overdue, sort, page ?? 1,
+            pageSize ?? 25);
 
     private static async Task<IResult> ListAsync(IQueryHandler<ListWorkItemsQuery, PagedResult<WorkItemListItem>> h, CancellationToken ct,
         string? tab = null, string? q = null, [FromQuery] Guid[]? categoryId = null, [FromQuery] string[]? status = null,
         [FromQuery] string[]? priority = null, [FromQuery] string[]? confidentiality = null, Guid? ownerId = null, DateOnly? dueFrom = null,
-        DateOnly? dueTo = null, bool? overdue = null, string? sort = null, int? page = null, int? pageSize = null) =>
+        DateOnly? dueTo = null, DateOnly? closedFrom = null, DateOnly? closedTo = null, bool? overdue = null, string? sort = null,
+        int? page = null, int? pageSize = null) =>
         Ok(await h.HandleAsync(new ListWorkItemsQuery(Query(tab, q, categoryId, status, priority, confidentiality, ownerId, dueFrom, dueTo,
-            overdue, sort, page, pageSize)), ct));
+            closedFrom, closedTo, overdue, sort, page, pageSize)), ct));
 
     private static async Task<IResult> CountsAsync(IQueryHandler<CountWorkItemsQuery, WorkItemCounts> h, CancellationToken ct,
         string? q = null, [FromQuery] Guid[]? categoryId = null, [FromQuery] string[]? status = null,
         [FromQuery] string[]? priority = null, [FromQuery] string[]? confidentiality = null, Guid? ownerId = null, DateOnly? dueFrom = null,
-        DateOnly? dueTo = null, bool? overdue = null) =>
+        DateOnly? dueTo = null, DateOnly? closedFrom = null, DateOnly? closedTo = null, bool? overdue = null) =>
         Ok(await h.HandleAsync(new CountWorkItemsQuery(Query(null, q, categoryId, status, priority, confidentiality, ownerId, dueFrom, dueTo,
-            overdue, null, 1, 25)), ct));
+            closedFrom, closedTo, overdue, null, 1, 25)), ct));
 
     private static async Task<IResult> MyClosureRequestsAsync(IQueryHandler<GetMyClosureRequestsQuery, IReadOnlyList<MyClosureRequestItem>> h,
         CancellationToken ct) => Ok(await h.HandleAsync(new GetMyClosureRequestsQuery(), ct));
