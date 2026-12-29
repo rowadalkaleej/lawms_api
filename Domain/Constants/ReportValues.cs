@@ -115,6 +115,7 @@ public static class ReportActions
     public const string Cancel = "cancel";
     public const string CreateFollowUp = "create_follow_up";
     public const string Attach = "attach";
+    public const string AddDocument = "add_document";
     public const string Comment = "comment";
     public const string Distribute = "distribute";
     public const string Print = "print";

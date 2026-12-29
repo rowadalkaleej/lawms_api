@@ -6,6 +6,7 @@ using Application.DTOs.Tasks;
 using Application.DTOs.WorkItems;
 using Application.Interfaces;
 using Domain.Errors;
+using Infrastructure.Documents;
 using Infrastructure.Notifications;
 using Infrastructure.Persistence;
 using Infrastructure.Tasks;
@@ -28,6 +29,7 @@ internal sealed class RoutingService(
     RoutingSettingsStore settingsStore,
     RoutingCountsCache counts,
     RoutingEffects effects,
+    DocumentSends documents,
     AppCalendar calendar,
     WorkingTimeStore workingTime,
     IWorkItemService workItems,
@@ -97,6 +99,14 @@ internal sealed class RoutingService(
         string? instructions, string? priority, DateOnly? due, bool? requiresAck, bool addAsMembers, Routing? parent, Guid? resentFrom,
         CancellationToken ct)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (s.Kind == RoutingSubjectKinds.Document)
+        {
+            // Checked again under the lock: a document that is archived, restricted or given other people meanwhile is not sent by the old state.
+            await DocumentLocks.LockAsync(db, [s.Id], ct);
+            if (await subjects.LoadAsync(s.Kind, s.Id, Viewer, ct) is not { } current) return RoutingErrors.SubjectNotFound;
+            s = current;
+        }
         var rule = RoutingPurposes.Get(purpose);
         if (!s.Routable) return RoutingErrors.SubjectNotOpen;
         if (!RoutingPolicy.CanSend(purpose, await subjects.SenderFactsAsync(s, Viewer, parent is not null, ct), Viewer)) return RoutingErrors.NotAllowed;
@@ -123,7 +133,6 @@ internal sealed class RoutingService(
         var warnings = await RecipientWarningsAsync(wanted, ct);
         if (due is { } dd && s.DueDate is { } recordDue && dd > recordDue) warnings.Add("due_after_record_due");
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
         var first = await references.NextBlockAsync(today.Year, wanted.Count, ct);
         var send = RoutingSend.Create(s.Kind, s.Id, s.WorkItemId, purpose, Me, wanted.Count, Now);
         var rows = wanted.Select((to, i) => Routing.Create(today.Year, first + i, new RoutingDraft(send.Id, s.Kind, s.Id, s.WorkItemId, purpose,
@@ -138,6 +147,15 @@ internal sealed class RoutingService(
             var moved = await TransferAsync(s, wanted[0], text!, addAsMembers, ct);
             if (moved.IsFailure) return moved.Error;
             added.AddRange(moved.Value);
+        }
+        else if (s.Kind == RoutingSubjectKinds.Document)
+        {
+            // Nobody joins the work item of a document: the recipient becomes a reader of the document (feature 11, 03-design §10).
+            if (c.WillBeAdded.Count > 0)
+            {
+                var readers = await documents.AddReadersAsync(s, c.WillBeAdded, ct);
+                if (readers.IsFailure) return readers.Error;
+            }
         }
         else
         {
@@ -360,6 +378,7 @@ internal sealed class RoutingService(
             RoutingSubjectKinds.Task => Permissions.Tasks.Read,
             RoutingSubjectKinds.Report => Permissions.Reports.Read,
             RoutingSubjectKinds.Correspondence => Permissions.Correspondence.Read,
+            RoutingSubjectKinds.Document => Permissions.Documents.Read,
             _ => Permissions.WorkItems.Read,
         };
         // Being sent a restricted record is enough to read it, unless reading was denied (feature 11, 09 RR2, RR4). Whoever takes the
@@ -370,7 +389,8 @@ internal sealed class RoutingService(
         if (s.Kind is RoutingSubjectKinds.Task or RoutingSubjectKinds.Correspondence && s.WorkItemId is not null && !s.OpenedByForward)
             read.IntersectWith(await holders.AssignableAmongAsync(Permissions.WorkItems.Read, assignable, candidates, ct));
         // Reports add their readers in the report module (Distribute), never item members here.
-        var managesPeople = s.OpenedByForward || s.Kind != RoutingSubjectKinds.Report && s.WorkItemId is not null && !s.Archived && !s.Finished && !s.Cancelled
+        var managesPeople = s.Kind == RoutingSubjectKinds.Document ? await documents.MayAddReadersAsync(s.Id, ct)
+            : s.OpenedByForward || s.Kind != RoutingSubjectKinds.Report && s.WorkItemId is not null && !s.Archived && !s.Finished && !s.Cancelled
                             && !s.ItemFinished && (s.ItemOwnerId == Me || Viewer.Manages);
         foreach (var id in candidates)
         {

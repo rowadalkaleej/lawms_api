@@ -21,8 +21,9 @@ internal sealed class RoutingRecordHooks(
         var cancelled = item.Status == WorkItemStatuses.Cancelled;
         var cause = cancelled ? RoutingCancelCauses.RecordCancelled : RoutingCancelCauses.RecordClosed;
         var open = db.Routings.Where(r => r.WorkItemId == item.Id && (r.Status == RoutingStatuses.Received || r.Status == RoutingStatuses.InAction));
-        // Letters stay workable on a finished item (feature 10, V2): their routings end with the letter, not with the item.
-        open = open.Where(r => r.SubjectKind != RoutingSubjectKinds.Correspondence);
+        // Letters stay workable on a finished item (feature 10, V2): their routings end with the letter, not with the item. So do
+        // documents (feature 11, Q17).
+        open = open.Where(r => r.SubjectKind != RoutingSubjectKinds.Correspondence && r.SubjectKind != RoutingSubjectKinds.Document);
         if (!cancelled)
             open = open.Where(r => RoutingPurposes.EndWithRecord.Contains(r.Purpose));
         await CancelAsync(await open.ToListAsync(ct), cause, reason, ct);
@@ -32,12 +33,16 @@ internal sealed class RoutingRecordHooks(
     public Task<IReadOnlyList<string>> BlockingPeopleRemovalAsync(WorkItem item, IReadOnlyCollection<Guid> leaving, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<string>>([]);
 
-    /// <summary>Q5: parties of open routings on the item and its tasks join the item when it becomes restricted.</summary>
+    /// <summary>
+    /// Q5: parties of open routings on the item and its tasks join the item when it becomes restricted. Never the ones who only sent or
+    /// got a document: nobody joins a work item because of a document (feature 11, 03-design §10).
+    /// </summary>
     public async Task<IReadOnlyList<Guid>> PeopleToAddOnRaiseAsync(WorkItem item, string level, CancellationToken ct = default)
     {
         if (level == Confidentiality.Internal) return [];
         var parties = await db.Routings.AsNoTracking()
-            .Where(r => r.WorkItemId == item.Id && (r.Status == RoutingStatuses.Received || r.Status == RoutingStatuses.InAction))
+            .Where(r => r.WorkItemId == item.Id && r.SubjectKind != RoutingSubjectKinds.Document
+                        && (r.Status == RoutingStatuses.Received || r.Status == RoutingStatuses.InAction))
             .Select(r => new { r.FromUserId, r.ToUserId }).ToListAsync(ct);
         return [.. parties.SelectMany(p => new[] { p.FromUserId, p.ToUserId }).Distinct().Where(u => !item.IsOnItem(u))];
     }
@@ -84,12 +89,15 @@ internal sealed class RoutingRecordHooks(
     public Task<IReadOnlyList<string>> StorageKeysAsync(Guid workItemId, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<string>>([]);
 
-    /// <summary>Q29: people who left a restricted item lose their open routings there (as recipients).</summary>
+    /// <summary>
+    /// Q29: people who left a restricted item lose their open routings there (as recipients). Documents have their own people, so
+    /// <see cref="Documents.DocumentSends"/> decides about those once the change is saved.
+    /// </summary>
     public async Task OnPeopleRemovedAsync(WorkItem item, IReadOnlyCollection<Guid> removed, CancellationToken ct = default)
     {
         if (item.Confidentiality == Confidentiality.Internal || removed.Count == 0) return;
         var ids = removed.ToList();
-        var open = await db.Routings.Where(r => r.WorkItemId == item.Id && ids.Contains(r.ToUserId)
+        var open = await db.Routings.Where(r => r.WorkItemId == item.Id && r.SubjectKind != RoutingSubjectKinds.Document && ids.Contains(r.ToUserId)
                                                 && (r.Status == RoutingStatuses.Received || r.Status == RoutingStatuses.InAction)).ToListAsync(ct);
         await CancelAsync(open, RoutingCancelCauses.AccessRemoved, null, ct);
     }

@@ -94,6 +94,7 @@ public static class WorkItemPolicy
             a.Add(WorkItemActions.AddReport);   // feature 09: anyone who sees an open item and may create reports
         if (editable && v.Has(Constants.Permissions.Correspondence.Create))
             a.Add(WorkItemActions.AddCorrespondence);   // feature 10: the same for letters
+        if (DocumentPolicy.CanAddTo(DocumentLinkKinds.WorkItem, s.Status, s.IsArchived, false, v)) a.Add(WorkItemActions.AddDocument);
         return a;
     }
 }

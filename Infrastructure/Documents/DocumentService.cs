@@ -24,6 +24,7 @@ internal sealed partial class DocumentService(
     DocumentReferenceGenerator references,
     DocumentSends sends,
     DocumentRemoval removal,
+    PermissionHolders holders,
     IPasswordConfirmation passwords,
     IFileValidationPipeline pipeline,
     IAttachmentFileStore files,
@@ -94,7 +95,7 @@ internal sealed partial class DocumentService(
 
             Activity(d, DocumentActivityKinds.Linked, new { kind = target.Kind });   // no reference: a named person may not know the record (LK8)
             RecordActivity(d, target);
-            await sends.OnAccessChangedAsync(d, ct);
+            await sends.OnLinkedAsync(d, ct);
             await LogAsync(AuditAction.DocumentLinked, d, $"Linked document {d.Reference} to {target.Reference}.",
                 new { d.Reference, Record = target.Reference, d.Confidentiality, d.Audience }, ct);
             return Result.Success();
@@ -182,13 +183,35 @@ internal sealed partial class DocumentService(
     {
         var d = l.Document;
         var why = Clean(reason);
-        // Names travel with the row: someone who was removed is no longer in the people list of the page.
-        var refs = await People.RefsAsync(db, [.. added, .. removed], ct);
-        object[] Names(IReadOnlyList<Guid> ids) =>
-            [.. ids.Where(refs.ContainsKey).Select(u => new { userId = u, nameEn = refs[u].FullNameEn, nameAr = refs[u].FullNameAr })];
-        Activity(d, DocumentActivityKinds.PeopleChanged, new { added = Names(added), removed = Names(removed), audience = d.Audience, reason = why });
+        db.DocumentActivities.Add(DocumentActivity.Create(d.Id, DocumentActivityKinds.PeopleChanged, Me,
+            await DocumentTexts.PeopleDataAsync(db, added, removed, d.Audience, why, ct), Now));
         await LogAsync(AuditAction.DocumentPeopleChanged, d, $"Changed the people of document {d.Reference}.",
             new { d.Reference, d.Audience, Added = added, Removed = removed, Reason = why }, ct);
+    }
+
+    /// <summary>
+    /// "Nobody left" (03-design §4, C12): a <c>documents.manage</c> holder gives a document without an active assigned person to someone else, by
+    /// reference and without opening it. The people it had stay named; an inactive or denied person can't open it.
+    /// </summary>
+    public async Task<Result> HandOverAsync(string reference, Guid newPersonId, string reason, CancellationToken ct = default)
+    {
+        if (!Viewer.Has(Permissions.Documents.Manage) || newPersonId == Me) return HandoverErrors.NotFound;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var left = Handovers.LeftBehind.Documents(db, holders).Where(d => d.Reference == reference);
+        if (await left.Select(d => (Guid?)d.Id).FirstOrDefaultAsync(ct) is not { } id) return HandoverErrors.NotFound;
+        await DocumentLocks.LockAsync(db, [id], ct);
+        // Asked again under the lock: someone may have been named meanwhile.
+        if (await left.Include(d => d.People).FirstOrDefaultAsync(ct) is not { } document) return HandoverErrors.NotFound;
+        if ((await access.WhoCanBeNamedAsync([newPersonId], ct)).Count == 0) return HandoverErrors.NewOwnerInvalid;
+        document.AddPerson(newPersonId, Me, Now);
+        db.Entry(document).Property(x => x.LastVersion).IsModified = true;
+        db.DocumentActivities.Add(DocumentActivity.Create(id, DocumentActivityKinds.PeopleChanged, Me,
+            await DocumentTexts.PeopleDataAsync(db, [newPersonId], [], document.Audience, reason, ct), Now));
+        Notify(document, Confidentiality.Restricted, NotificationTypes.DocumentPersonAdded, [newPersonId]);
+        await LogAsync(AuditAction.DocumentHandedOver, document, $"Handed over document {document.Reference}.",
+            new { document.Reference, To = newPersonId, Reason = reason }, ct);
+        await tx.CommitAsync(ct);
+        return Result.Success();
     }
 
     // ── approved mark (03-design §6) ──
@@ -342,8 +365,7 @@ internal sealed partial class DocumentService(
     {
         var to = userIds.Where(u => u != Me).Distinct().ToList();
         if (to.Count == 0) return;
-        var parameters = DocumentTexts.Params(d, level, extra);
-        if (type == NotificationTypes.DocumentPersonAdded) parameters.Remove("title");
+        var parameters = type == NotificationTypes.DocumentPersonAdded ? DocumentTexts.AccessParams(d, level) : DocumentTexts.Params(d, level, extra);
         publisher.Publish(new NotificationRequest(type, RecipientSpec.Users(to), Me, DocumentTexts.Subject(d), parameters));
     }
 

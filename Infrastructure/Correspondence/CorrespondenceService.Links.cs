@@ -10,8 +10,8 @@ namespace Infrastructure.Correspondence;
 internal sealed partial class CorrespondenceService
 {
     /// <summary>
-    /// CR17: the whole reply thread moves together, with its routings and KPI facts (C13), so the caller must see all of it. On a restricted item
-    /// the people who handle the thread join it after a confirmation.
+    /// CR17: the whole reply thread moves together, with its routings and KPI facts (C13), so the caller must see all of it. Its documents move too
+    /// (feature 11, C5), also ones the caller can't see. On a restricted item the people who handle the thread join it after a confirmation.
     /// </summary>
     public async Task<Result<LetterVersionResponse>> LinkAsync(Guid id, LinkLetterRequest r, CancellationToken ct = default)
     {
@@ -56,6 +56,8 @@ internal sealed partial class CorrespondenceService
                 letter.Reference, WorkItem = item.Reference, letter.TaskId, Letters = thread.Select(x => x.Reference), AddedToWorkItem = joining.Value,
             }, ct: ct));
         if (saved.IsFailure) return saved.Error;
+        // Only now: who still sees a document depends on the letters' new work item and its new people.
+        await documentSends.OnLettersLinkedAsync(threadIds, item.Id, ct);
         await tx.CommitAsync(ct);
         return new LetterVersionResponse(letter.Version, await TaskItemMembership.RefsAsync(db, joining.Value, ct));
     }

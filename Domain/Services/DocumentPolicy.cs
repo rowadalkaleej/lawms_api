@@ -178,6 +178,10 @@ public static class DocumentPolicy
             _ => false,
         };
 
+    /// <summary>C10: a record offers "add document" while it is open, to whoever sees it and may add documents.</summary>
+    public static bool CanAddTo(string linkKind, string status, bool isArchived, bool itemArchived, WorkItemViewer v) =>
+        v.Has(Constants.Permissions.Documents.Create) && IsRecordOpen(linkKind, status, isArchived, itemArchived);
+
     /// <summary>LK2–LK4. A record the person can't see answers the same as a missing one, whatever its state.</summary>
     public static Result CheckLink(bool hasLink, bool viewerSeesRecord, bool recordIsOpen) =>
         hasLink ? DocumentErrors.AlreadyLinked

@@ -422,9 +422,9 @@ internal sealed class WorkItemService(
             foreach (var hook in hooks)
                 await hook.OnPeopleRemovedAsync(item, left, ct);
 
-        var saved = await CommitAsync(() => audit.LogAsync(AuditAction.WorkItemPeopleChanged, AuditOutcome.Success, WorkItemTexts.EntityName,
+        var saved = await CommitAccessAsync(item, () => audit.LogAsync(AuditAction.WorkItemPeopleChanged, AuditOutcome.Success, WorkItemTexts.EntityName,
             item.Id.ToString(), $"Changed the people on work item {item.Reference}.",
-            newValues: new { item.Reference, Added = added, Removed = gone, CreatorRemoved = creatorRemoved, Reason = reason }, ct: ct));
+            newValues: new { item.Reference, Added = added, Removed = gone, CreatorRemoved = creatorRemoved, Reason = reason }, ct: ct), ct);
         return saved.IsFailure ? saved.Error : new VersionResponse(item.Version, await WarningsAsync(item, ct));
     }
 
@@ -474,9 +474,9 @@ internal sealed class WorkItemService(
         Notify(item, NotificationTypes.WorkItemConfidentialityChanged, [item.OwnerId, .. item.PeopleWithRole(WorkItemRoles.Member)]);
         await RetitlePendingAsync(item, ct);
 
-        var saved = await CommitAsync(() => audit.LogAsync(AuditAction.WorkItemConfidentialityChanged, AuditOutcome.Success, WorkItemTexts.EntityName,
+        var saved = await CommitAccessAsync(item, () => audit.LogAsync(AuditAction.WorkItemConfidentialityChanged, AuditOutcome.Success, WorkItemTexts.EntityName,
             item.Id.ToString(), $"Confidentiality of work item {item.Reference}: {from} → {item.Confidentiality}.",
-            oldValues: new { Confidentiality = from }, newValues: new { item.Confidentiality, Reason = reason, AddedMembers = addedMembers }, ct: ct));
+            oldValues: new { Confidentiality = from }, newValues: new { item.Confidentiality, Reason = reason, AddedMembers = addedMembers }, ct: ct), ct);
         return saved.IsFailure ? saved.Error : new VersionResponse(item.Version, []);
     }
 
@@ -884,6 +884,20 @@ internal sealed class WorkItemService(
             db.ChangeTracker.Clear();
             return WorkItemErrors.Concurrency;
         }
+    }
+
+    /// <summary>The same for a change of people or level: once it is saved, the modules end what people can no longer see. One transaction.</summary>
+    private async Task<Result> CommitAccessAsync(WorkItem item, Func<Task> auditLast, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var saved = await CommitAsync(async () =>
+        {
+            await auditLast();
+            foreach (var hook in hooks)
+                await hook.OnAccessChangedAsync(item, ct);
+        });
+        if (saved.IsSuccess) await tx.CommitAsync(ct);
+        return saved;
     }
 
     private async Task<CommentItem> ToCommentAsync(WorkItemComment c, CancellationToken ct)

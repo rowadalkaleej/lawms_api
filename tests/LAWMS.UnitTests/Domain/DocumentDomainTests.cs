@@ -398,6 +398,14 @@ public class DocumentDomainTests
         Assert.Equal(open, DocumentPolicy.IsRecordOpen(kind, status, archived, itemArchived));
 
     [Theory]
+    [InlineData("in_progress", true, true)]
+    [InlineData("in_progress", false, false)]
+    [InlineData("closed", true, false)]
+    public void Adding_a_document_is_offered_on_an_open_record_to_who_may_create_one(string status, bool creates, bool offered) =>
+        Assert.Equal(offered, DocumentPolicy.CanAddTo(DocumentLinkKinds.WorkItem, status, false, false,
+            new WorkItemViewer(Guid.NewGuid(), creates ? new HashSet<string> { Permissions.Documents.Create } : [])));
+
+    [Theory]
     [InlineData(false, true, true, null)]
     [InlineData(true, true, true, "Document.AlreadyLinked")]
     [InlineData(false, false, true, "Document.LinkInvalid")]

@@ -115,6 +115,7 @@ public static class CorrespondenceActions
     public const string Link = "link";
     public const string Forward = "forward";
     public const string Attach = "attach";
+    public const string AddDocument = "add_document";
     public const string ManageFiles = "manage_files";
     public const string CreateFollowUp = "create_follow_up";
     public const string Archive = "archive";

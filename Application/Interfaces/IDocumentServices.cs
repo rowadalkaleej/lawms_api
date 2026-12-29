@@ -51,6 +51,9 @@ public partial interface IDocumentService
     Task<Result<DocumentSavedResponse>> LinkAsync(Guid id, LinkDocumentRequest request, CancellationToken ct = default);
     Task<Result<DocumentSavedResponse>> SetPeopleAsync(Guid id, SetDocumentPeopleRequest request, CancellationToken ct = default);
     Task<Result<DocumentSavedResponse>> ChangeLevelAsync(Guid id, ChangeDocumentLevelRequest request, CancellationToken ct = default);
+
+    /// <summary>Gives a document with no active assigned person to someone else, without opening it (feature 11, C12).</summary>
+    Task<Result> HandOverAsync(string reference, Guid newPersonId, string reason, CancellationToken ct = default);
     Task<Result<DocumentSavedResponse>> ApproveAsync(Guid id, int number, uint version, CancellationToken ct = default);
     Task<Result<DocumentSavedResponse>> UnapproveAsync(Guid id, int number, DocumentReasonRequest request, CancellationToken ct = default);
     Task<Result<DocumentSavedResponse>> WithdrawAsync(Guid id, int number, DocumentReasonRequest request, CancellationToken ct = default);

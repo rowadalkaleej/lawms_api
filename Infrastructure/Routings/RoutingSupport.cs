@@ -3,6 +3,7 @@ using Application.Abstractions.Notifications;
 using Application.DTOs.Routings;
 using Application.Interfaces;
 using Infrastructure.Correspondence;
+using Infrastructure.Documents;
 using Infrastructure.Persistence;
 using Infrastructure.Reports;
 using Infrastructure.Tasks;
@@ -28,15 +29,16 @@ internal sealed record RoutingSubject(
         RoutingSubjectKinds.Task => TaskTexts.Link(Reference),
         RoutingSubjectKinds.Report => ReportTexts.Link(Reference),
         RoutingSubjectKinds.Correspondence => CorrespondenceTexts.Link(Reference),
+        RoutingSubjectKinds.Document => DocumentTexts.Link(Reference),   // always the current version
         _ => WorkItemTexts.Link(Reference),
     };
 
     public RoutingSubjectDto ToDto() => new(Kind, Id, Reference, Title, Confidentiality, Link);
 }
 
-/// <summary>Loads routed records (work items, tasks, reports and letters) by id, singly or in batches, with visibility when asked.</summary>
+/// <summary>Loads routed records (work items, tasks, reports, letters and documents) by id, singly or in batches, with visibility when asked.</summary>
 internal sealed class RoutingSubjects(ApplicationDbContext db, IWorkItemAccess items, ITaskAccess tasks, IReportAccess reports,
-    ICorrespondenceAccess correspondence)
+    ICorrespondenceAccess correspondence, IDocumentAccess documents)
 {
     public async Task<RoutingSubject?> LoadAsync(string kind, Guid id, WorkItemViewer? viewer, CancellationToken ct)
     {
@@ -53,6 +55,7 @@ internal sealed class RoutingSubjects(ApplicationDbContext db, IWorkItemAccess i
         RoutingSubjectKinds.Report => (s.Confidentiality != Confidentiality.Internal || viewer.Has(Domain.Constants.Permissions.Reports.Read))
                                       && await reports.Visible(db.Reports.AsNoTracking(), viewer).AnyAsync(r => r.Id == s.Id, ct),
         RoutingSubjectKinds.Correspondence => await correspondence.Visible(db.Letters.AsNoTracking(), viewer).AnyAsync(l => l.Id == s.Id, ct),
+        RoutingSubjectKinds.Document => await documents.Visible(db.Documents.AsNoTracking(), viewer).AnyAsync(d => d.Id == s.Id, ct),
         _ => await items.Visible(db.WorkItems.AsNoTracking(), viewer).AnyAsync(w => w.Id == s.Id, ct),
     };
 
@@ -75,6 +78,7 @@ internal sealed class RoutingSubjects(ApplicationDbContext db, IWorkItemAccess i
         RoutingSubjectKinds.Task => tasks.WhoCanSeeAsync(s.Id, userIds, ct),
         RoutingSubjectKinds.Report => reports.WhoCanSeeAsync(s.Id, userIds, ct),
         RoutingSubjectKinds.Correspondence => correspondence.WhoCanSeeAsync(s.Id, userIds, ct),
+        RoutingSubjectKinds.Document => documents.WhoCanSeeAsync(s.Id, userIds, ct),
         _ => items.WhoCanSeeAsync(s.Id, userIds, ct),
     };
 
@@ -133,6 +137,23 @@ internal sealed class RoutingSubjects(ApplicationDbContext db, IWorkItemAccess i
                 l.AwaitsReply ? l.ReplyDueDate : null, null, null, item is not null && WorkItemStatuses.IsFinished(item.Status),
                 item is null || item.Confidentiality == Confidentiality.Internal);
         }
+        // Documents (feature 11): read-only means archived, the document or its record. A closed or cancelled record changes nothing (Q17).
+        var documentIds = list.Where(k => k.Kind == RoutingSubjectKinds.Document).Select(k => k.Id).ToList();
+        var documentRows = documentIds.Count == 0 ? [] : await db.Documents.AsNoTracking().Where(d => documentIds.Contains(d.Id))
+            .Select(d => new
+            {
+                d.Id, d.Reference, d.Title, d.Confidentiality, d.WorkItemId,
+                RecordRestricted = d.CorrespondenceId != null
+                    || db.WorkItems.Any(w => w.Id == d.WorkItemId && w.Confidentiality != Confidentiality.Internal)
+                    || db.Reports.Any(r => r.Id == d.ReportId && r.EffectiveLevel != Confidentiality.Internal),
+                Archived = d.ArchivedAtUtc != null || db.WorkItems.Any(w => w.Id == d.WorkItemId && w.ArchivedAtUtc != null)
+                    || db.Tasks.Any(t => t.Id == d.TaskId && t.ArchivedAtUtc != null) || db.Reports.Any(r => r.Id == d.ReportId && r.ArchivedAtUtc != null)
+                    || db.Letters.Any(l => l.Id == d.CorrespondenceId && l.ArchivedAtUtc != null),
+            }).ToListAsync(ct);
+        foreach (var d in documentRows)
+            result[(RoutingSubjectKinds.Document, d.Id)] = new RoutingSubject(RoutingSubjectKinds.Document, d.Id, d.Reference, d.Title,
+                DocumentPolicy.EffectiveLevel(d.Confidentiality, d.RecordRestricted ? Confidentiality.Restricted : null), d.WorkItemId, null, "",
+                d.Archived, false, false, false, Priorities.Medium, null, null, null);
         return result;
     }
 }
@@ -266,6 +287,7 @@ internal static class RoutingTexts
             RoutingSubjectKinds.Task => ("task", "مهمة مقيدة"),
             RoutingSubjectKinds.Report => ("report", "تقرير مقيد"),
             RoutingSubjectKinds.Correspondence => ("letter", "مراسلة مقيدة"),
+            RoutingSubjectKinds.Document => ("document", "مستند مقيد"),
             _ => ("work item", "موضوع عمل مقيد"),
         };
         var en = internalRecord ? $"{s.Reference} · {s.Title}" : $"restricted {kindEn} {s.Reference}";

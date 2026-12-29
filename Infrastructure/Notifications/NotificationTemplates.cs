@@ -553,6 +553,8 @@ internal static class NotificationTemplates
         var task = Get(c, "kind") == RoutingSubjectKinds.Task;
         if (Get(c, "kind") == RoutingSubjectKinds.Correspondence)
             return Letter(c, reference);
+        if (Get(c, "kind") == RoutingSubjectKinds.Document)
+            return Paper(c, reference);
         if (Get(c, "kind") == RoutingSubjectKinds.Report)
             return Get(c, "conf") == Confidentiality.Internal && title.Length > 0
                 ? (c.Arabic ? $"التقرير {reference} · {title}" : $"report {reference} · {title}")
@@ -574,9 +576,10 @@ internal static class NotificationTemplates
     }
 
     /// <summary>Documents (feature 11, 03-design §12): "document DOC-… · title" when internal, else "a restricted document (DOC-…)".</summary>
-    private static string Dc(TemplateContext c, bool withTitle = true)
+    private static string Dc(TemplateContext c, bool withTitle = true) => Paper(c, Get(c, "ref", c.SubjectReference ?? "-"), withTitle);
+
+    private static string Paper(TemplateContext c, string reference, bool withTitle = true)
     {
-        var reference = Get(c, "ref", c.SubjectReference ?? "-");
         if (Get(c, "conf") != Confidentiality.Internal)
             return c.Arabic ? $"مستند مقيد ({reference})" : $"a restricted document ({reference})";
         var name = withTitle && Get(c, "title") is { Length: > 0 } title ? $"{reference} · {title}" : reference;

@@ -150,6 +150,7 @@ public static class TaskActions
     public const string StopSeries = "stop_series";
     public const string Release = "release";
     public const string Attach = "attach";
+    public const string AddDocument = "add_document";
     public const string Archive = "archive";
     public const string Unarchive = "unarchive";
     public const string Delete = "delete";

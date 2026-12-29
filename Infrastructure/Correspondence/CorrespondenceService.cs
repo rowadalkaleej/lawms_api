@@ -26,6 +26,7 @@ internal sealed partial class CorrespondenceService(
     ITaskAccess taskAccess,
     ITaskService tasks,
     LetterRoutings routings,
+    Documents.DocumentSends documentSends,
     PermissionHolders holders,
     IPeopleQueryService people,
     CorrespondenceReferenceGenerator references,
@@ -358,6 +359,7 @@ internal sealed partial class CorrespondenceService(
         if (done.IsFailure) return done.Error;
         Activity(l.Letter, CorrespondenceActivityKinds.Archived, new { reason });
         await routings.OnArchivedAsync(l.Letter, reason, ct);
+        await documentSends.OnRecordArchivedAsync(DocumentLinkKinds.Correspondence, id, reason, ct);
         return await SaveAsync(l.Letter, () => audit.LogAsync(AuditAction.CorrespondenceArchived, AuditOutcome.Success, CorrespondenceTexts.EntityName,
             id.ToString(), $"Archived letter {l.Letter.Reference}.", newValues: new { l.Letter.Reference, l.Letter.Status, Reason = reason }, ct: ct));
     }

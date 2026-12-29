@@ -119,10 +119,10 @@ internal sealed class DocumentRemoval(
 
 /// <summary>
 /// What happens to documents when their work item, task or report is deleted (feature 11, C1–C4). They go with it, each with its own
-/// tombstone; one under legal hold, or one the caller can't open, stops everything. Finishing, archiving or changing a record needs
-/// nothing here: the state and level of the record are asked live (A2).
+/// tombstone; one under legal hold, or one the caller can't open, stops everything. The state and level of a record are asked live (A2), so
+/// changing it only matters for what was sent (<see cref="DocumentSends"/>).
 /// </summary>
-internal sealed class DocumentRecordHooks(ApplicationDbContext db, IWorkItemAccess itemAccess, IDocumentAccess access, DocumentRemoval removal)
+internal sealed class DocumentRecordHooks(ApplicationDbContext db, IWorkItemAccess itemAccess, IDocumentAccess access, DocumentRemoval removal, DocumentSends sends)
     : IWorkItemLifecycleHook, ITaskLifecycleHook
 {
     /// <summary>Reason code when a document was added while the record was being deleted, and it isn't held.</summary>
@@ -233,6 +233,9 @@ internal sealed class DocumentRecordHooks(ApplicationDbContext db, IWorkItemAcce
 
     public Task OnPeopleRemovedAsync(WorkItem item, IReadOnlyCollection<Guid> removed, CancellationToken ct = default) => Task.CompletedTask;
 
+    public Task OnAccessChangedAsync(WorkItem item, CancellationToken ct = default) =>
+        sends.OnRecordAccessChangedAsync(DocumentLinkKinds.WorkItem, item.Id, ct);
+
     // ── tasks ──
 
     /// <summary>The ids are one standalone task and its subtasks; the documents of all take the archive data of the task itself.</summary>
@@ -245,7 +248,8 @@ internal sealed class DocumentRecordHooks(ApplicationDbContext db, IWorkItemAcce
 
     public Task OnFinishedAsync(WorkTask task, CancellationToken ct = default) => Task.CompletedTask;
 
-    public Task OnArchivedAsync(WorkTask task, CancellationToken ct = default) => Task.CompletedTask;
+    public Task OnArchivedAsync(WorkTask task, CancellationToken ct = default) =>
+        sends.OnRecordArchivedAsync(DocumentLinkKinds.Task, task.Id, task.ArchiveReason, ct);
 
     public Task OnReassignedAsync(WorkTask task, Guid? previousAssignee, bool viaRouting, CancellationToken ct = default) => Task.CompletedTask;
 }

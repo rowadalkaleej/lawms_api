@@ -95,6 +95,7 @@ public static class ReportPolicy
         Add(CanCancel(f, v), ReportActions.Cancel);
         Add(CanCreateFollowUp(f, v), ReportActions.CreateFollowUp);
         Add(CanAttach(f, v), ReportActions.Attach);
+        Add(DocumentPolicy.CanAddTo(DocumentLinkKinds.Report, f.Status, f.IsArchived, f.ItemArchived, v), ReportActions.AddDocument);
         Add(CanComment(f), ReportActions.Comment);
         Add(CanDistribute(f, v), ReportActions.Distribute);
         a.Add(ReportActions.Print);

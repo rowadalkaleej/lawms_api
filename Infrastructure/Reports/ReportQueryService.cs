@@ -345,7 +345,8 @@ internal sealed class ReportQueryService(
             [.. report.Contributors().Select(u => refs.GetValueOrDefault(u)).OfType<UserReference>()],
             [.. report.Readers().Select(u => refs.GetValueOrDefault(u)).OfType<UserReference>()],
             steps, current, lastReturn, sections, recommendations, earlier, progress, template?.RequiredAttachments ?? [], attachments, comments,
-            showSnapshot && Viewer.Has(Permissions.Reports.Read) ? [ReportActions.Print, .. ReportPolicy.AllowedActions(facts, Viewer).Where(a => a is ReportActions.Comment)]
+            showSnapshot && Viewer.Has(Permissions.Reports.Read)
+                ? [ReportActions.Print, .. ReportPolicy.AllowedActions(facts, Viewer).Where(a => a is ReportActions.Comment or ReportActions.AddDocument)]
                 : Viewer.Has(Permissions.Reports.Read) ? ReportPolicy.AllowedActions(facts, Viewer) : [],
             archive, report.CreatedAtUtc, report.UpdatedAtUtc, report.Version);
     }

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Application.Abstractions.Notifications;
 using Application.DTOs.Documents;
 using Application.Interfaces;
+using Infrastructure.Notifications;
 using Infrastructure.Persistence;
 using Infrastructure.WorkItems;
 
@@ -285,19 +286,6 @@ internal static class DocumentLocks
     };
 }
 
-/// <summary>
-/// Seam for phase 5: what happens to the open sends of a document. Routings about documents don't exist yet
-/// (<see cref="RoutingSubjectKinds.IsValid"/> refuses them), so there is nothing to end today.
-/// </summary>
-internal sealed class DocumentSends
-{
-    /// <summary>People, level or link changed: sends to people who can no longer see the document end with <c>access_removed</c>.</summary>
-    public Task OnAccessChangedAsync(Document document, CancellationToken ct) => Task.CompletedTask;
-
-    /// <summary>Open sends of an archived document end with <c>record_archived</c>.</summary>
-    public Task OnArchivedAsync(Document document, string reason, CancellationToken ct) => Task.CompletedTask;
-}
-
 /// <summary>Texts, payloads and facts shared by the document services.</summary>
 internal static class DocumentTexts
 {
@@ -326,7 +314,25 @@ internal static class DocumentTexts
         return p;
     }
 
+    /// <summary>"You were given access" carries the reference only (09 RR6).</summary>
+    public static Dictionary<string, string> AccessParams(Document document, string level)
+    {
+        var p = Params(document, level);
+        p.Remove("title");
+        return p;
+    }
+
     public static string Data(object value) => JsonSerializer.Serialize(value, Json);
+
+    /// <summary>Data of a "people changed" activity. Names travel with the row: someone who was removed is no longer on the page.</summary>
+    public static async Task<string> PeopleDataAsync(ApplicationDbContext db, IReadOnlyList<Guid> added, IReadOnlyList<Guid> removed, string audience,
+        string? reason, CancellationToken ct)
+    {
+        var refs = await People.RefsAsync(db, [.. added, .. removed], ct);
+        object[] Names(IReadOnlyList<Guid> ids) =>
+            [.. ids.Where(refs.ContainsKey).Select(u => new { userId = u, nameEn = refs[u].FullNameEn, nameAr = refs[u].FullNameAr })];
+        return Data(new { added = Names(added), removed = Names(removed), audience, reason });
+    }
 
     /// <summary>A saved copy says where it came from: <c>DOC-2026-0001 v2 - original name.pdf</c>.</summary>
     public static string DownloadName(string reference, DocumentVersion v) => $"{reference} v{v.Number} - {v.OriginalName}";

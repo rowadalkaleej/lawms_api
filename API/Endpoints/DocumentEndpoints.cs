@@ -5,7 +5,9 @@ using API.Security;
 using Application.Abstractions.Pagination;
 using Application.DTOs.Documents;
 using Application.DTOs.WorkItems;
+using Application.DTOs.Routings;
 using Application.Features.Documents;
+using Application.Features.Routings;
 using Application.Interfaces;
 using Domain.Constants;
 using Domain.Errors;
@@ -46,6 +48,10 @@ internal sealed class DocumentEndpoints : IEndpoint
         r.MapGet("/{id:guid}/activity", async (Guid id, IQueryHandler<GetDocumentActivityQuery, PagedResult<ActivityItem>> h, CancellationToken ct,
                 int page = 1, int pageSize = 50) => Ok(await h.HandleAsync(new GetDocumentActivityQuery(id, page, pageSize), ct)))
             .WithSummary("History, newest first.").Produces<PagedResult<ActivityItem>>().ProducesProblem(403).ProducesProblem(404);
+        r.MapGet("/{id:guid}/routings", async (Guid id, IQueryHandler<GetRoutingHistoryQuery, PagedResult<RoutingHistoryRow>> h, CancellationToken ct,
+                int page = 1, int pageSize = 50) =>
+                Ok(await h.HandleAsync(new GetRoutingHistoryQuery(RoutingSubjectKinds.Document, id, false, page, pageSize), ct)))
+            .WithSummary("Who the document was sent to, newest first.").Produces<PagedResult<RoutingHistoryRow>>().ProducesProblem(403).ProducesProblem(404);
         r.MapGet("/{id:guid}/versions/{number:int}/content", async (Guid id, int number, HttpContext http, IDocumentService s, CancellationToken ct,
                 string? disposition = null) =>
                 AttachmentHttp.File(http, await s.ContentAsync(id, number, string.Equals(disposition, "inline", StringComparison.OrdinalIgnoreCase), ct)))
