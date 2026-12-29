@@ -70,6 +70,9 @@ public sealed class TaskLoadTests(PerformanceApiFactory factory) : IClassFixture
             await MeasureAsync($"list (employee, {scope}, page 1-4)", 150, asEmployee, i => $"/api/tasks?scope={scope}&page={1 + i % 4}&pageSize=25");
         await MeasureAsync("list (leader, everyone + filters)", 150, asLeader,
             i => $"/api/tasks?scope=all&priority=high,urgent&status=todo,in_progress&sort=due&page={1 + i % 4}&pageSize=25");
+        var category = await data.QueryAsync(db => db.WorkItems.AsNoTracking().OrderBy(w => w.Id).Select(w => w.CategoryId).FirstAsync());
+        await MeasureAsync("list (leader, completed tile + category)", 150, asLeader,
+            _ => $"/api/tasks?scope=all&status=done&completedFrom={today.AddDays(-90):yyyy-MM-dd}&completedTo={today:yyyy-MM-dd}&categoryId={category}");
         await MeasureAsync("list search (leader)", 150, asLeader, i => $"/api/tasks?scope=all&q=draft%20{i * 37}&pageSize=25");
         await MeasureAsync("counts (employee)", 100, asEmployee, _ => "/api/tasks/counts");
         await MeasureAsync("counts (leader)", 100, asLeader, _ => "/api/tasks/counts");

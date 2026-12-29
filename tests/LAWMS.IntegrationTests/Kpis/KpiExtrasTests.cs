@@ -1,11 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Application.Abstractions.Pagination;
 using Application.DTOs.Kpis;
 using Application.DTOs.Routings;
 using Application.DTOs.Tasks;
 using Application.DTOs.WorkItems;
 using AwesomeAssertions;
+using AwesomeAssertions.Execution;
 using Domain.Constants;
 using Domain.Entities;
 using Domain.Enums;
@@ -220,5 +222,75 @@ public sealed class KpiExtrasTests(LawmsApiFactory factory)
             new SummaryGeneratedRequest(DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-30), DateOnly.FromDateTime(DateTime.UtcNow)));
         (await _data.QueryAsync(db => db.AuditLogs.AsNoTracking()
             .AnyAsync(a => a.Action == AuditAction.PerformanceSummaryGenerated && a.EntityId == worker.Id.ToString()))).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Overview_tells_the_due_soon_days_its_count_used()
+    {
+        var admin = await PersonAsync(P.Configuration.Manage);
+        var lead = await PersonAsync(TeamLead);
+        var worker = await PersonAsync(Employee);
+        var inside = await TaskOfAsync(lead, null, worker.Id, TaskComplexities.Simple);
+        await SetDueAsync(inside.Id, 3);
+        var outside = await TaskOfAsync(lead, null, worker.Id, TaskComplexities.Simple);
+        await SetDueAsync(outside.Id, 4);
+
+        var s = await OkAsync<KpiSettingsDto>(HttpMethod.Get, "/api/kpi-settings", admin);
+        KpiSettingsRequest With(int dueSoonDays, DateTime? stamp) => new(s.CapacityPoints, s.WeightSimple, s.WeightModerate, s.WeightComplex,
+            s.LightBelowPercent, s.HighAbovePercent, dueSoonDays, s.MinRecords, s.GoodRatePercent, s.WarnRatePercent, s.DefaultPeriod,
+            s.EvaluationEditDays, s.OverdueAlertCount, s.DigestEnabled, stamp);
+        try
+        {
+            await OkAsync<KpiSettingsDto>(HttpMethod.Put, "/api/kpi-settings", admin, With(3, s.UpdatedAtUtc));
+
+            // Raw JSON: the web client reads these names.
+            var overview = await OkAsync<JsonElement>(HttpMethod.Get, "/api/overview/kpis", worker);
+            overview.GetProperty("dueSoon").GetInt32().Should().Be(1, "the task due in 4 days is outside the 3 days");
+            overview.TryGetProperty("dueSoonDays", out var days).Should().BeTrue("the card needs the number of days behind the count");
+            days.GetInt32().Should().Be(3);
+        }
+        finally
+        {
+            // The settings row is shared by all tests: put it back with the stamp it has now.
+            var now = await OkAsync<KpiSettingsDto>(HttpMethod.Get, "/api/kpi-settings", admin);
+            await OkAsync<KpiSettingsDto>(HttpMethod.Put, "/api/kpi-settings", admin, With(s.DueSoonDays, now.UpdatedAtUtc));
+        }
+    }
+
+    [Fact]
+    public async Task Overview_team_overdue_total_counts_the_tasks_the_overdue_list_shows()
+    {
+        async Task<int> TotalAsync(Person who) => (await OkAsync<OverviewKpis>(HttpMethod.Get, "/api/overview/kpis", who)).Team!.OverdueTotal;
+
+        // Other tests' tasks are in the total too: compare before and after.
+        var lead = await PersonAsync([.. TeamLead, P.Tasks.ReadAll]);
+        var before = await TotalAsync(lead);
+
+        var worker = await PersonAsync(Employee);
+        var item = await ItemAsync(worker);
+        var category = await _data.QueryAsync(db => db.WorkItems.Where(w => w.Id == item.Id).Select(w => w.CategoryId).SingleAsync());
+        var late = await TaskOfAsync(lead, item.Id, worker.Id, TaskComplexities.Simple);
+        await SetDueAsync(late.Id, -1);
+        var free = await TaskOfAsync(lead, item.Id, worker.Id, TaskComplexities.Simple);
+        await SetDueAsync(free.Id, -1);
+        await _data.ExecuteAsync(db => db.Database.ExecuteSqlAsync($"UPDATE lawms.tasks SET assignee_id = NULL WHERE id = {free.Id}"));
+        // Past its due date but in review: not overdue.
+        var inReview = await TaskOfAsync(lead, item.Id, worker.Id, TaskComplexities.Simple);
+        await SetDueAsync(inReview.Id, -1);
+        await _data.ExecuteAsync(db => db.Database.ExecuteSqlAsync(
+            $"UPDATE lawms.tasks SET status = {TaskStatuses.InReview} WHERE id = {inReview.Id}"));
+
+        var viewer = await PersonAsync([.. TeamLead, P.Tasks.ReadAll]);
+        var list = await OkAsync<PagedResult<TaskListItem>>(HttpMethod.Get,
+            $"/api/tasks?scope=all&overdue=true&pageSize=100&categoryId={category}", viewer);
+        list.Items.Select(t => t.Id).Should().BeEquivalentTo([late.Id, free.Id]);
+
+        var after = await TotalAsync(viewer);
+        var performanceOnly = await TotalAsync(await PersonAsync(P.Performance.ViewTeam));
+        using (new AssertionScope())
+        {
+            (after - before).Should().Be(2, "the task without an assignee counts, the one in review does not");
+            performanceOnly.Should().Be(after, "the total does not need workload.view");
+        }
     }
 }

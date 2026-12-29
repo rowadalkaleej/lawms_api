@@ -322,7 +322,10 @@ internal sealed class KpiExtrasService(
         if (scope.CanViewWorkload || scope.CanViewTeam)
         {
             var rows = (await workload.TeamAsync(ct)) is { IsSuccess: true } t ? t.Value.Rows : [];
-            team = new OverviewTeam(rows.Count(r => r.LoadLevel == LoadLevels.High), rows.Sum(r => r.Overdue),
+            // Not the sum of the rows: they need workload.view and leave out tasks without an assignee or of deactivated people.
+            var overdue = await scope.CountableTasks(null)
+                .CountAsync(x => x.ArchivedAtUtc == null && TaskStatuses.Active.Contains(x.Status) && x.DueDate < today, ct);
+            team = new OverviewTeam(rows.Count(r => r.LoadLevel == LoadLevels.High), overdue,
                 await db.PendingActions.AsNoTracking().CountAsync(p => p.ResolvedAtUtc == null && reviewKinds.Contains(p.Kind), ct));
         }
         int? reports = null;
@@ -331,7 +334,8 @@ internal sealed class KpiExtrasService(
                 && (r.Status == ReportStatuses.Draft || r.Status == ReportStatuses.InApproval)
                 && db.ReportPeople.Any(p => p.ReportId == r.Id && p.UserId == me
                                             && (p.Role == ReportPersonRoles.Author || p.Role == ReportPersonRoles.Contributor)), ct);
-        return new OverviewKpis(load, dueSoon, KpiScope.Rate(KpiMath.Rate(onTime?.On ?? 0, onTime?.N ?? 0, s.MinRecords)), target, reviews, team)
+        return new OverviewKpis(load, dueSoon, s.DueSoonDays, KpiScope.Rate(KpiMath.Rate(onTime?.On ?? 0, onTime?.N ?? 0, s.MinRecords)), target,
+            reviews, team)
         {
             MyReportsInPreparation = reports,
         };

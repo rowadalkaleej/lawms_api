@@ -103,11 +103,19 @@ public sealed record TaskMeta(
 public sealed record TaskCounts(int Mine, int Created, int Review, int MyItems, int Participating, int Overdue, int? Unassigned,
     int? Scheduled, int? All);
 
+/// <param name="CategoryId">Category of the task's work item; standalone tasks have none and do not match.</param>
+/// <param name="Overdue">Active tasks past their due date, like the <c>overdue</c> scope but for everyone in the chosen scope.</param>
+/// <param name="Unassigned">Tasks without an assignee, in any status.</param>
+/// <param name="DueWithin">Active tasks due from today up to this many days ahead (included).</param>
+/// <param name="CompletedFrom">First completion day, in the working time zone, like the dashboard's period. A completion period also finds
+/// tasks finished long ago, without <paramref name="IncludeOldDone"/>.</param>
+/// <param name="CompletedTo">Last completion day (included).</param>
 public sealed record TaskListQuery(
     string? Scope = null, IReadOnlyList<string>? Status = null, IReadOnlyList<string>? Priority = null, IReadOnlyList<Guid>? TypeId = null,
     IReadOnlyList<string>? Complexity = null, string? AssigneeId = null, string? WorkItemId = null, DateOnly? DueFrom = null,
     DateOnly? DueTo = null, bool? NoDueDate = null, string? Q = null, string? GroupBy = null, string? Sort = null,
-    bool IncludeOldDone = false, bool Archived = false, int Page = 1, int PageSize = 25);
+    bool IncludeOldDone = false, bool Archived = false, int Page = 1, int PageSize = 25, IReadOnlyList<Guid>? CategoryId = null,
+    bool? Overdue = null, bool? Unassigned = null, int? DueWithin = null, DateOnly? CompletedFrom = null, DateOnly? CompletedTo = null);
 
 public sealed record TaskBoardQuery(
     string? Scope = null, string? AssigneeId = null, string? WorkItemId = null, IReadOnlyList<string>? Priority = null,

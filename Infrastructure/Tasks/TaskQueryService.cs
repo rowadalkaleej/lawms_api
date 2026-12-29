@@ -23,6 +23,7 @@ internal sealed class TaskQueryService(
     TaskSettingsStore settingsStore,
     WorkItemSettingsStore itemSettings,
     AppCalendar calendar,
+    WorkingTimeStore workingTime,
     IAvailabilityReader availability,
     IPeopleQueryService people,
     IEnumerable<IWorkItemLifecycleHook> hooks,
@@ -147,7 +148,7 @@ internal sealed class TaskQueryService(
         return q;
     }
 
-    private IQueryable<WorkTask>? ListBase(TaskListQuery query, DateOnly today, bool forCounts)
+    private async Task<IQueryable<WorkTask>?> ListBaseAsync(TaskListQuery query, DateOnly today, CancellationToken ct)
     {
         var q = access.Visible(db.Tasks.AsNoTracking(), Viewer);
         var filtered = Filter(q, query.Q, query.Priority, query.TypeId, query.Complexity, query.AssigneeId, query.WorkItemId, query.Scope);
@@ -156,6 +157,33 @@ internal sealed class TaskQueryService(
         if (query.DueFrom is { } from) q = q.Where(t => t.DueDate >= from);
         if (query.DueTo is { } to) q = q.Where(t => t.DueDate <= to);
         if (query.NoDueDate is true) q = q.Where(t => t.DueDate == null);
+        if (query.CategoryId is { Count: > 0 } categories)
+        {
+            var inCategory = db.WorkItems.Where(w => categories.Contains(w.CategoryId)).Select(w => w.Id);
+            q = q.Where(t => t.WorkItemId != null && inCategory.Contains(t.WorkItemId.Value));
+        }
+        if (query.Overdue is true) q = q.Where(t => TaskStatuses.Active.Contains(t.Status) && t.DueDate < today);
+        if (query.Unassigned is true) q = q.Where(t => t.AssigneeId == null);
+        if (query.DueWithin is { } days)
+        {
+            var last = today.AddDays(days);
+            q = q.Where(t => TaskStatuses.Active.Contains(t.Status) && t.DueDate >= today && t.DueDate <= last);
+        }
+        var completedPeriod = query.CompletedFrom is not null || query.CompletedTo is not null;
+        if (completedPeriod)
+        {
+            var cal = await workingTime.CalendarAsync(ct);   // whole local days, cut like the dashboard's period
+            if (query.CompletedFrom is { } first)
+            {
+                var start = cal.StartOfDayUtc(first);
+                q = q.Where(t => t.CompletedAtUtc >= start);
+            }
+            if (query.CompletedTo is { } last)
+            {
+                var end = cal.StartOfDayUtc(last == DateOnly.MaxValue ? last : last.AddDays(1));
+                q = q.Where(t => t.CompletedAtUtc < end);
+            }
+        }
         if (query.Archived)
             return q.Where(t => t.ArchivedAtUtc != null);
         q = q.Where(t => t.ArchivedAtUtc == null);
@@ -163,12 +191,11 @@ internal sealed class TaskQueryService(
             q = q.Where(t => statuses.Contains(t.Status));
         else
             q = q.Where(t => t.Status != TaskStatuses.Cancelled);
-        if (!query.IncludeOldDone)
+        if (!query.IncludeOldDone && !completedPeriod)
         {
             var since = DateTime.SpecifyKind(today.AddDays(-TaskLimits.OldDoneDays).ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc);
             q = q.Where(t => t.Status != TaskStatuses.Done || t.CompletedAtUtc >= since);
         }
-        _ = forCounts;
         return q;
     }
 
@@ -176,7 +203,7 @@ internal sealed class TaskQueryService(
     {
         ReadTimeout();
         var today = await calendar.TodayAsync(ct);
-        var baseQ = ListBase(query, today, false);
+        var baseQ = await ListBaseAsync(query, today, ct);
         var q = baseQ is null ? null : Scope(baseQ, query.Scope, today);
         if (q is null) return TaskErrors.NotAllowed;
         var page = Math.Max(1, query.Page);
@@ -207,7 +234,7 @@ internal sealed class TaskQueryService(
     {
         ReadTimeout();
         var today = await calendar.TodayAsync(ct);
-        var q = ListBase(query with { Scope = null }, today, true);
+        var q = await ListBaseAsync(query with { Scope = null }, today, ct);
         if (q is null) return new TaskCounts(0, 0, 0, 0, 0, 0, null, null, null);
         var me = Me;
         var myItems = MyItems();

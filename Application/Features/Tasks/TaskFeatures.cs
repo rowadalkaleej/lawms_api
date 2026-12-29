@@ -43,6 +43,7 @@ internal sealed class ListTasksQueryValidator : AbstractValidator<ListTasksQuery
         RuleForEach(x => x.Query.Status).Must(TaskStatuses.IsValid).WithMessage("Unknown status.");
         RuleForEach(x => x.Query.Priority).Must(Priorities.IsValid).WithMessage("Unknown priority.");
         RuleForEach(x => x.Query.Complexity).Must(TaskComplexities.IsValid).WithMessage("Unknown complexity.");
+        RuleFor(x => x.Query.DueWithin).InclusiveBetween(0, TaskLimits.DueWithinMax);
     }
 }
 
@@ -52,6 +53,11 @@ internal sealed class ListTasksQueryHandler(ITaskQueryService q) : IQueryHandler
 }
 
 public sealed record CountTasksQuery(TaskListQuery Query) : IQuery<TaskCounts>;
+
+internal sealed class CountTasksQueryValidator : AbstractValidator<CountTasksQuery>
+{
+    public CountTasksQueryValidator() => RuleFor(x => x.Query.DueWithin).InclusiveBetween(0, TaskLimits.DueWithinMax);
+}
 
 internal sealed class CountTasksQueryHandler(ITaskQueryService q) : IQueryHandler<CountTasksQuery, TaskCounts>
 {
