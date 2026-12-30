@@ -7,8 +7,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Backend of LAWMS (legal department operations): ASP.NET Core minimal APIs on .NET 11 (SDK pinned in
 `global.json`), PostgreSQL (schema `lawms`), ASP.NET Core Identity with permission-based authorization.
 Sibling repositories: `lawms_web` (Angular client) and `lawms_docs` (feature plans). Code comments cite the
-plans as `03-design §4.1`, `05-api §3`, rule ids `R1`–`R22` and so on: they point at
-`lawms_docs/docs/backend/NN-<feature>/`. Read the plan of a feature before changing it.
+plans as `03-design §4.1`, `05-api §3`, rule ids `R1`, `R2`… and so on: they point at
+`lawms_docs/docs/backend/NN-<feature>/`. Every feature numbers its rules from `R1`, so look an id up in the
+plan of the feature whose code cites it. Read the plan of a feature before changing it.
 
 ## Commands
 
@@ -43,8 +44,10 @@ Request flow for one endpoint:
    (`MapEndpoints`). Handlers are static methods that take an `IQueryHandler<,>` / `ICommandHandler<>` from
    DI and return `result.IsSuccess ? Results.X(...) : result.ToProblem()`.
 2. `Application/Features/<Feature>/<Feature>Features.cs`: the query / command records, their FluentValidation
-   validators and thin handlers, all in one file per feature. Handlers are registered by a Scrutor scan and
-   wrapped by decorators: Logging (outer) → Validation → handler. There is no MediatR.
+   validators and thin handlers, usually one file per feature (`Auths/` has `Commands/` and `Queries/`).
+   Handlers are registered by a Scrutor scan and wrapped by decorators: Logging (outer) → Validation →
+   handler. There is no MediatR. The KPI, handover and work item attachment endpoints skip this step and call
+   their service directly, so no validator or logging decorator runs for them: the service checks the input.
 3. Handlers call service interfaces in `Application/Interfaces`; the implementations with the EF Core and
    business logic live in `Infrastructure` (`Services/` for identity and admin, one folder per later feature:
    `WorkItems/`, `Tasks/`, `Routings/`, `Kpis/`, `Reports/`, `Correspondence/`, `Documents/`,
@@ -72,7 +75,8 @@ The order in a service is: change the entities → `INotificationPublisher.Publi
 A work item or task never calls later modules directly. They register `IWorkItemLifecycleHook`,
 `ITaskLifecycleHook`, `IWorkItemCloseGuard`, `IWorkItemArchiveGuard`, `IDeleteGuard` (legal hold) and
 `ICalendarSource` in `Infrastructure/DependencyInjection.cs`. The registration order matters there: tasks, then
-routings, then KPIs, so that KPI facts see the tasks a close has already cancelled.
+routings, then KPIs, so that KPI facts see the tasks a close has already cancelled. Reports, correspondence
+and documents follow.
 
 A new table with a `storage_key` must be added to `Infrastructure/WorkItems/AttachmentMaintenance.cs`: the
 orphan cleanup deletes every file whose owner table is not listed.
@@ -88,7 +92,9 @@ orphan cleanup deletes every file whose owner table is not listed.
   integration test.
 - A permission opens the module, not every record. Each module has one visibility rule, `IWorkItemAccess`,
   `ITaskAccess`, `IReportAccess`, `ICorrespondenceAccess` or `IDocumentAccess`: every list, count, search and
-  detail goes through its `Visible(...)`. A hidden record answers like a missing one.
+  detail goes through its `Visible(...)`. A hidden record answers like a missing one. A routing has no
+  interface of its own: the inbox lists it to its sender and recipient only, and only while they can see its
+  record (`RoutingQueryService`).
 - Restricted records are for the people assigned to them and for holders of `records.full_access` (system role
   manager only, never granted on the permission screens). `AssignedRecordHandler` lets an assigned person read
   that one record without the module's read permission. A per-user denial wins over all of this.
@@ -98,7 +104,9 @@ orphan cleanup deletes every file whose owner table is not listed.
 - Effective permissions = role grants plus per-user grant / deny overrides (`PermissionResolver`). A
   permission stamp is cached in memory; a stale one answers 401 `permissions_changed` and the client refreshes.
 - Refresh tokens rotate, live in a `SameSite=Strict` cookie on `/api/auth`, and reuse of a rotated token is
-  treated as theft. Cookie endpoints also check the CSRF header and `Origin` (`API/Security`).
+  treated as theft and ends all the user's sessions. The one exception is a single retry within
+  `RefreshTokens:GraceSeconds` (10) when the new token never arrived (`01-identity-and-auth/09-…`).
+  Cookie endpoints also check the CSRF header and `Origin` (`API/Security`).
 
 ### Startup side effects
 
